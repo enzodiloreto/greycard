@@ -748,23 +748,32 @@ fn a_slider_reached_by_a_key_is_scrolled_into_view() {
         app.get_panel_scroll() < start,
         "the walk never left the first view"
     );
-    // The white balance opened above it by a click on its header:
-    // the slider is pushed down past the view's foot, and the
-    // panel follows it.
+    // The white balance opened above it: the slider is pushed down
+    // past the view's foot, and the panel follows it. Its header is
+    // out of this view now the preset picker stands above LOOK
+    // (§847), and the panel will not scroll there while the slider
+    // holds the keys, so the fold is changed as the header's click
+    // changes it.
     let (label, _, _) = focused_slider(&app);
-    click_header(&app, "WhiteBalanceSection", top, bottom);
+    app.set_collapsed_wb(false);
     settle();
     assert!(!app.get_collapsed_wb());
     let (again, y0, y1) = focused_slider(&app);
     assert_eq!(again, label, "the slider kept the keys");
     assert!(y0 >= top && y1 <= bottom, "{y0}..{y1} in {top}..{bottom}");
-    // Back up to the exposure, in view again.
-    for _ in 0..steps {
+    // Back up to the exposure, in view again: through the white
+    // balance's own sliders now it stands open.
+    let mut back = 0;
+    loop {
+        let (id, y0, y1) = focused_slider(&app);
+        if id == EXPOSURE {
+            assert!(y0 >= top && y1 <= bottom, "{y0}..{y1} in {top}..{bottom}");
+            break;
+        }
+        assert!(back < 60, "the walk back never reached the exposure");
+        back += 1;
         press(&app, ",");
     }
-    let (id, y0, y1) = focused_slider(&app);
-    assert_eq!(id, EXPOSURE);
-    assert!(y0 >= top && y1 <= bottom, "{y0}..{y1} in {top}..{bottom}");
     // The wheel takes the panel to its foot, from under it.
     wheel_to_foot(&app);
     press(&app, Key::RightArrow);
@@ -820,9 +829,11 @@ fn period_keeps_the_keys_down_to_the_vignettes_amount() {
     };
     // The panel builds the sections in its view: the exposure is
     // found and focused in a tall window, which then gets short.
+    // Tall enough for LIGHT to be built with the presets' picker
+    // standing above LOOK (notes §847).
     let app = crate::testing::window(3);
     app.window()
-        .set_size(slint::LogicalSize::new(1500.0, 950.0));
+        .set_size(slint::LogicalSize::new(1500.0, 1400.0));
     let (_state, _worker) = crate::testing::state_for(&app, crate::testing::folder(3));
     app.invoke_select(0);
     frames(60);
@@ -908,14 +919,13 @@ fn the_wheel_taking_a_focused_slider_out_of_view_lets_it_go() {
 /// view, found without scrolling the panel (as `testing::header`
 /// would).
 fn click_header(app: &App, section: &str, top: f32, bottom: f32) {
-    let title = section;
     let header = crate::testing::section_part(app, section, "Section::row")
         .unwrap_or_else(|| panic!("no {section:?}"));
     let (at, size) = (header.absolute_position(), header.size());
     let y = at.y + size.height / 2.0;
     assert!(
         y > top && y < bottom,
-        "{title:?} at {y}, the view {top}..{bottom}"
+        "{section:?} at {y}, the view {top}..{bottom}"
     );
     crate::testing::click(app, at.x + size.width / 2.0, y);
 }

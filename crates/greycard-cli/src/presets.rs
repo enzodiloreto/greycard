@@ -35,7 +35,7 @@ pub(crate) fn presets(
             // As the editor does on its way up: the shipped presets,
             // once. Only the user's own store — a `--dir` is somewhere
             // the caller named, a staging directory or a copy, and
-            // dropping three presets into it is not what was asked.
+            // dropping the shipped presets into it is not what was asked.
             store.seed();
             store
         }

@@ -116,6 +116,15 @@ pub(crate) fn rows(
 /// Put the rows and the groups on the panel.
 pub(crate) fn show(st: &State, app: &App) {
     let store = st.develop.preset_store.as_ref();
+    // The Develop picker's menu first: the same rows with no section
+    // folded, so a preset in a folded group is still picked there.
+    let menu_rows = rows(
+        store,
+        &st.develop.presets,
+        &st.develop.preset_favorites,
+        &[],
+    );
+    app.set_preset_menu_rows(ModelRc::new(VecModel::from(menu_rows)));
     let rows = rows(
         store,
         &st.develop.presets,
@@ -847,6 +856,71 @@ mod tests {
             crate::testing::press(&app, slint::platform::Key::Escape);
             settle(&app);
         }
+        crate::testing::remove_dir_retry(&d);
+    }
+
+    /// The Develop tab's picker (notes §847): its menu rows are the
+    /// list's with no section folded, the menu asked open from Rust
+    /// holds every preset under its group, and a pick lays the
+    /// preset over the edit as a row click in the left pane does.
+    #[test]
+    fn the_develop_picker_menu_lays_a_preset_over_the_edit() {
+        use slint::platform::PointerEventButton;
+        let app = crate::testing::window(1);
+        app.window()
+            .set_size(slint::LogicalSize::new(1500.0, 950.0));
+        let (state, _worker) = crate::testing::state_for(&app, crate::testing::folder(1));
+        let d = crate::testing::scratch_dir("preset-picker");
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::at(d.join("presets"));
+        let mut edit = Edit::default();
+        edit.light.exposure = 0.5;
+        let dir = store.group_dir(None);
+        std::fs::create_dir_all(&dir).unwrap();
+        Preset::from_edit("Picker Portra", &edit, &[Section::Light])
+            .save_to(&dir.join("picker-portra.gcp"))
+            .unwrap();
+        save_in(&store, Some("Film"), "In Film");
+        {
+            let mut st = state.borrow_mut();
+            st.develop.preset_store = Some(store.clone());
+            st.window.write_sidecars = true;
+            st.window.placement = greycard_edit::Placement::Folder;
+        }
+        refresh_presets(&mut state.borrow_mut(), &app);
+        app.invoke_select(0);
+        app.set_panel_tab("Develop".into());
+        crate::testing::settle(&app);
+
+        // The menu's rows: the loose preset, then the group's header
+        // and its preset, as the list shows them folded open.
+        let menu_rows: Vec<(bool, String)> = app
+            .get_preset_menu_rows()
+            .iter()
+            .map(|r| (r.header, r.text.to_string()))
+            .collect();
+        assert_eq!(
+            menu_rows,
+            [
+                (false, "Picker Portra".to_string()),
+                (true, "Film".to_string()),
+                (false, "In Film".to_string()),
+            ]
+        );
+        assert_eq!(crate::testing::count_menu_entries(&app, "Picker Portra"), 0);
+
+        // Asked open, as the button opens it: both presets, once
+        // each, and the pick lays the preset over the frame.
+        app.set_preset_picker_shown(true);
+        crate::testing::settle(&app);
+        assert_eq!(crate::testing::count_menu_entries(&app, "Picker Portra"), 1);
+        assert_eq!(crate::testing::count_menu_entries(&app, "In Film"), 1);
+        let item = crate::testing::menu_entries(&app)
+            .into_iter()
+            .find(|e| e.accessible_label().as_deref() == Some("Picker Portra"))
+            .expect("the picker's entry");
+        item.mock_single_click(PointerEventButton::Left);
+        assert_eq!(state.borrow().sidecars[0].current().light.exposure, 0.5);
         crate::testing::remove_dir_retry(&d);
     }
 }

@@ -66,11 +66,14 @@ pub(crate) const VIEWS: &[View] = &[
         set: App::set_cull_order,
     },
     // Develop's and the Masks tab's: MASK first, which only the Masks
-    // tab shows, then Develop's in the order a photo is developed.
+    // tab shows, then the presets' quick pick (Develop's alone, so it
+    // takes no room on the Masks tab), then Develop's in the order a
+    // photo is developed: LOOK first among them.
     View {
         name: "develop",
         first: &[
             "mask",
+            "presets",
             "look",
             "white-balance",
             "camera",

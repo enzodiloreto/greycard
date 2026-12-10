@@ -372,7 +372,10 @@ fn a_header_dragged_down_or_up_moves_its_section() {
         .into_iter()
         .filter(|n| n != "mask")
         .collect();
-    assert_eq!(shown[..3], names_of(&["light", "white-balance", "camera"]));
+    assert_eq!(
+        shown[..4],
+        names_of(&["presets", "light", "white-balance", "camera"])
+    );
     assert!(app.get_collapsed_light(), "its fold as it was");
     assert_eq!(saved().get("develop"), Some(&order_of(&app, "develop")));
 }
@@ -635,7 +638,7 @@ fn develop_and_masks_share_one_order_and_their_six_sections() {
     );
 
     // A move on one tab is the other's too.
-    app.invoke_section_moved("develop".into(), 10, 0, 11);
+    app.invoke_section_moved("develop".into(), 11, 0, 12);
     let order = order_of(&app, "develop");
     assert_eq!(order[0], "tint");
     let on_masks: Vec<String> = named(&app).into_iter().map(|(n, _)| n).collect();

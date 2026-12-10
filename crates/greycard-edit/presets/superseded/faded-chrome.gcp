@@ -1,0 +1,54 @@
+{
+  "version": 3,
+  "name": "Faded Chrome",
+  "sections": [
+    "light",
+    "color",
+    "black-and-white",
+    "curves",
+    "mixer",
+    "grading"
+  ],
+  "edit": {
+    "version": 3,
+    "light": {
+      "enabled": true,
+      "exposure": 0.0,
+      "tone": {
+        "contrast": 0.94,
+        "highlights": -0.25,
+        "shadows": 0.1,
+        "whites": -0.05,
+        "blacks": 0.0
+      }
+    },
+    "color": {
+      "enabled": true,
+      "saturation": -0.3,
+      "vibrance": 0.05
+    },
+    "curves": {
+      "enabled": true,
+      "parametric": {
+        "highlights": -0.15,
+        "lights": 0.0,
+        "darks": -0.03,
+        "shadows": 0.08,
+        "splits": [0.25, 0.5, 0.75]
+      }
+    },
+    "mixer": {
+      "enabled": true,
+      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "saturation": [-0.15, -0.1, -0.2, -0.3, -0.3, -0.25, -0.15, -0.15],
+      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    "grading": {
+      "enabled": true,
+      "shadows": { "hue": 200.0, "saturation": 0.03 },
+      "midtones": { "hue": 0.0, "saturation": 0.0 },
+      "highlights": { "hue": 55.0, "saturation": 0.02 },
+      "balance": 0.0
+    }
+  }
+}

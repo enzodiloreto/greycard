@@ -1,0 +1,61 @@
+{
+  "version": 3,
+  "name": "Cinema Teal",
+  "sections": [
+    "light",
+    "color",
+    "black-and-white",
+    "curves",
+    "mixer",
+    "grading",
+    "grain"
+  ],
+  "edit": {
+    "version": 3,
+    "light": {
+      "enabled": true,
+      "exposure": 0.0,
+      "tone": {
+        "contrast": 1.12,
+        "highlights": -0.1,
+        "shadows": -0.08,
+        "whites": 0.0,
+        "blacks": 0.0
+      }
+    },
+    "color": {
+      "enabled": true,
+      "saturation": 0.0,
+      "vibrance": 0.05
+    },
+    "curves": {
+      "enabled": true,
+      "parametric": {
+        "highlights": -0.05,
+        "lights": 0.03,
+        "darks": -0.05,
+        "shadows": -0.06,
+        "splits": [0.25, 0.5, 0.75]
+      }
+    },
+    "mixer": {
+      "enabled": true,
+      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "saturation": [0.08, 0.12, -0.1, -0.15, 0.12, 0.1, 0.0, -0.05],
+      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    "grading": {
+      "enabled": true,
+      "shadows": { "hue": 195.0, "saturation": 0.05 },
+      "midtones": { "hue": 0.0, "saturation": 0.0 },
+      "highlights": { "hue": 40.0, "saturation": 0.04 },
+      "balance": 0.0
+    },
+    "grain": {
+      "enabled": true,
+      "amount": 0.15,
+      "size": 0.4,
+      "kind": "cubic"
+    }
+  }
+}

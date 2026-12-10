@@ -1,0 +1,61 @@
+{
+  "version": 3,
+  "name": "Crimson Shadows",
+  "sections": [
+    "light",
+    "color",
+    "black-and-white",
+    "curves",
+    "mixer",
+    "grading",
+    "grain"
+  ],
+  "edit": {
+    "version": 3,
+    "light": {
+      "enabled": true,
+      "exposure": 0.0,
+      "tone": {
+        "contrast": 1.08,
+        "highlights": -0.05,
+        "shadows": -0.1,
+        "whites": 0.0,
+        "blacks": 0.0
+      }
+    },
+    "color": {
+      "enabled": true,
+      "saturation": 0.05,
+      "vibrance": 0.08
+    },
+    "curves": {
+      "enabled": true,
+      "parametric": {
+        "highlights": -0.02,
+        "lights": 0.02,
+        "darks": -0.04,
+        "shadows": -0.05,
+        "splits": [0.25, 0.5, 0.75]
+      }
+    },
+    "mixer": {
+      "enabled": true,
+      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "saturation": [0.08, 0.02, -0.05, 0.15, 0.05, 0.0, -0.05, 0.08],
+      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    "grading": {
+      "enabled": true,
+      "shadows": { "hue": 15.0, "saturation": 0.06 },
+      "midtones": { "hue": 20.0, "saturation": 0.015 },
+      "highlights": { "hue": 45.0, "saturation": 0.015 },
+      "balance": 0.0
+    },
+    "grain": {
+      "enabled": true,
+      "amount": 0.14,
+      "size": 0.4,
+      "kind": "cubic"
+    }
+  }
+}

@@ -341,8 +341,11 @@ fn the_missing_presets_are_named() {
 #[test]
 fn the_bin_asks_and_the_remove_removes() {
     let app = crate::testing::window(1);
+    // Tall enough for the whole shipped list to be visible: it
+    // scrolls in its own box, and the walk below clicks row by row
+    // to the last one.
     app.window()
-        .set_size(slint::LogicalSize::new(1500.0, 950.0));
+        .set_size(slint::LogicalSize::new(1500.0, 1600.0));
     let (state, _worker) = crate::testing::retouch_state(&app);
     let d = std::env::temp_dir().join(format!("greycard-ui-bin-{}", std::process::id()));
     crate::testing::remove_dir_retry(&d);
@@ -354,8 +357,8 @@ fn the_bin_asks_and_the_remove_removes() {
     let first = state.borrow().develop.presets[0].clone();
     assert_eq!(
         state.borrow().develop.presets.len(),
-        3,
-        "the three shipped presets"
+        preset::SHIPPED.len(),
+        "the shipped presets"
     );
 
     // The pane is 240px wide, its bins in the right-hand strip;
@@ -386,30 +389,41 @@ fn the_bin_asks_and_the_remove_removes() {
     assert!(first.path.exists());
 
     // Row to row down the same column, from the first bin, to
-    // where the list ends: measured, not guessed (three shipped
-    // presets, so a third row's bin is the list's last), so the
+    // where the list ends: measured, not guessed (the shipped
+    // presets, so the last row's bin is the list's last), so the
     // sweep below can start just past it and never land on
     // another row by the time it reaches the Remove. The list
     // itself does not change size when a row arms or disarms, so
     // this part needs no settling.
     crate::testing::click(&app, bx, by);
     assert_eq!(app.get_preset_confirm_remove(), 0);
-    let (mut row_step, mut third_row_y) = (None, None);
-    for y in (by as i32 + 1)..(by as i32 + 120) {
+    let last = state.borrow().develop.presets.len() as i32 - 1;
+    let (mut row_step, mut last_row_y) = (None, None);
+    // Far enough to find the second row; widened by the measured
+    // step once it is known, so the last row is reached however
+    // many presets are shipped.
+    let mut limit = by as i32 + 400;
+    let mut y = by as i32 + 1;
+    while y < limit {
         crate::testing::click(&app, bx, y as f32);
         match app.get_preset_confirm_remove() {
-            1 if row_step.is_none() => row_step = Some(y - by as i32),
-            2 => {
-                third_row_y = Some(y);
+            1 if row_step.is_none() => {
+                let step = y - by as i32;
+                limit = by as i32 + step * (last + 2);
+                row_step = Some(step);
+            }
+            i if i == last => {
+                last_row_y = Some(y);
                 break;
             }
             _ => {}
         }
+        y += 1;
     }
     let row_step = row_step.expect("a second row's bin below the first") as f32;
-    let third_row_y = third_row_y.expect("a third row's bin below the second") as f32;
-    // One more row's worth past the third clears the box.
-    let list_bottom = third_row_y + row_step;
+    let last_row_y = last_row_y.expect("the last row's bin below the first") as f32;
+    // One more row's worth past the last clears the box.
+    let list_bottom = last_row_y + row_step;
 
     // Re-armed on the first row for the removal itself: past
     // 120ms, the section has grown to fit the question and the
@@ -435,7 +449,10 @@ fn the_bin_asks_and_the_remove_removes() {
         }
     }
     assert!(removed, "the Remove removes");
-    assert_eq!(state.borrow().develop.presets.len(), 2);
+    assert_eq!(
+        state.borrow().develop.presets.len(),
+        preset::SHIPPED.len() - 1
+    );
     assert_eq!(app.get_preset_confirm_remove(), -1);
     crate::testing::remove_dir_retry(&d);
 }
@@ -705,9 +722,9 @@ fn a_preset_is_removed_only_when_confirmed_and_restored_on_asking() {
     refresh_presets(&mut state.borrow_mut(), &app);
     assert_eq!(app.get_presets_missing(), 0);
     let count = || state.borrow().develop.presets.len();
-    assert_eq!(count(), 3);
+    assert_eq!(count(), preset::SHIPPED.len());
     let first = state.borrow().develop.presets[0].clone();
-    assert_eq!(first.preset.name, "Muted Slide");
+    let first_name = first.preset.name.clone();
 
     // The bin, which only arms the row: nothing is removed, and a
     // list shown again (a preset saved, one imported) drops the
@@ -730,23 +747,23 @@ fn a_preset_is_removed_only_when_confirmed_and_restored_on_asking() {
     app.invoke_preset_deleted(0);
     assert_eq!(app.get_preset_confirm_remove(), -1);
     assert!(!first.path.exists());
-    assert_eq!(count(), 2);
+    assert_eq!(count(), preset::SHIPPED.len() - 1);
     assert_eq!(
         app.get_status(),
-        "Muted Slide removed; Settings can restore it"
+        format!("{first_name} removed; Settings can restore it").as_str()
     );
     assert_eq!(app.get_presets_missing(), 1);
     assert_eq!(
         app.get_presets_missing_words(),
-        "Muted Slide is not in the list."
+        format!("{first_name} is not in the list.").as_str()
     );
 
     // Restore: back, as shipped.
     app.invoke_presets_restore();
     assert!(first.path.exists());
-    assert_eq!(count(), 3);
+    assert_eq!(count(), preset::SHIPPED.len());
     assert_eq!(app.get_presets_missing(), 0);
-    assert_eq!(app.get_status(), "restored Muted Slide");
+    assert_eq!(app.get_status(), format!("restored {first_name}").as_str());
 
     // A preset of the user's own promises nothing when it goes;
     // nor does a shipped name while another preset still has it.

@@ -855,3 +855,8 @@ in its section; the roadmap and the changelog only point at it.
 - [§841. Texture's edge guard loosened](notes/841-textures-edge-guard-loosened.md) (2026-12-09)
 - [§842. A picture's capture data at the pointer](notes/842-a-pictures-capture-data-at-the-pointer.md) (2026-12-08)
 - [§843. The CI's tests under nextest](notes/843-the-ci-tests-under-nextest.md) (2026-12-09)
+- [§844. Four more film presets, in the manners of](notes/844-four-more-film-presets-in-the-manners-of.md) (2026-12-10)
+- [§845. Vivid Chrome and Soft Portrait, in the manners of](notes/845-vivid-chrome-and-soft-portrait.md) (2026-12-10)
+- [§846. Five more, in the manners of Lumix Real Time LUTs](notes/846-five-more-in-the-manners-of-lumix-real-time.md) (2026-12-10)
+- [§847. A preset picker above LOOK](notes/847-a-preset-picker-above-look.md) (2026-12-10)
+- [§848. The eleven newest presets go by their own names](notes/848-the-eleven-newest-presets-go-by-their.md) (2026-12-10)

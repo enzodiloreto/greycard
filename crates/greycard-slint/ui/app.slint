@@ -17,7 +17,7 @@ import { CacheLine, GridHead, GridPlace, StripPlace, StripSpan, LightroomRoot, R
 import { CullSection } from "panel/cull.slint";
 import { AdjustmentsList, AdjustmentsSection } from "panel/mask.slint";
 import { CameraSection, LookSection } from "panel/assets.slint";
-import { PresetsSection, PresetWords } from "panel/presets.slint";
+import { PresetsSection, PresetPickerSection, PresetWords } from "panel/presets.slint";
 export { PresetWords }
 import { WhiteBalanceSection, ColorSection, MixerSection, BlackWhiteSection, GradingSection, TintSection } from "panel/color.slint";
 import { CurvesSection } from "panel/curve.slint";
@@ -1602,6 +1602,7 @@ export component App inherits Window {
     in-out property <bool> collapsed-look: false;
     in-out property <bool> collapsed-retouch: false;
     in-out property <bool> collapsed-presets: false;
+    in-out property <bool> collapsed-preset-picker: false;
     // The presets: names to lay over the edit, and the sheet that
     // saves the current edit as one.
     in-out property <[string]> preset-names: [];
@@ -1613,6 +1614,11 @@ export component App inherits Window {
     /// The list as shown: Favorites, the presets in no group, and each
     /// group, headers among the presets (`panel::preset_list`).
     in property <[PresetRow]> preset-list-rows: [];
+    /// The Develop picker's menu rows: the same, with no section
+    /// folded, so every preset is in the menu.
+    in property <[PresetRow]> preset-menu-rows: [];
+    /// Raised for a snapshot of the picker's menu open.
+    in-out property <bool> preset-picker-shown: false;
     in property <[string]> preset-groups: [];
     callback preset-favorite-toggled(int);
     callback preset-fold-toggled(string);
@@ -4945,6 +4951,25 @@ export component App inherits Window {
                                     component-changed(a) => { root.handles-down = false; root.component-changed(a); }
                                     renamed => { root.renamed(); }
                                     view-changed => { root.view-changed(); }
+                                }
+                                // The presets' quick pick, above LOOK: one
+                                // menu of every preset, laid over the edit
+                                // by a pick as a left-pane row click does.
+                                // Managing them stays in that list (notes
+                                // §847). Develop's alone, as LOOK is.
+                                if section == "presets" && root.shown-tab == "Develop": PresetPickerSection {
+                                    reorderable: develop-stack.movable;
+                                    reorder-started => { develop-stack.start(i); }
+                                    reorder-moved(x, y) => { develop-stack.move(x, y); }
+                                    reorder-ended(commit) => { return develop-stack.end(commit); }
+                                    one-of-panel: !root.grid-open;
+                                    collapsed-preset-picker <=> root.collapsed-preset-picker;
+                                    selected: root.selected;
+                                    preset-names: root.preset-names;
+                                    rows: root.preset-menu-rows;
+                                    picker-shown <=> root.preset-picker-shown;
+                                    menu-opening => { keys.focus(); }
+                                    preset-picked(p) => { root.preset-applied(p); root.menu-done(); }
                                 }
                                 if section == "look" && root.shown-tab == "Develop": LookSection {
                                     reorderable: develop-stack.movable;

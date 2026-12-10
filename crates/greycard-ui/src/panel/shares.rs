@@ -641,18 +641,11 @@ mod tests {
             settle(&app);
             assert_eq!(picked.get(), 2, "the last folder {dy} px down its {size:?}");
         }
-        // Its title's words, inside the fold that says them.
-        let fold = crate::testing::section_part(&app, "SnapshotsSection", "Section::row")
-            .expect("SNAPSHOTS in the left pane");
-        let (top, foot) = (
-            fold.absolute_position().y,
-            fold.absolute_position().y + fold.size().height,
-        );
-        let e = ElementHandle::find_by_element_id(&app, "Section::title-words")
-            .find(|t| {
-                let y = t.absolute_position().y + t.size().height / 2.0;
-                y >= top && y <= foot
-            })
+        // Its title's words: this section's own, not the window's
+        // first at that height — another pane's title there (the
+        // develop stack's, since the presets' picker stands above
+        // LOOK) is not this section's.
+        let e = crate::testing::section_part(&app, "SnapshotsSection", "Section::title-words")
             .expect("SNAPSHOTS's words");
         let (at, size) = (e.absolute_position(), e.size());
         click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);

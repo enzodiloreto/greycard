@@ -25,16 +25,40 @@ history, so Ctrl+Z takes it back whole. With several frames selected,
 it lands on each of them (see
 [Several frames at once](#several-frames-at-once)).
 
-greycard comes with three film presets:
+For a hand already on the develop panel, the same presets are a
+dropdown in a **PRESETS** section at the top of Develop, above
+**LOOK**: choose one there and it lands the same way. The left
+panel's list remains the place to manage them — favorites, groups,
+removing, importing and saving — and holds every preset even where
+the menu, past what the window holds, stops short.
+
+greycard comes with fourteen film presets:
 
 | Preset | What it does |
 |---|---|
+| Astia | A soft portrait transparency: flattened highlights, faithful skin, color held, super-fine grain |
+| Backlight-N | A soft, warm backlit grade: shallow contrast, lifted shadows, warmth overall |
+| Bloom | A clear, ethereal grade: wide dynamic range, open shadows, blue in the shadows, deep blues and greens |
+| Classic Chrome | A muted slide look: soft contrast, calm faded color, the blues and greens taken down furthest |
+| Classic Neg. | A harder color negative: deep shadows, punchy faded color, visible grain |
+| Dramatic BlockBuster-S | A cinematic teal-and-orange grade: teal shadows, warm orange highlights, film-like contrast and grain |
+| Forte Chrome | An ultra-vivid transparency: hard contrast, saturation up everywhere, reds and blues furthest |
 | Muted Slide | A slide film look: less saturation, hard highlights, crushed blacks, cyan shadows |
+| Nisebeni | A red-shadowed grade: crimson in the shadows, harder contrast, crisp greens, grain |
+| Nostalgic Neg. | A warm, nostalgic color negative: amber shadows and highlights, soft contrast, faded cool colors |
+| Reala Ace | A natural, high-latitude color negative: soft highlight rolloff, open shadows, vivid reds and greens, fine grain |
 | Red-Filter Mono | Black and white through a red filter: dark sky, light skin, coarse grain |
+| Smoky Color-S | A smoky, matte grade: muted highlights, lifted blacks, warm colors taken down, fine grain |
 | Warm Negative | A warm color negative: soft contrast, matte blacks, fine grain |
 
-They are built from the ordinary sliders, so you can see and change
-everything they set.
+The eleven newest are greycard's own readings, in its own
+parametric controls, of Fujifilm's Classic Chrome, Classic Neg.,
+Reala Ace, Nostalgic Neg., Forte Chrome and Astia simulations and
+Panasonic's Lumix Real Time LUTs Dramatic BlockBuster-S, Smoky
+Color-S, Bloom, Backlight-N and Nisebeni, and in this copy they go
+by those names (notes §844, §845, §846, §848).
+None of them is a LUT file: they are built from the ordinary
+sliders, so you can see and change everything they set.
 
 ### Saving your own
 

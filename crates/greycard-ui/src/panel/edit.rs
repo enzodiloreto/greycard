@@ -1322,6 +1322,11 @@ pub(crate) const FOLDS: &[Fold] = &[
         App::get_collapsed_presets,
         App::set_collapsed_presets,
     ),
+    (
+        "preset-picker",
+        App::get_collapsed_preset_picker,
+        App::set_collapsed_preset_picker,
+    ),
 ];
 
 /// FOLDERS keeps a fold for each view: the section's own is the

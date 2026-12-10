@@ -1657,7 +1657,9 @@ impl Store {
 /// already has — the tone shifts, the parametric curve, the mixer, the
 /// grading wheels, the black and white, the grain — so none needs a
 /// LUT file to exist and every number in them stays a slider the user
-/// can move. Honest names, not the makers' trademarks (notes §78):
+/// can move. The §844–§846 presets go by the names of the simulations
+/// and LUTs they follow, in this copy (notes §848; §78's honest-names
+/// rule does not hold here):
 ///
 /// - **Muted Slide**, a transparency look: saturation out of the
 ///   picture, a hard shoulder on the highlights, crushed blacks and
@@ -1667,7 +1669,42 @@ impl Store {
 ///   highlight wheel, fine grain.
 /// - **Red-Filter Mono**, a panchromatic black and white through a
 ///   red filter: a dark sky, light skin, coarse grain.
-pub const SHIPPED: [(&str, &str); 3] = [
+/// - **Classic Chrome**, a muted, calm transparency (notes §844): soft
+///   contrast, the picture taken down in saturation with the blues
+///   and greens taken down furthest, cool shadows.
+/// - **Classic Neg.**, a harder color negative (notes §844): more
+///   contrast and deeper shadows, punchy faded color, visible grain.
+/// - **Reala Ace**, a high-latitude color negative (notes
+///   §844): a soft highlight shoulder, open shadows, greens and reds
+///   kept vivid, fine grain.
+/// - **Nostalgic Neg.**, a warm, nostalgic color negative (notes
+///   §844): the warmth in the wheels and the warm bands of the
+///   mixer rather than a lifted black, cool colors taken down.
+/// - **Forte Chrome**, an ultra-vivid transparency (notes §845):
+///   more contrast than any slide here and saturation taken up
+///   everywhere, reds and blues furthest, hard highlights and
+///   shadows.
+/// - **Astia**, a soft portrait transparency (notes §845):
+///   flattened highlights and a shadow end kept a little hard,
+///   skin's bands taken down a touch, blues and greens kept,
+///   super-fine grain.
+/// - **Dramatic BlockBuster-S**, a cinematic teal-and-orange grade (notes
+///   §846): teal in the shadows and warm orange in the highlights
+///   from the wheels, the warm bands up and the yellows and greens
+///   down, film-like contrast and grain.
+/// - **Smoky Color-S**, a smoky, matte grade (notes §846): muted
+///   highlights, a lifted black from the point curve, the warm
+///   colors taken out of saturation and the blue kept.
+/// - **Bloom**, a clear, ethereal grade (notes §846): open
+///   shadows and soft highlights for a wide dynamic range, blue
+///   in the shadows, blues and greens kept deep.
+/// - **Backlight-N**, a soft backlit grade (notes §846): shallow
+///   contrast, lifted shadows, warmth overall and skin lifted,
+///   made for shooting into the light.
+/// - **Nisebeni**, a red-shadowed grade (notes §846): a
+///   crimson wheel in the shadows against harder contrast, greens
+///   kept crisp for landscapes, fine grain.
+pub const SHIPPED: [(&str, &str); 14] = [
     ("muted-slide", include_str!("../presets/muted-slide.gcp")),
     (
         "red-filter-mono",
@@ -1677,12 +1714,41 @@ pub const SHIPPED: [(&str, &str); 3] = [
         "warm-negative",
         include_str!("../presets/warm-negative.gcp"),
     ),
+    ("faded-chrome", include_str!("../presets/faded-chrome.gcp")),
+    (
+        "hard-negative",
+        include_str!("../presets/hard-negative.gcp"),
+    ),
+    (
+        "natural-negative",
+        include_str!("../presets/natural-negative.gcp"),
+    ),
+    (
+        "amber-negative",
+        include_str!("../presets/amber-negative.gcp"),
+    ),
+    ("vivid-chrome", include_str!("../presets/vivid-chrome.gcp")),
+    (
+        "soft-portrait",
+        include_str!("../presets/soft-portrait.gcp"),
+    ),
+    ("cinema-teal", include_str!("../presets/cinema-teal.gcp")),
+    ("smoky-matte", include_str!("../presets/smoky-matte.gcp")),
+    ("clear-bloom", include_str!("../presets/clear-bloom.gcp")),
+    (
+        "warm-backlight",
+        include_str!("../presets/warm-backlight.gcp"),
+    ),
+    (
+        "crimson-shadows",
+        include_str!("../presets/crimson-shadows.gcp"),
+    ),
 ];
 
 /// Earlier builds' texts of shipped presets, by stem. A user's copy
 /// still byte for byte one of these was never touched, and the seed
 /// writes this build's over it; a copy that differs is the user's.
-pub const SUPERSEDED: [(&str, &str); 2] = [
+pub const SUPERSEDED: [(&str, &str); 13] = [
     (
         "muted-slide",
         include_str!("../presets/superseded/muted-slide.gcp"),
@@ -1690,6 +1756,50 @@ pub const SUPERSEDED: [(&str, &str); 2] = [
     (
         "warm-negative",
         include_str!("../presets/superseded/warm-negative.gcp"),
+    ),
+    (
+        "faded-chrome",
+        include_str!("../presets/superseded/faded-chrome.gcp"),
+    ),
+    (
+        "hard-negative",
+        include_str!("../presets/superseded/hard-negative.gcp"),
+    ),
+    (
+        "natural-negative",
+        include_str!("../presets/superseded/natural-negative.gcp"),
+    ),
+    (
+        "amber-negative",
+        include_str!("../presets/superseded/amber-negative.gcp"),
+    ),
+    (
+        "vivid-chrome",
+        include_str!("../presets/superseded/vivid-chrome.gcp"),
+    ),
+    (
+        "soft-portrait",
+        include_str!("../presets/superseded/soft-portrait.gcp"),
+    ),
+    (
+        "cinema-teal",
+        include_str!("../presets/superseded/cinema-teal.gcp"),
+    ),
+    (
+        "smoky-matte",
+        include_str!("../presets/superseded/smoky-matte.gcp"),
+    ),
+    (
+        "clear-bloom",
+        include_str!("../presets/superseded/clear-bloom.gcp"),
+    ),
+    (
+        "warm-backlight",
+        include_str!("../presets/superseded/warm-backlight.gcp"),
+    ),
+    (
+        "crimson-shadows",
+        include_str!("../presets/superseded/crimson-shadows.gcp"),
     ),
 ];
 
@@ -2013,7 +2123,7 @@ mod tests {
         // the point curve's, as Warm Negative has it.
         //
         // What each preset does to a picture beyond that is measured
-        // on the render, in `greycard-ui`'s `shipped_presets`: the
+        // on the render, in `greycard-render`'s `shipped_presets`: the
         // signs of the sliders are not the thing, and reading them was
         // what let a "Muted" preset raise saturation.
         for preset in SHIPPED.map(|(_, t)| Preset::from_json(t).unwrap()) {
@@ -2031,7 +2141,21 @@ mod tests {
 
         // The color looks carry Black and white, off, so one applied
         // over Red-Filter Mono brings the color back.
-        for stem in ["muted-slide", "warm-negative"] {
+        for stem in [
+            "muted-slide",
+            "warm-negative",
+            "faded-chrome",
+            "hard-negative",
+            "natural-negative",
+            "amber-negative",
+            "vivid-chrome",
+            "soft-portrait",
+            "cinema-teal",
+            "smoky-matte",
+            "clear-bloom",
+            "warm-backlight",
+            "crimson-shadows",
+        ] {
             let p = by_name(stem);
             assert!(
                 p.sections.contains(&Section::BlackWhite),
@@ -2040,6 +2164,45 @@ mod tests {
             );
             assert!(!p.edit.bw.enabled, "{} is mono", p.name);
         }
+
+        // The four §844 negatives and chrome, the two §845
+        // transparencies and the five §846 grades carry their
+        // names; the negatives, Astia, Dramatic BlockBuster-S, Smoky
+        // Matte and Nisebeni their grain, and Classic Chrome,
+        // Forte Chrome, Bloom and Backlight-N none — a
+        // clean or soft look here is clean.
+        for (stem, name) in [
+            ("faded-chrome", "Classic Chrome"),
+            ("hard-negative", "Classic Neg."),
+            ("natural-negative", "Reala Ace"),
+            ("amber-negative", "Nostalgic Neg."),
+            ("vivid-chrome", "Forte Chrome"),
+            ("soft-portrait", "Astia"),
+            ("cinema-teal", "Dramatic BlockBuster-S"),
+            ("smoky-matte", "Smoky Color-S"),
+            ("clear-bloom", "Bloom"),
+            ("warm-backlight", "Backlight-N"),
+            ("crimson-shadows", "Nisebeni"),
+        ] {
+            assert_eq!(by_name(stem).name, name);
+        }
+        for stem in [
+            "hard-negative",
+            "natural-negative",
+            "amber-negative",
+            "soft-portrait",
+            "cinema-teal",
+            "smoky-matte",
+            "crimson-shadows",
+        ] {
+            let p = by_name(stem);
+            assert!(!p.edit.grain.is_off(), "{} has no grain", p.name);
+            assert!(p.sections.contains(&Section::Grain), "{}", p.name);
+        }
+        assert!(by_name("faded-chrome").edit.grain.is_off());
+        assert!(by_name("vivid-chrome").edit.grain.is_off());
+        assert!(by_name("clear-bloom").edit.grain.is_off());
+        assert!(by_name("warm-backlight").edit.grain.is_off());
 
         // Red-Filter Mono is mono, and through a red filter: the one
         // thing here that its name states outright.
@@ -2181,11 +2344,39 @@ mod tests {
 
         assert_eq!(
             store.missing_shipped(),
-            ["Red-Filter Mono", "Warm Negative"]
+            [
+                "Red-Filter Mono",
+                "Warm Negative",
+                "Classic Chrome",
+                "Classic Neg.",
+                "Reala Ace",
+                "Nostalgic Neg.",
+                "Forte Chrome",
+                "Astia",
+                "Dramatic BlockBuster-S",
+                "Smoky Color-S",
+                "Bloom",
+                "Backlight-N",
+                "Nisebeni"
+            ]
         );
         assert_eq!(
             store.restore_shipped().unwrap(),
-            ["Red-Filter Mono", "Warm Negative"]
+            [
+                "Red-Filter Mono",
+                "Warm Negative",
+                "Classic Chrome",
+                "Classic Neg.",
+                "Reala Ace",
+                "Nostalgic Neg.",
+                "Forte Chrome",
+                "Astia",
+                "Dramatic BlockBuster-S",
+                "Smoky Color-S",
+                "Bloom",
+                "Backlight-N",
+                "Nisebeni"
+            ]
         );
         assert!(store.missing_shipped().is_empty());
         let theirs = Preset::load(&d.join("warm-negative.gcp")).unwrap();
@@ -2201,13 +2392,15 @@ mod tests {
         assert_eq!(beside.name, "Red-Filter Mono");
         let kept = Preset::load(&mine).unwrap();
         assert_eq!(kept.edit.light.exposure, -0.5, "the name's file stands");
-        assert_eq!(store.list().len(), 4);
+        // The user's two files, the name they filled, and every
+        // shipped preset beside them.
+        assert_eq!(store.list().len(), SHIPPED.len() + 1);
 
         // Nothing more to do, and every stem is on the record now, so
         // a seed adds nothing either.
         assert!(store.restore_shipped().unwrap().is_empty());
         store.seed();
-        assert_eq!(store.list().len(), 4);
+        assert_eq!(store.list().len(), SHIPPED.len() + 1);
         greycard_core::testing::remove_dir_retry(&d);
     }
 

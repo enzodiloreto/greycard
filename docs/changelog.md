@@ -17,6 +17,23 @@ design note behind it.
   ([§831](https://github.com/jessolmstead/greycard/blob/master/docs/notes/831-the-copies-to-and-from-the-gpu-in-bands.md)).
 - Clarity, Structure, chromatic aberration correction, and capture sharpening no longer corrupt now
   and then on Windows under DX12 ([§828](https://github.com/jessolmstead/greycard/blob/master/docs/notes/828-gpu-dx12-uav-barrier-workaround.md)).
+- Four more shipped film presets — Faded Chrome, Hard Negative, Natural Negative, and Amber Negative —
+  greycard's own parametric readings of the manners of Fujifilm's Classic Chrome, Classic Neg., Reala Ace,
+  and Nostalgic Neg. simulations, under honest names and measured on the render like the first three
+  ([§844](https://github.com/jessolmstead/greycard/blob/master/docs/notes/844-four-more-film-presets-in-the-manners-of.md)).
+- Two more shipped film presets — Vivid Chrome and Soft Portrait —
+  greycard's own parametric readings of the manners of Fujifilm's Forte Chrome and Astia
+  simulations, ultra-vivid and soft-portrait respectively, measured on the render like the rest
+  ([§845](https://github.com/jessolmstead/greycard/blob/master/docs/notes/845-vivid-chrome-and-soft-portrait.md)).
+- Five more shipped presets — Cinema Teal, Smoky Matte, Clear Bloom, Warm Backlight, and Crimson
+  Shadows — greycard's own parametric readings of the manners of Panasonic's Lumix Real Time LUTs
+  Dramatic BlockBuster-S, Smoky Color-S, Bloom, Backlight-N, and Nisebeni, measured on the render
+  like the rest ([§846](https://github.com/jessolmstead/greycard/blob/master/docs/notes/846-five-more-in-the-manners-of-lumix-real-time.md)).
+- The presets are a dropdown in Develop too, in a **PRESETS** section above **LOOK**, for a hand already on the
+  develop panel; the left panel's list stays for managing them ([§847](https://github.com/jessolmstead/greycard/blob/master/docs/notes/847-a-preset-picker-above-look.md)).
+- The eleven newest shipped presets go by the true names of the simulations and LUTs they follow — Classic
+  Chrome, Classic Neg., Reala Ace, Nostalgic Neg., Forte Chrome, Astia, Dramatic BlockBuster-S, Smoky Color-S,
+  Bloom, Backlight-N, Nisebeni — the readings unchanged ([§848](https://github.com/jessolmstead/greycard/blob/master/docs/notes/848-the-eleven-newest-presets-go-by-their.md)).
 - A Black & White picture in the viewport matches its export on a Mac and on Windows under DX12
   ([§829](https://github.com/jessolmstead/greycard/blob/master/docs/notes/829-viewport-wide-mean-f16-rounding.md)).
 - Chromatic aberration correction at the edge of clipped highlights matches the reference on a Mac

@@ -8245,6 +8245,113 @@ mod shipped_presets {
         // neutral to eight bits.
         let mono = mean_saturation(&of("red-filter-mono"));
         assert!(mono < 0.05, "Red-Filter Mono: {mono:.3}");
+
+        // Classic Chrome (notes §844) is the muted transparency taken
+        // calm: well down in saturation, with the blues and greens
+        // taken down furthest in the mixer.
+        let chrome = mean_saturation(&of("faded-chrome"));
+        assert!(
+            chrome < plain_saturation * 0.9,
+            "Classic Chrome: {chrome:.3} against {plain_saturation:.3}"
+        );
+
+        // Classic Neg. (notes §844) keeps its punch: harder than
+        // the picture came in, but still less saturated — faded
+        // color under a hard shoulder.
+        let hard = mean_saturation(&of("hard-negative"));
+        assert!(
+            hard < plain_saturation,
+            "Classic Neg.: {hard:.3} against {plain_saturation:.3}"
+        );
+
+        // Reala Ace (notes §844) is the one preset here that
+        // leaves the picture more saturated than it found it: the
+        // natural, vivid negative, reds and greens kept.
+        let natural = mean_saturation(&of("natural-negative"));
+        assert!(
+            natural > plain_saturation,
+            "Reala Ace: {natural:.3} against {plain_saturation:.3}"
+        );
+
+        // Nostalgic Neg. (notes §844) is faded and warm: down in
+        // saturation, and down past Warm Negative, whose warmth it
+        // carries in the wheels rather than in a lifted black.
+        let amber = mean_saturation(&of("amber-negative"));
+        assert!(
+            amber < plain_saturation * 0.95 && amber < negative,
+            "Nostalgic Neg.: {amber:.3} against {plain_saturation:.3} \
+             and Warm Negative's {negative:.3}"
+        );
+
+        // Forte Chrome (notes §845) is the opposite end of Faded
+        // Chrome: the most saturated look here, past Natural
+        // Negative, as the manner it follows is past every other
+        // transparency for color.
+        let vivid = mean_saturation(&of("vivid-chrome"));
+        assert!(
+            vivid > natural,
+            "Forte Chrome: {vivid:.3} against Reala Ace's {natural:.3}"
+        );
+
+        // Astia (notes §845) holds the picture's saturation
+        // — balanced, neither muted like Classic Chrome nor pushed
+        // like Reala Ace — while its highlights go soft.
+        let soft = mean_saturation(&of("soft-portrait"));
+        assert!(
+            soft > plain_saturation * 0.95 && soft < natural && soft > chrome,
+            "Astia: {soft:.3} against plain {plain_saturation:.3}, \
+             Reala Ace's {natural:.3} and Classic Chrome's {chrome:.3}"
+        );
+
+        // Dramatic BlockBuster-S (notes §846) is punched up, teal against
+        // orange: more saturated than the picture came in, but not
+        // Forte Chrome's ultra-vivid.
+        let cinema = mean_saturation(&of("cinema-teal"));
+        assert!(
+            cinema > plain_saturation && cinema < vivid,
+            "Dramatic BlockBuster-S: {cinema:.3} against plain {plain_saturation:.3} \
+             and Forte Chrome's {vivid:.3}"
+        );
+
+        // Smoky Color-S (notes §846) is the smoky one: the warm
+        // colors taken out and the highlights muted, well down in
+        // saturation.
+        let smoky = mean_saturation(&of("smoky-matte"));
+        assert!(
+            smoky < plain_saturation * 0.9,
+            "Smoky Color-S: {smoky:.3} against {plain_saturation:.3}"
+        );
+
+        // Bloom (notes §846) holds the picture's color at
+        // least, with the blues kept: above Classic Chrome, below
+        // Forte Chrome, its softness in the tone rather than in
+        // the saturation.
+        let bloom = mean_saturation(&of("clear-bloom"));
+        assert!(
+            bloom > plain_saturation * 0.95 && bloom < vivid && bloom > chrome,
+            "Bloom: {bloom:.3} against plain {plain_saturation:.3}, \
+             Forte Chrome's {vivid:.3} and Classic Chrome's {chrome:.3}"
+        );
+
+        // Backlight-N (notes §846) is soft and warm rather
+        // than saturated: down from plain, nowhere near as muted
+        // as Classic Chrome.
+        let backlight = mean_saturation(&of("warm-backlight"));
+        assert!(
+            backlight < plain_saturation && backlight > chrome,
+            "Backlight-N: {backlight:.3} against plain \
+             {plain_saturation:.3} and Classic Chrome's {chrome:.3}"
+        );
+
+        // Nisebeni (notes §846) holds its saturation under
+        // the red in the shadows: at least plain's, short of the
+        // ultra-vivid.
+        let crimson = mean_saturation(&of("crimson-shadows"));
+        assert!(
+            crimson > plain_saturation * 0.95 && crimson < vivid,
+            "Nisebeni: {crimson:.3} against plain \
+             {plain_saturation:.3} and Forte Chrome's {vivid:.3}"
+        );
     }
 }
 
