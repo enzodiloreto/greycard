@@ -36,7 +36,7 @@ repository unpacked and big-lama.zip unzipped beside this script:
 
 The output's bytes differ from run to run (the exporter's node names),
 its answers do not; lumen's model registry (`FILL`) holds the hash
-of the file published at https://huggingface.co/jessolmstead/lumen-lama.
+of the file published at https://huggingface.co/jessolmstead/greycard-lama.
 
 Part of lumen, GPL-3.0-or-later.
 """

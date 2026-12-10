@@ -2007,14 +2007,14 @@ mod tests {
     fn an_unpublished_model_is_not_fetched_but_is_had() {
         use crate::registry::{DEPTH, UNPUBLISHED, core_ml_file};
         const FILES: &[File] = &[File {
-            url: "https://huggingface.co/jessolmstead/lumen-depth/resolve/0000000000000000000000000000000000000000/da3-metric-large.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-depth/resolve/0000000000000000000000000000000000000000/da3-metric-large.onnx",
             ..DEPTH.files[0]
         }];
         // The Core ML file as the depth model's was before it was
         // published. `fetch_core_ml` finds a model's by its id, so the
         // held model's is fetched as it would fetch it.
         let fp16 = File {
-            url: "https://huggingface.co/jessolmstead/lumen-depth/resolve/0000000000000000000000000000000000000000/da3-metric-large-fp16.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-depth/resolve/0000000000000000000000000000000000000000/da3-metric-large-fp16.onnx",
             ..*core_ml_file(&DEPTH).unwrap()
         };
         assert!(fp16.url.contains(UNPUBLISHED));

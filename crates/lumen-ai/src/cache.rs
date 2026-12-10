@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn the_hash_is_the_same_every_time() {
         let mut h = Hasher::default();
-        h.str("lumen");
+        h.str("greycard");
         h.floats(&[1.0, 2.0, 3.0]);
         assert_eq!(h.finish(), 0x8f09_b722_7ad8_d7ea);
     }

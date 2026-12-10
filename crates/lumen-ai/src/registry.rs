@@ -272,19 +272,19 @@ pub const SAM3: Model = Model {
     files: &[
         File {
             name: "sam3_image_encoder_fp16.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-sam3/resolve/1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3/sam3_image_encoder_fp16.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-sam3/resolve/1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3/sam3_image_encoder_fp16.onnx",
             bytes: 908_762_234,
             sha256: "dd4733a6882264d0ab00599acd6ece3dd700f9b61b7976369b956ce41d88c23d",
         },
         File {
             name: "sam3_decoder.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-sam3/resolve/1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3/sam3_decoder.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-sam3/resolve/1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3/sam3_decoder.onnx",
             bytes: 129_854_990,
             sha256: "7c205232b0698d532731fd5fa206cdea694717de69c0d8e88997a14027425564",
         },
         File {
             name: "sam3_presets.bin",
-            url: "https://huggingface.co/jessolmstead/lumen-sam3/resolve/1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3/sam3_presets.bin",
+            url: "https://huggingface.co/jessolmstead/greycard-sam3/resolve/1e8b05a723c0dfa07b932c6748c75dd77b7cbaa3/sam3_presets.bin",
             bytes: 524_962,
             sha256: "a1c205ef7e4374a6a9072928339d957eb78f78efa01b5cf170fe0f6ff92d6917",
         },
@@ -340,7 +340,7 @@ pub const SKY: Model = Model {
     beside: None,
     files: &[File {
         name: "eomt-s-coco-640.onnx",
-        url: "https://huggingface.co/jessolmstead/lumen-sky/resolve/c30732066a8e738b971a458906af01ca02174728/eomt-s-coco-640.onnx",
+        url: "https://huggingface.co/jessolmstead/greycard-sky/resolve/c30732066a8e738b971a458906af01ca02174728/eomt-s-coco-640.onnx",
         bytes: 96_025_182,
         sha256: "805ed0fb363784811a7f3979335c2c64a7d40f91ae943326f79a56ff477f372d",
     }],
@@ -389,7 +389,7 @@ pub const DEPTH: Model = Model {
     beside: None,
     files: &[File {
         name: "da3-metric-large.onnx",
-        url: "https://huggingface.co/jessolmstead/lumen-depth/resolve/fedb379df51d0304b50b4c7b77a5fa878346ebbb/da3-metric-large.onnx",
+        url: "https://huggingface.co/jessolmstead/greycard-depth/resolve/fedb379df51d0304b50b4c7b77a5fa878346ebbb/da3-metric-large.onnx",
         bytes: 1_337_142_875,
         sha256: "485e34396e86e6ae8d3e655695234bb83c0e393694638a1ae2295add44ca4ba7",
     }],
@@ -410,7 +410,7 @@ pub const FILL: Model = Model {
     name: "LaMa (Suvorov et al.), big-lama, ONNX export by lumen",
     purpose: "the eraser: what was behind what it removes",
     kind: Kind::Remove,
-    source: "https://github.com/advimman/lama (big-lama), exported by https://github.com/jessolmstead/lumen (tools/ai/lama_export.py) and published at https://huggingface.co/jessolmstead/lumen-lama",
+    source: "https://github.com/advimman/lama (big-lama), exported by https://github.com/jessolmstead/lumen (tools/ai/lama_export.py) and published at https://huggingface.co/jessolmstead/greycard-lama",
     license: License {
         name: "Apache-2.0",
         url: "https://github.com/advimman/lama/blob/main/LICENSE",
@@ -422,7 +422,7 @@ pub const FILL: Model = Model {
     beside: None,
     files: &[File {
         name: "big-lama-dynamic-fp32.onnx",
-        url: "https://huggingface.co/jessolmstead/lumen-lama/resolve/935b224346521b6202d45d482b82a04b30d9c92d/big-lama-dynamic-fp32.onnx",
+        url: "https://huggingface.co/jessolmstead/greycard-lama/resolve/935b224346521b6202d45d482b82a04b30d9c92d/big-lama-dynamic-fp32.onnx",
         bytes: 209_024_270,
         sha256: "5f39f5e80b91596fd50f3227858c97912dabc0ffbd4796f21ca688529abb8771",
     }],
@@ -449,7 +449,7 @@ pub const REMOVE: Model = Model {
     name: "RORem-mixed (Li et al.), fp16, ONNX export by lumen",
     purpose: "the generative remove: what was behind what it removes, on the GPU",
     kind: Kind::Remove,
-    source: "RORem (Li et al., CVPR 2025), https://github.com/leeruibin/RORem and https://huggingface.co/LetsThink/RORem (revision 22d02de), a fine-tune of https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1; exported by https://github.com/jessolmstead/lumen and published at https://huggingface.co/jessolmstead/lumen-rorem",
+    source: "RORem (Li et al., CVPR 2025), https://github.com/leeruibin/RORem and https://huggingface.co/LetsThink/RORem (revision 22d02de), a fine-tune of https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1; exported by https://github.com/jessolmstead/lumen and published at https://huggingface.co/jessolmstead/greycard-rorem",
     license: License {
         name: "CreativeML Open RAIL++-M",
         url: "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md",
@@ -462,61 +462,61 @@ pub const REMOVE: Model = Model {
     files: &[
         File {
             name: "unet-1024.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/unet-1024.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/unet-1024.onnx",
             bytes: 2_521_003,
             sha256: "d81aed3cc00059e60e7c476be8aa679a9c78e3872cc73848bdd01b02c4b5fdf2",
         },
         File {
             name: "unet-512.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/unet-512.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/unet-512.onnx",
             bytes: 2_520_999,
             sha256: "0cfff605ed573a5695ccee47b91fec586b03464f421c8ceb37834db2218e9796",
         },
         File {
             name: "unet.onnx_data",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/unet.onnx_data",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/unet.onnx_data",
             bytes: 5_134_931_840,
             sha256: "3c883667b7e45d131d0d45d1339e28d38dfa3c210a3258f2afb637e58cfe50a5",
         },
         File {
             name: "vae-encoder-512.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-encoder-512.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-encoder-512.onnx",
             bytes: 68_427_415,
             sha256: "0d5368ce83a6a6a5cdcac5ffbb082f5102b9557441e7df8436949a0648290ca1",
         },
         File {
             name: "vae-encoder-1024.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-encoder-1024.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-encoder-1024.onnx",
             bytes: 68_427_415,
             sha256: "8175c93cb33d553325ce940be504a61adca76ec0fbe1ed41c8e5bc46402044e6",
         },
         File {
             name: "vae-decoder-512.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-decoder-512.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-decoder-512.onnx",
             bytes: 99_084_062,
             sha256: "2acf1e075627ec41e68a243f048a5fd0bcee57548dc3b41eef4e5d101b2d8e6a",
         },
         File {
             name: "vae-decoder-1024.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-decoder-1024.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/vae-decoder-1024.onnx",
             bytes: 99_084_064,
             sha256: "25bcb399f90e732cac2fa8d28c15b61acf2872f095737c870df99160b34e1a7f",
         },
         File {
             name: "prompt_embeds.f16",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/prompt_embeds.f16",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/prompt_embeds.f16",
             bytes: 315_392,
             sha256: "739efee6b5c6deb2c4ecf3d1bf8908242e9e1a5b27ae8896d16fc904873b2eb0",
         },
         File {
             name: "text_embeds.f16",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/text_embeds.f16",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/text_embeds.f16",
             bytes: 2_560,
             sha256: "c2e5c4dff874db93dc53e5cc78d9c3fb3789f1342738729eb755c9fe5a2b82fa",
         },
         File {
             name: "time_ids.f16",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/time_ids.f16",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem/resolve/1d63598ef6ff2d1a08ffb0a7b8eb6aa5cd563896/time_ids.f16",
             bytes: 12,
             sha256: "4c84e226abda27b53afd64b62938667278fc0d8b0babc9bbb0c384b49cde554c",
         },
@@ -536,7 +536,7 @@ pub const REMOVE_FAST: Model = Model {
     name: "RORem-mixed, distilled to four steps by lumen (LCM LoRA), fp16, ONNX export by lumen",
     purpose: "the generative remove in four steps: quicker, rougher on large areas",
     kind: Kind::Remove,
-    source: "an LCM LoRA distilled from RORem-mixed (Li et al., CVPR 2025, https://huggingface.co/LetsThink/RORem) by https://github.com/jessolmstead/lumen, after Latent Consistency Models (Luo et al., 2023); published at https://huggingface.co/jessolmstead/lumen-rorem-fast",
+    source: "an LCM LoRA distilled from RORem-mixed (Li et al., CVPR 2025, https://huggingface.co/LetsThink/RORem) by https://github.com/jessolmstead/lumen, after Latent Consistency Models (Luo et al., 2023); published at https://huggingface.co/jessolmstead/greycard-rorem-fast",
     license: License {
         name: "CreativeML Open RAIL++-M",
         url: "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md",
@@ -549,19 +549,19 @@ pub const REMOVE_FAST: Model = Model {
     files: &[
         File {
             name: "unet-lcm-1024.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem-fast/resolve/b3551ec94e811043db42dae7ee9fdb11a9e6dc49/unet-lcm-1024.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem-fast/resolve/b3551ec94e811043db42dae7ee9fdb11a9e6dc49/unet-lcm-1024.onnx",
             bytes: 3_419_476,
             sha256: "0b5320148e08fc354f2b4e6b1f2f1927d8fb3c8bf2f522188db193d3ad90f4f2",
         },
         File {
             name: "unet-lcm-512.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem-fast/resolve/b3551ec94e811043db42dae7ee9fdb11a9e6dc49/unet-lcm-512.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem-fast/resolve/b3551ec94e811043db42dae7ee9fdb11a9e6dc49/unet-lcm-512.onnx",
             bytes: 3_419_472,
             sha256: "c12747ce96160ec6ad0c89a941fc70452ad8784d563594183a18a5cb905bfc62",
         },
         File {
             name: "unet-lora.onnx_data",
-            url: "https://huggingface.co/jessolmstead/lumen-rorem-fast/resolve/b3551ec94e811043db42dae7ee9fdb11a9e6dc49/unet-lora.onnx_data",
+            url: "https://huggingface.co/jessolmstead/greycard-rorem-fast/resolve/b3551ec94e811043db42dae7ee9fdb11a9e6dc49/unet-lora.onnx_data",
             bytes: 393_502_720,
             sha256: "2beaa20d700c59e191e51fd1d9a0698110a9354c6ec16b7c570ba96e7bff6d33",
         },
@@ -594,7 +594,7 @@ const DENOISE_LICENSE: License = License {
     name: "GPL-3.0-or-later",
     url: "https://www.gnu.org/licenses/gpl-3.0.html",
 };
-const DENOISE_SOURCE: &str = "https://github.com/jessolmstead/lumen (tools/denoise) and https://huggingface.co/jessolmstead/lumen-denoise";
+const DENOISE_SOURCE: &str = "https://github.com/jessolmstead/lumen (tools/denoise) and https://huggingface.co/jessolmstead/greycard-denoise";
 
 /// lumen's raw-domain denoiser, the speed tier: v19, 1.2 M
 /// parameters, about a second of network on a 24 MP frame.
@@ -609,7 +609,7 @@ pub const DENOISE_FAST: Model = Model {
     beside: None,
     files: &[File {
         name: "denoise-v19.onnx",
-        url: "https://huggingface.co/jessolmstead/lumen-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v19.onnx",
+        url: "https://huggingface.co/jessolmstead/greycard-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v19.onnx",
         bytes: 4_932_834,
         sha256: "319d024a39d3e31c95e99c91bb5c089691707cbf13f4f077c1c6e49d10235c49",
     }],
@@ -627,7 +627,7 @@ pub const DENOISE_BALANCED: Model = Model {
     beside: None,
     files: &[File {
         name: "denoise-v15.onnx",
-        url: "https://huggingface.co/jessolmstead/lumen-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v15.onnx",
+        url: "https://huggingface.co/jessolmstead/greycard-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v15.onnx",
         bytes: 9_037_296,
         sha256: "f5845119e0b0ee63c57aad38129aed1c8925e60ec9b7838c6b7a0fa23a84a546",
     }],
@@ -645,7 +645,7 @@ pub const DENOISE_BEST: Model = Model {
     beside: None,
     files: &[File {
         name: "denoise-v20.onnx",
-        url: "https://huggingface.co/jessolmstead/lumen-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v20.onnx",
+        url: "https://huggingface.co/jessolmstead/greycard-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v20.onnx",
         bytes: 20_297_204,
         sha256: "c20aed71a45b2a984570e09d8456c54ce8eff43a334b54c7ebb480c21518f9be",
     }],
@@ -656,7 +656,7 @@ pub const DENOISE_BEST: Model = Model {
 macro_rules! xtrans_url {
     ($name:literal) => {
         concat!(
-            "https://huggingface.co/jessolmstead/lumen-denoise/resolve/",
+            "https://huggingface.co/jessolmstead/greycard-denoise/resolve/",
             "39bced6dec9a9d61ff07b888d55c814fa3cc9064/",
             $name
         )
@@ -729,7 +729,7 @@ const CORE_ML_FILES: &[(&str, File)] = &[
         DENOISE_FAST.id,
         File {
             name: "denoise-v19-fp16.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v19-fp16.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v19-fp16.onnx",
             bytes: 2_476_627,
             sha256: "a7b6df9f9e61cdb81c8a2413cf001e2d0a49f3c9c3645e97b28232f48b554b54",
         },
@@ -738,7 +738,7 @@ const CORE_ML_FILES: &[(&str, File)] = &[
         DENOISE_BALANCED.id,
         File {
             name: "denoise-v15-fp16.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v15-fp16.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v15-fp16.onnx",
             bytes: 4_528_894,
             sha256: "53b96629dd6185e6a02f9fcab97e569a73bc1056a198bd2cdc466b128f3e214c",
         },
@@ -747,7 +747,7 @@ const CORE_ML_FILES: &[(&str, File)] = &[
         DENOISE_BEST.id,
         File {
             name: "denoise-v20-fp16.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v20-fp16.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-denoise/resolve/0b468a819b7eb3e40280b52d1475713bff3d373b/denoise-v20-fp16.onnx",
             bytes: 10_158_848,
             sha256: "bf9f584ba6a30114dd9df74854cadf0125ce760e39251d30835312a4c81f4dd7",
         },
@@ -758,7 +758,7 @@ const CORE_ML_FILES: &[(&str, File)] = &[
         DEPTH.id,
         File {
             name: "da3-metric-large-fp16.onnx",
-            url: "https://huggingface.co/jessolmstead/lumen-depth/resolve/fedb379df51d0304b50b4c7b77a5fa878346ebbb/da3-metric-large-fp16.onnx",
+            url: "https://huggingface.co/jessolmstead/greycard-depth/resolve/fedb379df51d0304b50b4c7b77a5fa878346ebbb/da3-metric-large-fp16.onnx",
             bytes: 668_991_570,
             sha256: "4fd4ca1ddc9f28f553dfc9787845e98d7b4b60e4029c0bbe8d76bf561b43bb4b",
         },
@@ -1291,7 +1291,7 @@ mod tests {
         assert!(note.contains("Copyright [2021] Samsung Research"));
         assert!(note.contains("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"));
         assert!(note.contains("matrix products"));
-        assert!(note.contains("jessolmstead/lumen-lama"));
+        assert!(note.contains("jessolmstead/greycard-lama"));
 
         let note = SKY.license_note();
         assert!(note.contains("tue-mps/eomt"));
@@ -1328,7 +1328,7 @@ mod tests {
         assert!(note.contains("MuLAn (CC BY-NC-SA 4.0)"));
         assert!(note.contains("DIV2K"));
         assert!(note.contains("leeruibin/RORem"));
-        assert!(note.contains("jessolmstead/lumen-rorem"));
+        assert!(note.contains("jessolmstead/greycard-rorem"));
         assert!(note.contains("conv_in padded"));
         assert!(!note.contains("does not redistribute"));
         for f in REMOVE.files {
@@ -1392,7 +1392,7 @@ mod tests {
         );
         for f in REMOVE_FAST.files {
             assert!(REMOVE.files.iter().all(|g| g.name != f.name), "{}", f.name);
-            assert!(f.url.contains("jessolmstead/lumen-rorem-fast/") && f.url.ends_with(f.name));
+            assert!(f.url.contains("jessolmstead/greycard-rorem-fast/") && f.url.ends_with(f.name));
         }
         assert!((3.9e8..4.1e8).contains(&(REMOVE_FAST.bytes() as f64)));
         let note = REMOVE_FAST.license_note();
