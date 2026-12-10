@@ -32,11 +32,12 @@ export component Switch inherits Rectangle {
             root.toggled();
         }
     }
-    property <bool> active: enabled && (ta.has-hover || ta.pressed || fs.has-focus);
+    property <bool> clicked-in: false;
+    property <bool> active: enabled && (ta.has-hover || ta.pressed || (fs.has-focus && !root.clicked-in));
     background: !root.enabled ? Theme.border
         : root.shown ? (root.active ? Theme.accent-hover : Theme.fill)
         : (root.active ? Theme.hover : Theme.border-strong);
-    border-width: fs.has-focus ? 2px : 0;
+    border-width: fs.has-focus && !root.clicked-in ? 2px : 0;
     border-color: Theme.focus-ring;
     animate background { duration: Theme.quick; }
     Rectangle {
@@ -50,6 +51,11 @@ export component Switch inherits Rectangle {
     }
     fs := FocusScope {
         enabled: root.enabled;
+        focus-lost(reason) => {
+            if (reason != FocusReason.window-activation && reason != FocusReason.popup-activation) {
+                root.clicked-in = false;
+            }
+        }
         // Disabled while it held the focus (a FocusScope keeps it):
         // its own keys are taken and do nothing, so none acts on the
         // window or a sheet behind it either.
@@ -71,6 +77,7 @@ export component Switch inherits Rectangle {
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             if (root.enabled) {
+                root.clicked-in = true;
                 fs.focus();
                 root.checked = !root.checked;
                 root.toggled();
@@ -175,7 +182,8 @@ export component Toggle inherits Rectangle {
         background: !root.enabled ? Theme.border
             : root.checked ? (root.active ? Theme.accent-hover : Theme.fill)
             : (root.active ? Theme.hover : Theme.border-strong);
-        border-width: fs.has-focus ? 2px : 0;
+        property <bool> clicked-in: false;
+        border-width: fs.has-focus && !self.clicked-in ? 2px : 0;
         border-color: Theme.focus-ring;
         animate background { duration: Theme.quick; }
         Rectangle {
@@ -195,6 +203,11 @@ export component Toggle inherits Rectangle {
         x: ta.x;
         width: ta.width;
         enabled: root.enabled;
+        focus-lost(reason) => {
+            if (reason != FocusReason.window-activation && reason != FocusReason.popup-activation) {
+                knob-track.clicked-in = false;
+            }
+        }
         // Disabled while it held the focus: its own keys taken and
         // nothing done, as a Switch's.
         key-pressed(e) => {
@@ -225,6 +238,7 @@ export component Toggle inherits Rectangle {
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             if (!root.enabled) { return; }
+            knob-track.clicked-in = true;
             fs.focus();
             if (!root.follows) {
                 root.checked = !root.checked;

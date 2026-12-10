@@ -8,7 +8,9 @@ use greycard_edit::Sidecar;
 use greycard_edit::meta::{self, Meta};
 #[cfg(test)]
 use greycard_edit_io::on_disk::load_sidecar_said;
-use slint::{ComponentHandle, Model, ModelRc};
+#[cfg(test)]
+use slint::ModelRc;
+use slint::{ComponentHandle, Model};
 
 pub(crate) use greycard_edit_io::on_disk::file_name;
 
@@ -558,16 +560,19 @@ pub(crate) fn chosen_frames(st: &State) -> Vec<usize> {
 /// them.
 pub(crate) fn show_set(st: &mut State, app: &App) {
     let chosen_set = chosen_frames(st);
-    let model = app.get_thumbs();
-    for (row, &f) in st.views.shown.iter().enumerate() {
+    let shown = &st.views.shown;
+    cells::update_rows(app, |row, t| {
+        let Some(&f) = shown.get(row) else {
+            return false;
+        };
         let chosen = chosen_set.binary_search(&f).is_ok();
-        if let Some(mut t) = model.row_data(row)
-            && t.chosen != chosen
-        {
+        if t.chosen != chosen {
             t.chosen = chosen;
-            model.set_row_data(row, t);
+            true
+        } else {
+            false
         }
-    }
+    });
     app.set_set_count(chosen_set.len().max(1) as i32);
     crate::panel::cull::show_back(st, app);
     crate::panel::words::show_frame_words(st, app);
@@ -998,15 +1003,19 @@ pub(crate) fn show_thumb(st: &mut State, app: &App, i: usize, turns: u8, flip: b
         return;
     }
     st.views.thumb_shown[i] = Some((turns, flip));
-    let (pw, ph, turned) = greycard_edit::geometry::turn_pixels(*w, *h, rgb, turns, flip);
+    let (pw, ph) = greycard_edit::geometry::turn_pixels_size(*w, *h, turns);
     let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(pw, ph);
-    buf.make_mut_bytes().copy_from_slice(&turned);
-    let model = app.get_thumbs();
-    if let Some(mut t) = model.row_data(row) {
-        t.image = slint::Image::from_rgb8(buf);
+    greycard_edit::geometry::turn_pixels_into(*w, *h, rgb, turns, flip, buf.make_mut_bytes());
+    let (behind, unmade, shows) = picture_marks(st, i);
+    let image = slint::Image::from_rgb8(buf);
+    cells::mutate_row(app, row, |t| {
+        t.image = image;
         t.failed = false;
-        model.set_row_data(row, t);
-    }
+        t.behind = behind;
+        t.unmade = unmade;
+        t.shows = shows;
+        true
+    });
 }
 
 /// Put the pictures in hand on the rows the strip or the grid has come
@@ -1632,16 +1641,13 @@ pub(crate) fn tile_size(app: &App) {
 /// The headings come with each call, as the window has them, so a
 /// binding that asks follows them when they change.
 pub(crate) fn grid_layout(app: &App) {
-    fn heads(m: &ModelRc<i32>) -> Vec<i32> {
-        m.iter().collect()
-    }
     let weak = app.as_weak();
     app.on_grid_place(move |i, cell, cols, h, shape| {
         let Some(app) = weak.upgrade() else {
             return GridPlace::default();
         };
         let count = app.get_thumbs().row_count() as i32;
-        let layout = cells::layout(&app, cell, cols, count, &heads(&h), shape);
+        let layout = cells::layout_model(&app, cell, cols, count, &h, shape);
         let Some(p) = layout.place(i) else {
             return GridPlace {
                 pic: cell,
@@ -1664,20 +1670,20 @@ pub(crate) fn grid_layout(app: &App) {
     let weak = app.as_weak();
     app.on_grid_row_at(move |y, cell, cols, count, h, shape| {
         weak.upgrade().map_or(-1, |app| {
-            cells::layout(&app, cell, cols, count, &heads(&h), shape).start_at(y)
+            cells::layout_model(&app, cell, cols, count, &h, shape).start_at(y)
         })
     });
     let weak = app.as_weak();
     app.on_grid_max_scroll(move |height, cell, cols, count, top, h, shape| {
         weak.upgrade().map_or(0.0, |app| {
-            cells::layout(&app, cell, cols, count, &heads(&h), shape).max_scroll(height, top)
+            cells::layout_model(&app, cell, cols, count, &h, shape).max_scroll(height, top)
         })
     });
     let weak = app.as_weak();
     app.on_grid_reveal_to(
         move |offset, height, cell, cols, count, selected, top, h, shape| {
             weak.upgrade().map_or(0.0, |app| {
-                cells::layout(&app, cell, cols, count, &heads(&h), shape)
+                cells::layout_model(&app, cell, cols, count, &h, shape)
                     .reveal(offset, height, selected, top)
             })
         },
@@ -2697,6 +2703,7 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 index: _,
                 index_reader: _,
                 facets_last: _,
+                facets_cache: _,
                 ranges_last: _,
                 library: _,
                 collections: _,

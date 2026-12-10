@@ -17,9 +17,9 @@ export component ModelSheet inherits Rectangle {
     callback fetch-answered(bool);
 
     background: #000000a0;
-    TouchArea { clicked => { root.fetch-answered(false); } }
+    TouchArea { clicked => { root.fetch-answered(false); } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 440px;
+        width: min(440px, root.width - 2 * Theme.space-5);
         height: fetch-sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -27,42 +27,56 @@ export component ModelSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
-        fetch-sheet := VerticalLayout {
-            padding: Theme.space-5;
-            spacing: Theme.space-3;
-            Text {
-                text: root.fetch-title;
-                font-size: Theme.font-lg;
-                font-weight: Theme.weight-medium;
-                color: Theme.text;
-                wrap: word-wrap;
-            }
-            Text {
-                text: root.fetch-text;
-                font-size: Theme.font-sm;
-                color: Theme.text-secondary;
-                wrap: word-wrap;
-            }
-            Text {
-                text: root.fetch-note;
-                font-size: Theme.font-sm;
-                color: Theme.text-secondary;
-                wrap: word-wrap;
-            }
-            Rectangle { height: Theme.space-2; }
-            HorizontalLayout {
-                spacing: Theme.space-2;
-                PanelButton {
-                    text: root.fetch-no;
-                    primary: root.fetch-no-default;
-                    clicked => { root.fetch-answered(false); }
+        TouchArea { scroll-event(e) => { return accept; } }
+        FocusScope {
+            focus-on-tab-navigation: false;
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    root.fetch-answered(false);
+                    return accept;
                 }
-                PanelButton {
-                    text: root.fetch-yes;
-                    icon: @image-url("../icons/image-down.svg");
-                    primary: !root.fetch-no-default;
-                    clicked => { root.fetch-answered(true); }
+                if (e.text == Key.Return && !e.repeat) {
+                    root.fetch-answered(!root.fetch-no-default);
+                    return accept;
+                }
+                return reject;
+            }
+            fetch-sheet := VerticalLayout {
+                padding: Theme.space-5;
+                spacing: Theme.space-3;
+                Text {
+                    text: root.fetch-title;
+                    font-size: Theme.font-lg;
+                    font-weight: Theme.weight-medium;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.fetch-text;
+                    font-size: Theme.font-sm;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.fetch-note;
+                    font-size: Theme.font-sm;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: Theme.space-2; }
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+                    PanelButton {
+                        text: root.fetch-no;
+                        primary: root.fetch-no-default;
+                        clicked => { root.fetch-answered(false); }
+                    }
+                    PanelButton {
+                        text: root.fetch-yes;
+                        icon: @image-url("../icons/image-down.svg");
+                        primary: !root.fetch-no-default;
+                        clicked => { root.fetch-answered(true); }
+                    }
                 }
             }
         }

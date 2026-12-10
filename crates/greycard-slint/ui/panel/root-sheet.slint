@@ -17,9 +17,9 @@ export component RootSheet inherits Rectangle {
     callback done();
 
     background: #000000a0;
-    TouchArea { clicked => { root.open = false; } }
+    TouchArea { clicked => { root.open = false; } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 480px;
+        width: min(480px, root.width - 2 * Theme.space-5);
         height: sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -27,7 +27,7 @@ export component RootSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The field has the focus, and a key goes up from it and never
         // reaches the window's keys: Escape is taken here, on the card,
         // so a click beside it still reaches the scrim.

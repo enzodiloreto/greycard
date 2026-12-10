@@ -4,7 +4,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { FilterChip, FacetRow, FacetRange, SortMenu } from "../structs.slint";
-import { NameTip, PanelButton, RangeSlider, Typing } from "../controls.slint";
+import { NameTip, PanelButton, RangeSlider, TipArea, Typing } from "../controls.slint";
 
 // A chip of the filter: a pill that says what it asks and how many
 // frames it would leave. A chip that leads nowhere is dimmed rather
@@ -77,14 +77,13 @@ component Chip inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := TipArea {
         property <bool> ctrl;
         enabled: root.enabled;
+        words: root.enabled ? @tr("Click to filter; Ctrl+click to exclude") : "";
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
-                self.ctrl = e.modifiers.control;
-            }
+        down(e) => {
+            self.ctrl = e.modifiers.control;
         }
         clicked => { root.clicked(self.ctrl); }
     }

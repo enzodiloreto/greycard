@@ -34,7 +34,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use greycard_library::Rehash;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+#[cfg(test)]
+use slint::Model;
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::collections::{Collection, Frame, Pair, Smart, full_name};
 use crate::filter::{Saved, SavedBar};
@@ -316,23 +318,18 @@ pub(crate) fn refresh_members(st: &mut State) -> bool {
                     .insert(version.map(str::to_string));
             }
             let mut ids: HashMap<i64, HashSet<Option<String>>> = HashMap::new();
-            let mut failed = None;
-            for (hash, versions) in by_hash {
-                match lib.ids_by_hashes([hash]) {
-                    Ok(rows) => {
-                        for id in rows {
-                            ids.entry(id).or_default().extend(versions.iter().cloned());
+            match lib.ids_by_hashes_map(by_hash.keys().copied()) {
+                Ok(found) => {
+                    for (hash, rows) in found {
+                        if let Some(versions) = by_hash.get(hash.as_str()) {
+                            for id in rows {
+                                ids.entry(id).or_default().extend(versions.iter().cloned());
+                            }
                         }
                     }
-                    Err(e) => {
-                        failed = Some(e);
-                        break;
-                    }
+                    ids
                 }
-            }
-            match failed {
-                None => ids,
-                Some(e) => {
+                Err(e) => {
                     tracing::debug!("collections: {e}; the marks kept");
                     st.views.collections.member_ids.clone()
                 }
@@ -366,16 +363,18 @@ pub(crate) fn collected(st: &State, c: usize) -> bool {
 
 /// The mark put on every row whose membership changed.
 pub(crate) fn show_collected(st: &State, app: &App) {
-    let model = app.get_thumbs();
-    for (row, &c) in st.views.shown.iter().enumerate() {
+    crate::cells::update_rows(app, |row, t| {
+        let Some(&c) = st.views.shown.get(row) else {
+            return false;
+        };
         let want = collected(st, c);
-        if let Some(mut t) = model.row_data(row)
-            && t.collected != want
-        {
+        if t.collected != want {
             t.collected = want;
-            model.set_row_data(row, t);
+            true
+        } else {
+            false
         }
-    }
+    });
 }
 
 /// A collection changed, or the index under it: the marks and the list.

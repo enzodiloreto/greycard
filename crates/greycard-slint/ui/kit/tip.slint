@@ -120,8 +120,11 @@ export component NameTip {
             root.moved = false;
         }
     }
-    changed scroll => { root.shift(); }
-    changed shape => { root.shift(); }
+    // Gate scroll tracking on `row-hover` so scrolling doesn't fire `shift()`
+    // across hundreds of non-hovered grid/strip/folder NameTip instances.
+    property <length> watched-scroll: root.row-hover ? root.scroll : 0px;
+    changed watched-scroll => { root.shift(); }
+    changed shape => { if (root.row-hover || root.tipped) { root.shift(); } }
     changed pointer-x => { root.moved = false; }
     changed pointer-y => { root.moved = false; }
     changed name => { root.untip(); }

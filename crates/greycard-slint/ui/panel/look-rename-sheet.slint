@@ -31,9 +31,9 @@ export component LookRenameSheet inherits Rectangle {
     callback rename-answered(bool);
 
     background: #000000a0;
-    TouchArea { clicked => { if (!root.rename-working) { root.rename-answered(false); } } }
+    TouchArea { clicked => { if (!root.rename-working) { root.rename-answered(false); } } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 480px;
+        width: min(480px, root.width - 2 * Theme.space-5);
         height: sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -41,7 +41,7 @@ export component LookRenameSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The field has the focus, and a key goes up from it: Escape is
         // taken here, on the card, as the root sheet takes it.
         FocusScope {

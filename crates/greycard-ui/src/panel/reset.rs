@@ -149,6 +149,13 @@ pub(crate) fn reset_onto(
         moved.len(),
         chosen.len()
     );
+    if chosen.len() > 1 {
+        if moved.is_empty() {
+            app.set_status("already at Original".into());
+        } else {
+            app.set_status(format!("reset {} frames to Original", moved.len()).into());
+        }
+    }
     moved
 }
 

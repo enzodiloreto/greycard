@@ -65,8 +65,9 @@ export component ValueField inherits Rectangle {
     border-radius: Theme.radius-sm;
     border-width: root.editing || root.boxed ? 1px : 0;
     border-color: root.editing ? Theme.focus-ring : Theme.border;
-    background: root.editing || root.boxed ? Theme.base : transparent;
-    TouchArea {
+    background: root.editing || root.boxed ? Theme.base
+        : (root.enabled && value-ta.has-hover ? Theme.hover : transparent);
+    value-ta := TouchArea {
         enabled: root.enabled && !root.editing;
         mouse-cursor: root.enabled ? MouseCursor.text : MouseCursor.default;
         clicked => { root.edit(); }
@@ -261,6 +262,8 @@ export component EditSlider inherits Rectangle {
     accessible-value-maximum: root.maximum;
     accessible-value-step: root.step;
     accessible-enabled: root.enabled;
+    accessible-action-increment => { if (root.enabled) { root.bump(1, false); } }
+    accessible-action-decrement => { if (root.enabled) { root.bump(-1, false); } }
 
     height: Theme.control-height;
     // The develop panel's label column, or wider for a block whose
@@ -270,13 +273,15 @@ export component EditSlider inherits Rectangle {
     property <length> value-width: 60px;
     property <length> track-left: label-width;
     property <length> track-right: self.width - value-width;
-    property <length> track-width: track-right - track-left;
+    property <length> track-width: max(1px, track-right - track-left);
     pure function fraction-of(v: float) -> float {
         return root.logarithmic
             ? log(v / minimum, 2) / log(maximum / minimum, 2)
             : (v - minimum) / (maximum - minimum);
     }
     property <float> fraction: root.fraction-of(root.value);
+    property <bool> centered: !root.owner-resets && root.default > root.minimum && root.default < root.maximum;
+    property <float> default-fraction: root.centered ? root.fraction-of(root.default) : 0;
     // Where the reach starts on the track: 0 unless `lowest` is raised.
     property <float> lowest-fraction: root.fraction-of(root.lowest);
     property <bool> active: enabled && (ta.has-hover || ta.pressed || fs.has-focus);
@@ -510,14 +515,22 @@ export component EditSlider inherits Rectangle {
         animate height { duration: Theme.quick; }
         Rectangle {
             visible: !root.tinted;
-            x: 0;
-            width: root.fraction * track.width;
+            x: root.centered ? min(root.default-fraction, root.fraction) * track.width : 0;
+            width: root.centered ? abs(root.fraction - root.default-fraction) * track.width : root.fraction * track.width;
             height: 100%;
             border-radius: parent.border-radius;
             background: !root.enabled ? Theme.text-muted
                 : ta.pressed ? Theme.accent-pressed
                 : root.active ? Theme.accent-hover
                 : Theme.fill;
+        }
+        // Subtle neutral tick on centered sliders (e.g. Exposure, Tint, Hue).
+        if root.centered: Rectangle {
+            x: root.default-fraction * track.width - 0.5px;
+            y: -2px;
+            width: 1px;
+            height: parent.height + 4px;
+            background: root.enabled ? Theme.text-muted : Theme.border;
         }
         // The foot out of reach, drawn as a disabled track over the
         // fill.
@@ -576,6 +589,25 @@ export component EditSlider inherits Rectangle {
                 }
                 if (e.text == "+" || e.text == "=") { root.bump(1, false); return accept; }
                 if (e.text == "-" || e.text == "_") { root.bump(-1, false); return accept; }
+                if (e.text == Key.Backspace || e.text == Key.Delete) {
+                    if (root.owner-resets) {
+                        root.reset();
+                    } else {
+                        root.value = max(root.default, root.lowest);
+                        root.changed(root.value);
+                    }
+                    return accept;
+                }
+                if (e.text == Key.Home) {
+                    root.value = root.lowest;
+                    root.changed(root.value);
+                    return accept;
+                }
+                if (e.text == Key.End) {
+                    root.value = root.maximum;
+                    root.changed(root.value);
+                    return accept;
+                }
                 if (e.text == ",") { root.ask(-1, false); return accept; }
                 if (e.text == ".") { root.ask(1, false); return accept; }
             }
@@ -911,7 +943,7 @@ export component RangeSlider inherits Rectangle {
         y: (root.height - self.height) / 2;
         active: root.active;
         pressed: ta.pressed && root.held == 0;
-        label: root.label;
+        label: @tr("{} minimum", root.label);
         shown: root.values[root.shown-low];
         stop: root.shown-low;
         first: 0;
@@ -924,7 +956,7 @@ export component RangeSlider inherits Rectangle {
         y: (root.height - self.height) / 2;
         active: root.active;
         pressed: ta.pressed && root.held == 1;
-        label: root.label;
+        label: @tr("{} maximum", root.label);
         shown: root.values[root.shown-high];
         stop: root.shown-high;
         first: root.shown-low;

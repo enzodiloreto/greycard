@@ -358,8 +358,15 @@ impl Thumbs {
     pub fn settle(&mut self, hash: &str, size: u32, tag: Tag, used: bool, len: u64) {
         let path = self.entry_path(hash, size, tag);
         if used {
-            // A failure here costs an early eviction at worst.
-            if let Ok(f) = std::fs::File::options().write(true).open(&path) {
+            // Skip redundant metadata write I/O when the entry was already
+            // touched recently (within the last 60s); LRU eviction only needs
+            // coarse recency.
+            let fresh = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| SystemTime::now().duration_since(t).ok())
+                .is_some_and(|age| age < std::time::Duration::from_secs(60));
+            if !fresh && let Ok(f) = std::fs::File::options().write(true).open(&path) {
                 let _ = f.set_modified(SystemTime::now());
             }
             return;

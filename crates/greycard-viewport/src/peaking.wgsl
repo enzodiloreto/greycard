@@ -64,8 +64,31 @@ fn log_lum(x: u32, y: u32) -> f32 {
     return log2(lum + p.shadow);
 }
 
+// 18x18 workgroup tile caches log_lum once per pixel (plus 1-texel halo)
+// instead of computing 5x log_lum (15 pow + 5 log2) per pixel.
+var<workgroup> lum_tile: array<f32, 324>;
+
 @compute @workgroup_size(16, 16)
-fn energy(@builtin(global_invocation_id) id: vec3<u32>) {
+fn energy(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_index) lidx: u32,
+) {
+    let base_x = i32(wid.x * 16u) - 1;
+    let base_y = i32(wid.y * 16u) - 1;
+    let max_x = i32(p.size.x) - 1;
+    let max_y = i32(p.size.y) - 1;
+    // 256 threads cooperatively fill 324 (18x18) tile entries.
+    for (var idx = lidx; idx < 324u; idx = idx + 256u) {
+        let tx = i32(idx % 18u);
+        let ty = i32(idx / 18u);
+        let gx = u32(clamp(base_x + tx, 0, max_x));
+        let gy = u32(clamp(base_y + ty, 0, max_y));
+        lum_tile[idx] = log_lum(gx, gy);
+    }
+    workgroupBarrier();
+
     if (id.x >= p.size.x || id.y >= p.size.y) {
         return;
     }
@@ -76,11 +99,13 @@ fn energy(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let r = p.rect[k];
-    let mid = log_lum(id.x, id.y);
-    let left = log_lum(max(id.x, r.x + 1u) - 1u, id.y);
-    let right = log_lum(min(id.x + 1u, r.z - 1u), id.y);
-    let up = log_lum(id.x, max(id.y, r.y + 1u) - 1u);
-    let down = log_lum(id.x, min(id.y + 1u, r.w - 1u));
+    let lx = lid.x + 1u;
+    let ly = lid.y + 1u;
+    let mid = lum_tile[ly * 18u + lx];
+    let left = select(mid, lum_tile[ly * 18u + (lx - 1u)], id.x > r.x);
+    let right = select(mid, lum_tile[ly * 18u + (lx + 1u)], id.x + 1u < r.z);
+    let up = select(mid, lum_tile[(ly - 1u) * 18u + lx], id.y > r.y);
+    let down = select(mid, lum_tile[(ly + 1u) * 18u + lx], id.y + 1u < r.w);
     let lap = 4.0 * mid - left - right - up - down;
     a[i] = lap * lap;
 }

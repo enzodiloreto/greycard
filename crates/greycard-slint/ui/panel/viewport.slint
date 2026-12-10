@@ -1221,21 +1221,18 @@ export component Viewport inherits Rectangle {
                     height: side.across ? 1px : (side.b - side.a) * parent.len;
                     background: #ffffffcc;
                 }
-                // Past it, before the stretch and after.
+                // Past it, before the stretch and after: single translucent red
+                // strip instead of allocating hundreds of per-dash Rectangles
+                // on every crop drag frame.
                 for part in [{ from: 0.0, to: side.a }, { from: side.b, to: 1.0 }]: Rectangle {
-                    property <length> run: (part.to - part.from) * parent.len;
+                    property <length> run: max(0px, (part.to - part.from) * parent.len);
+                    visible: self.run > 0px;
                     x: side.across ? part.from * parent.len : 0;
                     y: side.across ? 0 : part.from * parent.len;
-                    width: side.across ? self.run : 1px;
-                    height: side.across ? 1px : self.run;
-                    clip: true;
-                    for k in Math.ceil(self.run / 10px): Rectangle {
-                        x: side.across ? k * 10px : 0;
-                        y: side.across ? 0 : k * 10px;
-                        width: side.across ? 6px : 1px;
-                        height: side.across ? 1px : 6px;
-                        background: Theme.warn-red;
-                    }
+                    width: side.across ? self.run : 2px;
+                    height: side.across ? 2px : self.run;
+                    background: Theme.warn-red;
+                    opacity: 0.85;
                 }
             }
         }
@@ -1319,6 +1316,30 @@ export component Viewport inherits Rectangle {
                 y1: triangles.h * triangles.far;
             }
         }
+        // Full-edge hit strips along all 4 sides of the crop frame (between the
+        // corner handle zones) so edges can be dragged anywhere, not only at the
+        // 20x20px midpoint square.
+        for edge in [
+            { id: 1, x: cl + 12px, y: ct - 7px, w: max(0px, cw - 24px), h: 14px, cursor: MouseCursor.ns-resize },
+            { id: 5, x: cl + 12px, y: ct + ch - 7px, w: max(0px, cw - 24px), h: 14px, cursor: MouseCursor.ns-resize },
+            { id: 7, x: cl - 7px, y: ct + 12px, w: 14px, h: max(0px, ch - 24px), cursor: MouseCursor.ew-resize },
+            { id: 3, x: cl + cw - 7px, y: ct + 12px, w: 14px, h: max(0px, ch - 24px), cursor: MouseCursor.ew-resize },
+        ]: CropHandle {
+            id: edge.id;
+            x: edge.x;
+            y: edge.y;
+            width: edge.w;
+            height: edge.h;
+            cursor: edge.cursor;
+            enabled: !root.crop-draw-armed && edge.w > 0px && edge.h > 0px;
+            grabbed(i) => {
+                root.crop-grabbed(i, self.alt, self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y);
+            }
+            dragged(i, dx, dy) => { root.crop-moved(i, dx, dy); }
+            dropped => { root.crop-dropped(); }
+            middle(e, x, y) => { root.middle-at(e, x, y); }
+        }
         for h in [
             { id: 0, fx: 0.0, fy: 0.0, cursor: MouseCursor.nwse-resize },
             { id: 1, fx: 0.5, fy: 0.0, cursor: MouseCursor.ns-resize },
@@ -1330,10 +1351,10 @@ export component Viewport inherits Rectangle {
             { id: 7, fx: 0.0, fy: 0.5, cursor: MouseCursor.ew-resize },
         ]: CropHandle {
             id: h.id;
-            x: cl + h.fx * cw - 10px;
-            y: ct + h.fy * ch - 10px;
-            width: 20px;
-            height: 20px;
+            x: cl + h.fx * cw - 12px;
+            y: ct + h.fy * ch - 12px;
+            width: 24px;
+            height: 24px;
             cursor: h.cursor;
             enabled: !root.crop-draw-armed;
             Rectangle {
@@ -1475,7 +1496,7 @@ export component Viewport inherits Rectangle {
     if root.placing == "Part" && !root.bare: PanelButton {
         x: (parent.width - self.width) / 2;
         y: 12px;
-        width: 140px;
+        width: max(140px, self.preferred-width);
         // People mask: the button over the picture that takes everyone in it
         text: @tr("All people");
         icon: @image-url("../icons/users-round.svg");
@@ -1667,8 +1688,11 @@ export component Viewport inherits Rectangle {
             && (status-text.text != "" || root.busy || root.filling || root.sync-note != "");
         x: Theme.space-3;
         y: parent.height - self.height - Theme.space-3;
-        width: status-text.width + 2 * Theme.space-3 + (root.busy || root.filling ? 72px : 0)
-            + (root.sync-note != "" ? sync-text.width + Theme.space-3 : 0);
+        width: min(
+            status-text.preferred-width + 2 * Theme.space-3 + (root.busy || root.filling ? 72px : 0)
+                + (root.sync-note != "" ? sync-text.preferred-width + Theme.space-3 : 0),
+            max(0px, parent.width - 2 * Theme.space-3)
+        );
         height: 24px;
         border-radius: Theme.radius-md;
         background: root.plate-ground;
@@ -1716,7 +1740,10 @@ export component Viewport inherits Rectangle {
             color: Theme.over-text-secondary;
             font-size: Theme.font-xs;
             vertical-alignment: center;
+            overflow: elide;
             x: Theme.space-3 + (root.busy || root.filling ? 72px : 0);
+            width: max(0px, plate.width - self.x - Theme.space-3
+                - (root.sync-note != "" ? sync-text.preferred-width + Theme.space-3 : 0));
             height: 100%;
         }
         sync-text := Text {
@@ -1729,7 +1756,9 @@ export component Viewport inherits Rectangle {
             color: Theme.over-text-secondary;
             font-size: Theme.font-xs;
             vertical-alignment: center;
-            x: status-text.x + status-text.width + Theme.space-3;
+            x: max(Theme.space-3, plate.width - self.preferred-width - Theme.space-3);
+            width: min(self.preferred-width, max(0px, plate.width - 2 * Theme.space-3));
+            overflow: elide;
             height: 100%;
             TouchArea {
                 clicked => { root.sync-retry(); }

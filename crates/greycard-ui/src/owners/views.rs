@@ -114,6 +114,11 @@ pub(crate) struct Views {
     /// The facets' counts as last read, kept when a read comes back
     /// busy.
     pub(crate) facets_last: RefCell<Vec<(filter::Facet, Vec<greycard_library::FacetCount>)>>,
+    /// Cached index-backed facet counts keyed by a hash of the index path,
+    /// generation, `within` row IDs, and active index filter terms, so
+    /// rating/flagging keystrokes don't re-run 4 SQLite `GROUP BY` queries
+    /// when the matching set didn't change.
+    pub(crate) facets_cache: RefCell<Option<RangesKept>>,
     /// The ranged facets' values over the whole folder, kept against a
     /// hash of the frames they were read for, and read again only when
     /// those change (`library::folder_values`).

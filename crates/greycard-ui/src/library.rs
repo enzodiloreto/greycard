@@ -3241,6 +3241,24 @@ pub(crate) fn facet_counts(st: &State) -> Vec<(Facet, Vec<FacetCount>)> {
         rows.sort_by_key(|(f, _)| filter::facet_slot(*f));
         rows
     };
+    let cache_key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        st.views.index_path.hash(&mut h);
+        st.views.index_generation.hash(&mut h);
+        within.hash(&mut h);
+        for facet in Facet::ALL {
+            if !filter::in_hand(facet) && filter::ranged(facet).is_none() {
+                format!("{:?}", st.views.filter.index_filter(&typed, Some(facet))).hash(&mut h);
+            }
+        }
+        h.finish()
+    };
+    if let Some((kept_key, kept_rows)) = st.views.facets_cache.borrow().as_ref()
+        && *kept_key == cache_key
+    {
+        return in_order(kept_rows.clone(), in_hand);
+    }
     let mut rows = Vec::new();
     for facet in Facet::ALL {
         if filter::in_hand(facet) || filter::ranged(facet).is_some() {
@@ -3257,6 +3275,7 @@ pub(crate) fn facet_counts(st: &State) -> Vec<(Facet, Vec<FacetCount>)> {
             }
         }
     }
+    *st.views.facets_cache.borrow_mut() = Some((cache_key, rows.clone()));
     let rows = in_order(rows, in_hand);
     *st.views.facets_last.borrow_mut() = rows.clone();
     rows

@@ -54,6 +54,7 @@ export component ScrollBand inherits TouchArea {
     property <int> stamp;
     property <int> seen;
     function wake() {
+        if (!root.fades || ScrollBars.stay) { return; }
         root.stamp += 1;
         root.awake = true;
     }
@@ -115,6 +116,11 @@ export component ScrollBand inherits TouchArea {
         if (e.kind == PointerEventKind.down) {
             root.took = !root.menu-shown();
             if (root.took) { root.focus-keys(); }
+        }
+        if (e.kind == PointerEventKind.cancel) {
+            root.pending = false;
+            root.dragging = false;
+            return;
         }
         if (e.button != PointerEventButton.left) { return; }
         if (e.kind == PointerEventKind.up) {

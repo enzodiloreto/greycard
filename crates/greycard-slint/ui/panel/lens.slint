@@ -84,7 +84,7 @@ export component LensSection inherits Section {
     // width of its own.
     HorizontalLayout {
         spacing: Theme.space-2;
-        maker-words := Text { accessible-role: none; text: @tr("Maker"); width: LabelColumn.width; color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center; }
+        maker-words := Text { accessible-role: none; text: @tr("Maker"); width: LabelColumn.width; color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; }
         ComboBox {
             accessible-label: maker-words.text;
             min-width: 64px;
@@ -94,7 +94,8 @@ export component LensSection inherits Section {
             selected(v) => { root.lens-rows-changed(); }
         }
         find-lens := LineEdit {
-            width: 96px;
+            min-width: 96px;
+            horizontal-stretch: 1;
             text <=> root.lens-filter;
             placeholder-text: @tr("Find a lens");
             accessible-label: @tr("Find a lens");

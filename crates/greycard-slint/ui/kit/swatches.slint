@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
-import { Typing } from "globals.slint";
+import { ButtonKeys, Typing } from "globals.slint";
+import { TipArea } from "tip.slint";
 
 // A row of color swatches, one chosen: the mixer's bands.
 export component Swatches inherits Rectangle {
@@ -15,9 +16,53 @@ export component Swatches inherits Rectangle {
     in property <[string]> names;
     callback selected(int);
     height: Theme.control-height;
-    accessible-role: radio-group;
-    accessible-label: root.name;
-    accessible-value: root.current < root.names.length ? root.names[root.current] : "";
+    forward-focus: fs;
+    property <bool> clicked-in: false;
+    property <bool> keys-here: fs.has-focus && !root.clicked-in;
+    fs := FocusScope {
+        enabled: root.enabled;
+        accessible-role: radio-group;
+        accessible-label: root.name;
+        accessible-value: root.current < root.names.length ? root.names[root.current] : "";
+        focus-lost(reason) => {
+            if (reason != FocusReason.window-activation && reason != FocusReason.popup-activation) {
+                root.clicked-in = false;
+            }
+        }
+        key-pressed(e) => {
+            let plain = !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta && !e.modifiers.shift;
+            if (plain && root.colors.length > 0) {
+                let n = root.colors.length;
+                if (e.text == Key.LeftArrow) {
+                    let to = mod(root.current - 1 + n, n);
+                    Typing.close-all();
+                    root.current = to;
+                    root.selected(to);
+                    return accept;
+                }
+                if (e.text == Key.RightArrow) {
+                    let to = mod(root.current + 1, n);
+                    Typing.close-all();
+                    root.current = to;
+                    root.selected(to);
+                    return accept;
+                }
+                if (e.text == Key.Home) {
+                    Typing.close-all();
+                    root.current = 0;
+                    root.selected(0);
+                    return accept;
+                }
+                if (e.text == Key.End) {
+                    Typing.close-all();
+                    root.current = n - 1;
+                    root.selected(n - 1);
+                    return accept;
+                }
+            }
+            return ButtonKeys.pass(e) ? accept : reject;
+        }
+    }
     HorizontalLayout {
         spacing: Theme.space-1;
         for color[i] in root.colors: Rectangle {
@@ -35,14 +80,23 @@ export component Swatches inherits Rectangle {
             property <bool> pale: color.to-hsv().value > 0.5 && color.to-hsv().saturation < 0.2;
             border-radius: self.height / 2;
             background: color;
-            border-width: on ? 2px : root.ringed ? 1px : 0;
-            border-color: !on ? Theme.border-strong : self.pale ? Theme.over-plate-dense : Theme.text;
+            border-width: (on || (root.keys-here && on)) ? 2px : root.ringed ? 1px : 0;
+            border-color: !on ? Theme.border-strong
+                : root.keys-here ? Theme.focus-ring
+                : self.pale ? Theme.over-plate-dense : Theme.text;
             opacity: !root.enabled ? 0.3 : (on || t.has-hover) ? 1 : 0.55;
             animate opacity { duration: Theme.quick; }
-            t := TouchArea {
+            t := TipArea {
                 enabled: root.enabled;
+                words: i < root.names.length ? root.names[i] : "";
                 mouse-cursor: MouseCursor.pointer;
-                clicked => { Typing.close-all(); root.current = i; root.selected(i); }
+                clicked => {
+                    root.clicked-in = true;
+                    fs.focus();
+                    Typing.close-all();
+                    root.current = i;
+                    root.selected(i);
+                }
             }
         }
     }

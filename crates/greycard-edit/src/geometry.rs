@@ -2079,24 +2079,27 @@ impl Crop {
     }
 }
 
-/// A small RGB8 picture turned `turns` quarters and mirrored if
-/// `flip`: its size, and its pixels. Nearest neighbor, which is
-/// exact for the quarter turns and the mirror.
-///
-/// It goes through [`Geometry::to_source`] rather than swapping
-/// indices of its own, so a thumbnail on the filmstrip and the
-/// picture in the viewport can never disagree about which way a
-/// turn goes.
-pub fn turn_pixels(w: u32, h: u32, rgb: &[u8], turns: u8, flip: bool) -> (u32, u32, Vec<u8>) {
+/// Output `(width, height)` of [`turn_pixels_into`] for `turns` quarter-turns.
+pub fn turn_pixels_size(w: u32, h: u32, turns: u8) -> (u32, u32) {
+    if turns % 2 == 1 { (h, w) } else { (w, h) }
+}
+
+/// Write a small RGB8 picture turned `turns` quarters and mirrored if
+/// `flip` directly into `out` (which must have length `pw * ph * 3`
+/// where `(pw, ph) = turn_pixels_size(w, h, turns)`).
+pub fn turn_pixels_into(w: u32, h: u32, rgb: &[u8], turns: u8, flip: bool, out: &mut [u8]) {
+    let turns = turns % 4;
+    if turns == 0 && !flip {
+        out.copy_from_slice(rgb);
+        return;
+    }
     let geometry = Geometry {
         turns,
         flip,
         ..Geometry::default()
     };
     let (sw, sh) = (w as f32, h as f32);
-    let (pw, ph) = geometry.plane_size(sw, sh);
-    let (pw, ph) = (pw.round() as u32, ph.round() as u32);
-    let mut out = vec![0u8; (pw * ph * 3) as usize];
+    let (pw, ph) = turn_pixels_size(w, h, turns);
     for y in 0..ph {
         for x in 0..pw {
             let (sx, sy) = geometry.to_source((x as f32 + 0.5, y as f32 + 0.5), sw, sh);
@@ -2107,6 +2110,20 @@ pub fn turn_pixels(w: u32, h: u32, rgb: &[u8], turns: u8, flip: bool) -> (u32, u
             out[d..d + 3].copy_from_slice(&rgb[s..s + 3]);
         }
     }
+}
+
+/// A small RGB8 picture turned `turns` quarters and mirrored if
+/// `flip`: its size, and its pixels. Nearest neighbor, which is
+/// exact for the quarter turns and the mirror.
+///
+/// It goes through [`Geometry::to_source`] rather than swapping
+/// indices of its own, so a thumbnail on the filmstrip and the
+/// picture in the viewport can never disagree about which way a
+/// turn goes.
+pub fn turn_pixels(w: u32, h: u32, rgb: &[u8], turns: u8, flip: bool) -> (u32, u32, Vec<u8>) {
+    let (pw, ph) = turn_pixels_size(w, h, turns);
+    let mut out = vec![0u8; (pw * ph * 3) as usize];
+    turn_pixels_into(w, h, rgb, turns, flip, &mut out);
     (pw, ph, out)
 }
 

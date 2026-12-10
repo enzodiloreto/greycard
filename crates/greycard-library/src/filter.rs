@@ -973,9 +973,51 @@ impl Term {
                 }
             }
             Term::Date { op, value } => {
-                params.push(Param::Int(value.len() as i64));
-                params.push(Param::Text(value.clone()));
-                format!("substr(files.taken_at, 1, ?) {} ?", op.sql())
+                // Translate ASCII date prefix comparisons into sargable range
+                // predicates so SQLite can use the `files_taken_at` B-tree index.
+                let next_prefix = if !value.is_empty()
+                    && value.is_ascii()
+                    && value.as_bytes().last().copied().unwrap_or(0x7f) < 0x7f
+                {
+                    let mut bytes = value.as_bytes().to_vec();
+                    *bytes.last_mut().unwrap() += 1;
+                    String::from_utf8(bytes).ok()
+                } else {
+                    None
+                };
+                match (op, next_prefix) {
+                    (Cmp::Eq, Some(next)) => {
+                        params.push(Param::Text(value.clone()));
+                        params.push(Param::Text(next));
+                        "(files.taken_at >= ? AND files.taken_at < ?)".to_string()
+                    }
+                    (Cmp::Ne, Some(next)) => {
+                        params.push(Param::Text(value.clone()));
+                        params.push(Param::Text(next));
+                        "(files.taken_at < ? OR files.taken_at >= ?)".to_string()
+                    }
+                    (Cmp::Ge, _) => {
+                        params.push(Param::Text(value.clone()));
+                        "files.taken_at >= ?".to_string()
+                    }
+                    (Cmp::Lt, _) => {
+                        params.push(Param::Text(value.clone()));
+                        "files.taken_at < ?".to_string()
+                    }
+                    (Cmp::Le, Some(next)) => {
+                        params.push(Param::Text(next));
+                        "files.taken_at < ?".to_string()
+                    }
+                    (Cmp::Gt, Some(next)) => {
+                        params.push(Param::Text(next));
+                        "files.taken_at >= ?".to_string()
+                    }
+                    _ => {
+                        params.push(Param::Int(value.len() as i64));
+                        params.push(Param::Text(value.clone()));
+                        format!("substr(files.taken_at, 1, ?) {} ?", op.sql())
+                    }
+                }
             }
             Term::Flag { is, flag } => {
                 params.push(Param::Text(flag_name(*flag).to_string()));
@@ -1233,7 +1275,10 @@ mod tests {
         );
         let (sql, params) = f.to_sql();
         assert!(sql.starts_with("ulower(files.camera) LIKE ?"), "{sql}");
-        assert!(sql.ends_with("substr(files.taken_at, 1, ?) = ?"), "{sql}");
+        assert!(
+            sql.ends_with("(files.taken_at >= ? AND files.taken_at < ?)"),
+            "{sql}"
+        );
         assert_eq!(sql.matches('?').count(), params.len(), "{sql}\n{params:?}");
         assert_eq!(params.len(), 7, "{params:?}");
     }
@@ -1423,9 +1468,12 @@ mod tests {
             ("focal:50", "(files.focal >= ? AND files.focal <= ?)"),
             ("shutter!=1/250", "(files.shutter < ? OR files.shutter > ?)"),
             ("aperture<2", "files.aperture < ?"),
-            ("date:2026-09", "substr(files.taken_at, 1, ?) = ?"),
-            ("date<=2026", "substr(files.taken_at, 1, ?) <= ?"),
-            ("date!=2026", "substr(files.taken_at, 1, ?) <> ?"),
+            (
+                "date:2026-09",
+                "(files.taken_at >= ? AND files.taken_at < ?)",
+            ),
+            ("date<=2026", "files.taken_at < ?"),
+            ("date!=2026", "(files.taken_at < ? OR files.taken_at >= ?)"),
             ("flag:pick", "files.flag = ?"),
             ("label!=red", "files.label <> ?"),
             ("missing:yes", "files.missing_since IS NOT NULL"),
@@ -1450,10 +1498,13 @@ mod tests {
             assert_eq!(sql, want, "{text}");
             assert_eq!(sql.matches('?').count(), params.len(), "{text}: {params:?}");
         }
-        // The date binds its own length, so the prefix is compared
-        // against that much of the file's date.
+        // The date translates to a sargable half-open range over `taken_at`
+        // so SQLite can use the `files_taken_at` B-tree index.
         let (_, params) = Filter::parse("date:2026-09").unwrap().to_sql();
-        assert_eq!(params, vec![Param::Int(7), Param::Text("2026-09".into())]);
+        assert_eq!(
+            params,
+            vec![Param::Text("2026-09".into()), Param::Text("2026-0:".into())]
+        );
         // A real's strict comparison is against the edge of its
         // window, the near edge for < and >=, the far one for <= and
         // >; equality binds both.

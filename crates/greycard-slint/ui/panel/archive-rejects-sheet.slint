@@ -28,9 +28,9 @@ export component ArchiveRejectsSheet inherits Rectangle {
     callback answered(int);
 
     background: #000000a0;
-    TouchArea { clicked => { root.answered(0); } }
+    TouchArea { clicked => { root.answered(0); } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 560px;
+        width: min(560px, root.width - 2 * Theme.space-5);
         height: sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -38,7 +38,7 @@ export component ArchiveRejectsSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // Escape is its no, Enter the move and never a delete; every
         // other key stops here, Tab with them.
         keys := FocusScope {

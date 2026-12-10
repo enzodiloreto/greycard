@@ -10,9 +10,9 @@ export component RejectsSheet inherits Rectangle {
     callback rejects-answered(bool);
 
     background: #000000a0;
-    TouchArea { clicked => { root.rejects-answered(false); } }
+    TouchArea { clicked => { root.rejects-answered(false); } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 440px;
+        width: min(440px, root.width - 2 * Theme.space-5);
         height: rejects-sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -20,7 +20,7 @@ export component RejectsSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         keys := FocusScope {
             // No stop of its own: Tab goes round the card's controls.
             focus-on-tab-navigation: false;

@@ -467,6 +467,52 @@ pub(crate) fn take_thumbnail(st: &mut State, app: &App, outcome: Outcome) {
             st.views.thumb_base[index] = Some((width, height, rgb));
             st.views.thumb_made[index] = size;
             st.views.thumb_failed[index] = false;
+            // Cap in-memory uncompressed RGB thumbnail cache at 128 MiB so
+            // scrolling a 10k-20k photo library doesn't grow to multiple GB.
+            // Off-screen entries furthest from `index` are evicted first; their
+            // aspects stay in `cells::Shape`, and re-scrolling hits the fast
+            // on-disk `Thumbs` cache.
+            const THUMB_BASE_CAP_BYTES: usize = 128 * 1024 * 1024;
+            let total_bytes: usize = st
+                .views
+                .thumb_base
+                .iter()
+                .filter_map(|e| e.as_ref().map(|(_, _, b)| b.len()))
+                .sum();
+            if total_bytes > THUMB_BASE_CAP_BYTES {
+                let target_bytes = THUMB_BASE_CAP_BYTES * 3 / 4;
+                let mut candidates: Vec<(usize, usize)> = st
+                    .views
+                    .thumb_base
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| {
+                        e.as_ref()?;
+                        if i == index {
+                            return None;
+                        }
+                        if let Some(row) = crate::panel::browser::row_of(st, i)
+                            && crate::cells::has_cell(app, row)
+                        {
+                            return None;
+                        }
+                        Some((i.abs_diff(index), i))
+                    })
+                    .collect();
+                candidates.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
+                let mut kept = total_bytes;
+                for (_, i) in candidates {
+                    if kept <= target_bytes {
+                        break;
+                    }
+                    if let Some((_, _, b)) = st.views.thumb_base[i].take() {
+                        kept = kept.saturating_sub(b.len());
+                        st.views.thumb_shown[i] = None;
+                        st.views.thumb_made[i] = 0;
+                        st.views.thumb_asked[i] = 0;
+                    }
+                }
+            }
             // The pool makes at the size wanted when it begins, not when
             // it was asked: a picture asked for large and begun after the
             // cells shrank lands small. What was asked is brought back to
@@ -495,10 +541,17 @@ pub(crate) fn take_thumbnail(st: &mut State, app: &App, outcome: Outcome) {
                 }
             }
             // Shown as its edit turns it: the open file's as the panel
-            // has it, another's as its sidecar does.
+            // has it, another's as its sidecar does. `show_thumb` updates
+            // picture marks in the same row notification when the cell is
+            // visible; update them separately only if the row has no cell.
             let (turns, flip) = thumb_turns(st, app, index);
             show_thumb(st, app, index, turns, flip);
-            crate::panel::browser::show_picture_marks(st, app, index);
+            if !crate::cells::has_cell(
+                app,
+                crate::panel::browser::row_of(st, index).unwrap_or(usize::MAX),
+            ) {
+                crate::panel::browser::show_picture_marks(st, app, index);
+            }
         }
         Outcome::NoThumbnail {
             index,

@@ -588,12 +588,35 @@ fn stat_size_mtime(path: &Path) -> std::io::Result<(u64, i64)> {
     Ok((meta.len(), mtime_of(&meta)))
 }
 
+/// Exclusive upper bound for a sargable BLOB prefix scan (`folder >= prefix
+/// AND folder < past`), using the `files_folder` B-tree index instead of
+/// `substr(folder, 1, ?) = ?`.
+fn prefix_past(prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut past = prefix.to_vec();
+    while let Some(last) = past.last_mut() {
+        if *last < u8::MAX {
+            *last += 1;
+            return Some(past);
+        }
+        past.pop();
+    }
+    None
+}
+
 /// Whether the index holds rows in this folder or under it.
 fn has_rows_under(conn: &Connection, folder: &[u8]) -> Result<bool> {
     let prefix = under_prefix(folder);
-    Ok(conn
-        .prepare_cached("SELECT 1 FROM files WHERE folder = ? OR substr(folder, 1, ?) = ? LIMIT 1")?
-        .exists(params![folder, prefix.len() as i64, prefix])?)
+    if let Some(past) = prefix_past(&prefix) {
+        Ok(conn
+            .prepare_cached(
+                "SELECT 1 FROM files WHERE folder = ? OR (folder >= ? AND folder < ?) LIMIT 1",
+            )?
+            .exists(params![folder, prefix, past])?)
+    } else {
+        Ok(conn
+            .prepare_cached("SELECT 1 FROM files WHERE folder = ? OR folder >= ? LIMIT 1")?
+            .exists(params![folder, prefix])?)
+    }
 }
 
 /// The folder's bytes with a separator on the end: what a folder
@@ -1599,14 +1622,19 @@ impl Library {
         // Folders the index holds under the root that the walk did
         // not reach and that are not there: gone, with their files.
         let prefix = under_prefix(&path_bytes(&root));
-        let gone: Vec<Vec<u8>> = {
+        let gone: Vec<Vec<u8>> = if let Some(past) = prefix_past(&prefix) {
             let mut stmt = self.conn_mut().prepare_cached(
                 "SELECT DISTINCT folder FROM files \
-                 WHERE substr(folder, 1, ?) = ? AND missing_since IS NULL",
+                 WHERE folder >= ? AND folder < ? AND missing_since IS NULL",
             )?;
-            let rows = stmt.query_map(params![prefix.len() as i64, prefix], |r| {
-                r.get::<_, Vec<u8>>(0)
-            })?;
+            let rows = stmt.query_map(params![prefix, past], |r| r.get::<_, Vec<u8>>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        } else {
+            let mut stmt = self.conn_mut().prepare_cached(
+                "SELECT DISTINCT folder FROM files \
+                 WHERE folder >= ? AND missing_since IS NULL",
+            )?;
+            let rows = stmt.query_map(params![prefix], |r| r.get::<_, Vec<u8>>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         let now = now_secs();

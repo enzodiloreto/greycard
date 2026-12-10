@@ -877,22 +877,25 @@ export component GridSheet inherits Rectangle {
                 // a second walk of the cells rather than a child of each,
                 // which would be drawn over its cell's ground.
                 for c in root.cells: Rectangle {
-                    property <GridPlace> p: root.place(c.row);
-                    property <bool> first: c.thumb.stack-place == 1;
-                    property <bool> last: c.thumb.stack-place == c.thumb.stack;
-                    property <length> reach: root.grid-gap / 2;
+                    // Only allocate/query layout for cells that are actually in an open stack.
                     visible: !root.lightbox && c.thumb.stack > 0 && c.thumb.stack-open;
-                    x: root.grid-left + self.p.col * root.grid-pitch - self.reach;
-                    y: root.grid-pad + root.grid-top + self.p.y - self.reach;
-                    width: root.grid-cell + 2 * self.reach;
-                    height: self.p.pic + root.grid-label + 2 * self.reach;
-                    // The border's tone: about 1.2:1 on the sheet in each
-                    // theme, where the base is lost in Light.
-                    background: Theme.border;
-                    border-top-left-radius: self.first ? Theme.radius-md : 0;
-                    border-bottom-left-radius: self.first ? Theme.radius-md : 0;
-                    border-top-right-radius: self.last ? Theme.radius-md : 0;
-                    border-bottom-right-radius: self.last ? Theme.radius-md : 0;
+                    if !root.lightbox && c.thumb.stack > 0 && c.thumb.stack-open: Rectangle {
+                        property <GridPlace> p: root.place(c.row);
+                        property <bool> first: c.thumb.stack-place == 1;
+                        property <bool> last: c.thumb.stack-place == c.thumb.stack;
+                        property <length> reach: root.grid-gap / 2;
+                        x: root.grid-left + self.p.col * root.grid-pitch - self.reach;
+                        y: root.grid-pad + root.grid-top + self.p.y - self.reach;
+                        width: root.grid-cell + 2 * self.reach;
+                        height: self.p.pic + root.grid-label + 2 * self.reach;
+                        // The border's tone: about 1.2:1 on the sheet in each
+                        // theme, where the base is lost in Light.
+                        background: Theme.border;
+                        border-top-left-radius: self.first ? Theme.radius-md : 0;
+                        border-bottom-left-radius: self.first ? Theme.radius-md : 0;
+                        border-top-right-radius: self.last ? Theme.radius-md : 0;
+                        border-bottom-right-radius: self.last ? Theme.radius-md : 0;
+                    }
                 }
                 for c in root.cells: cell := Rectangle {
                     property <int> i: c.row;
@@ -1254,6 +1257,8 @@ export component GridSheet inherits Rectangle {
                             if (root.side-press(e)) { return; }
                             if (e.kind == PointerEventKind.cancel) {
                                 self.middle = false;
+                                self.dragging = false;
+                                root.drop-slot = -1;
                             }
                             if (e.button == PointerEventButton.middle) {
                                 if (e.kind == PointerEventKind.down) {

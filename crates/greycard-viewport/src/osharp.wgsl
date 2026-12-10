@@ -32,22 +32,16 @@ fn load(i: vec2<i32>) -> f32 {
     return textureLoad(lum, clamp(i, vec2<i32>(0), limit), 0).r;
 }
 
-// The texture at a position in pixels, bilinear between the texel
-// centers about it, its edges clamped: full floats are read by load,
-// with no filtering sampler. `viewport.wgsl`'s `osharp_tap` is this.
-fn tap(at: vec2<f32>) -> f32 {
-    let u = at - vec2<f32>(0.5);
+// 1D horizontal linear tap along row `y` (pos.y is always a texel center,
+// so f.y == 0.0 and only at most 2 texels along x are ever needed).
+fn tap_row(x: f32, y: i32) -> f32 {
+    let u = x - 0.5;
     let base = floor(u);
-    let f = u - base;
-    let i = vec2<i32>(base);
-    // A weight of nothing on a texel is not read: a texel that is not
-    // a number, or past the edge, beside a tap on a texel center stays
-    // out of it.
+    let fx = u - base;
+    let ix = i32(base);
     var acc = 0.0;
-    if (f.x < 1.0 && f.y < 1.0) { acc = acc + (1.0 - f.x) * (1.0 - f.y) * load(i); }
-    if (f.x > 0.0 && f.y < 1.0) { acc = acc + f.x * (1.0 - f.y) * load(i + vec2<i32>(1, 0)); }
-    if (f.x < 1.0 && f.y > 0.0) { acc = acc + (1.0 - f.x) * f.y * load(i + vec2<i32>(0, 1)); }
-    if (f.x > 0.0 && f.y > 0.0) { acc = acc + f.x * f.y * load(i + vec2<i32>(1, 1)); }
+    if (fx < 1.0) { acc = acc + (1.0 - fx) * load(vec2<i32>(ix, y)); }
+    if (fx > 0.0) { acc = acc + fx * load(vec2<i32>(ix + 1, y)); }
     return acc;
 }
 
@@ -80,6 +74,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(OSHARP_PAST, OSHARP_PAST, OSHARP_PAST, 1.0);
     }
     let s = max(p.k.x, 1e-3);
+    let inv_2s2 = -0.5 / (s * s);
     let step = p.k.y;
     let n = i32(p.k.z + 0.5);
     let reach = i32(p.k.w + 0.5);
@@ -87,14 +82,23 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let hi = pos.x + edge(c, vec2<i32>(1, 0), reach);
     var acc = 0.0;
     var sum = 0.0;
-    for (var i = -n; i <= n; i = i + 1) {
+    let v0 = load(c);
+    if (abs(v0) <= 1e30) {
+        acc = v0;
+        sum = 1.0;
+    }
+    // Fold symmetric ±i pairs so exp() is evaluated half as many times.
+    for (var i = 1; i <= n; i = i + 1) {
         let d = f32(i) * step;
-        let v = tap(vec2<f32>(clamp(pos.x + d, lo, hi), pos.y));
-        // A tap that is not a number gives nothing, as
-        // `output_sharpen::blur` leaves it out.
-        if (abs(v) <= 1e30) {
-            let w = exp(-(d * d) / (2.0 * s * s));
-            acc = acc + w * v;
+        let w = exp((d * d) * inv_2s2);
+        let vm = tap_row(clamp(pos.x - d, lo, hi), c.y);
+        if (abs(vm) <= 1e30) {
+            acc = acc + w * vm;
+            sum = sum + w;
+        }
+        let vp = tap_row(clamp(pos.x + d, lo, hi), c.y);
+        if (abs(vp) <= 1e30) {
+            acc = acc + w * vp;
             sum = sum + w;
         }
     }

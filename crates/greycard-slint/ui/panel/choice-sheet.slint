@@ -91,7 +91,7 @@ export component ChoiceSheet inherits Rectangle {
     }
 
     background: #000000a0;
-    TouchArea { clicked => { root.open = false; } }
+    TouchArea { clicked => { root.open = false; } scroll-event(e) => { return accept; } }
     Rectangle {
         width: min(480px, root.width - 2 * Theme.space-5);
         height: min(sheet.preferred-height, root.height - 2 * Theme.space-5);
@@ -101,7 +101,7 @@ export component ChoiceSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The field has the focus and a key goes up from it, or from a
         // button Tab reached: Escape is taken here, and text typed on a
         // button goes back to the field.

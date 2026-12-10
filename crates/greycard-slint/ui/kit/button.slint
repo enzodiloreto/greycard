@@ -41,8 +41,9 @@ export component PanelButton inherits Rectangle {
     property <bool> clicked-in: false;
     height: Theme.control-height;
     border-radius: Theme.radius-md;
-    border-width: root.primary && root.enabled ? 0 : 1px;
-    border-color: fs.has-focus ? Theme.focus-ring : Theme.border-strong;
+    border-width: root.primary && root.enabled ? 0
+        : (fs.has-focus && !root.clicked-in ? 2px : 1px);
+    border-color: fs.has-focus && !root.clicked-in ? Theme.focus-ring : Theme.border-strong;
     background: !root.enabled ? Theme.base
         : root.primary ? (ta.pressed ? Theme.accent-pressed : ta.has-hover ? Theme.accent-hover : Theme.accent)
         : (ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : Theme.raised);
@@ -74,7 +75,7 @@ export component PanelButton inherits Rectangle {
     if root.has-menu: Image {
         x: root.width - root.chevron-w + Theme.space-2;
         source: @image-url("../icons/chevron-down.svg");
-        colorize: !root.enabled ? Theme.text-muted : root.primary ? #101010 : Theme.text-secondary;
+        colorize: !root.enabled ? Theme.text-muted : root.primary ? Theme.on-accent : Theme.text-secondary;
         width: Theme.icon;
         height: Theme.icon;
     }
@@ -104,6 +105,10 @@ export component PanelButton inherits Rectangle {
             // nothing done, as a Switch's.
             if (e.text == " " || e.text == Key.Return) {
                 if (root.enabled) { root.clicked(); }
+                return accept;
+            }
+            if (root.has-menu && root.enabled && (e.text == Key.DownArrow || (e.modifiers.shift && e.text == Key.F10))) {
+                root.menu(root.width - root.chevron-w, root.height);
                 return accept;
             }
             return ButtonKeys.pass(e) ? accept : reject;

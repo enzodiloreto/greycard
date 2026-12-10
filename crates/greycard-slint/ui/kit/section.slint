@@ -321,14 +321,13 @@ export component Section inherits VerticalLayout {
                         overflow: elide;
                         min-width: 0px;
                     }
-                }
-                if root.note != "": note-text := Text {
-                    x: parent.width - self.width;
-                    text: root.note;
-                    color: Theme.text-muted;
-                    font-size: Theme.font-xs;
-                    vertical-alignment: center;
-                    height: 100%;
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.note != "": note-text := Text {
+                        text: root.note;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                    }
                 }
             }
             if root.action != "": Rectangle {
@@ -460,6 +459,7 @@ export component Section inherits VerticalLayout {
             padding-left: Theme.space-2 - 2px;
             padding-right: Theme.space-2 - 2px;
             x: parent.shut >= 1 ? -100000px : 0;
+            visible: parent.shut < 1;
             y: 0;
             width: 100%;
             // Folding, at the height it had, so it slides under the clip
@@ -500,12 +500,22 @@ export component DragEdge inherits Rectangle {
         return root.along-y ? root.absolute-position.y + area.mouse-y
             : root.absolute-position.x + area.mouse-x;
     }
+    Rectangle {
+        x: root.along-y ? 0px : (parent.width - 2px) / 2;
+        y: root.along-y ? (parent.height - 2px) / 2 : 0px;
+        width: root.along-y ? parent.width : 2px;
+        height: root.along-y ? 2px : parent.height;
+        background: area.pressed ? Theme.accent : Theme.border-strong;
+        opacity: root.live && (area.has-hover || area.pressed) ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
     area := TouchArea {
         mouse-cursor: !root.live ? MouseCursor.default
             : root.along-y ? MouseCursor.ns-resize : MouseCursor.ew-resize;
         pointer-event(e) => {
             // The TouchArea's `moved` comes only with a button held.
             if (e.kind == PointerEventKind.move && !self.pressed) { root.hovering(); }
+            if (e.kind == PointerEventKind.cancel) { root.ended(); return; }
             if (e.button != PointerEventButton.left) { return; }
             if (e.kind == PointerEventKind.down) {
                 root.from = root.at();

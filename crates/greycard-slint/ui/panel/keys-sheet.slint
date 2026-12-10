@@ -15,7 +15,7 @@ export component KeysSheet inherits Rectangle {
     callback searched(string);
 
     background: #000000a0;
-    TouchArea { clicked => { root.open = false; } }
+    TouchArea { clicked => { root.open = false; } scroll-event(e) => { return accept; } }
     Rectangle {
         width: min(640px, root.width - 2 * Theme.space-5);
         height: min(sheet.preferred-height, root.height - 2 * Theme.space-5);
@@ -25,7 +25,7 @@ export component KeysSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The field has the focus and a key goes up from it: Escape is
         // taken here, on the card.
         FocusScope {

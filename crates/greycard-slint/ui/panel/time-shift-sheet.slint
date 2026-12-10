@@ -29,9 +29,9 @@ export component TimeShiftSheet inherits Rectangle {
     callback shift-answered(int);
 
     background: #000000a0;
-    TouchArea { clicked => { root.shift-answered(0); } }
+    TouchArea { clicked => { root.shift-answered(0); } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 480px;
+        width: min(480px, root.width - 2 * Theme.space-5);
         height: sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -39,7 +39,7 @@ export component TimeShiftSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The field has the focus, and a key goes up from it: Escape is
         // taken here, on the card, as the root sheet takes it.
         FocusScope {

@@ -954,6 +954,7 @@ impl State {
                 index_tries: 0,
                 index_pass_ready: false,
                 facets_last: RefCell::new(Vec::new()),
+                facets_cache: RefCell::new(None),
                 ranges_last: RefCell::new(None),
                 library: roots::Library::default(),
                 collections: collections::Store::default(),

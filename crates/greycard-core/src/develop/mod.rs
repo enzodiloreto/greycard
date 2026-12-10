@@ -1210,10 +1210,8 @@ fn balanced_samples(
     hot_pixels: Option<hotpixels::HotPixelOptions>,
     top: f32,
 ) -> Result<BalancedSamples> {
-    let normalized = normalize_levels_to(frame, top);
     let crop = frame.effective_crop();
-    let (mut samples, width, height) = crop_samples(&normalized, frame.width, frame.channels, crop);
-    drop(normalized);
+    let (mut samples, width, height) = normalize_levels_cropped(frame, crop, top);
     // A DNG's first two opcode lists go on the linear samples before
     // anything reads them, as the specification runs them: the noise
     // measured and every pass after see the mosaic the file meant.
@@ -1548,6 +1546,62 @@ fn normalize_with_deltas(frame: &RawFrame, deltas: &BlackDeltas) -> Vec<f32> {
     out
 }
 
+/// Fused `to_f32` + [`normalize_levels_to`] + [`crop_samples`] in a single
+/// parallel pass over `crop`, avoiding the full-sensor temporary allocation
+/// and single-threaded crop copy while remaining bit-identical.
+fn normalize_levels_cropped(frame: &RawFrame, crop: Rect, top: f32) -> (Vec<f32>, usize, usize) {
+    if frame.levels.black_deltas.is_some() {
+        let normalized = normalize_levels_to(frame, top);
+        return crop_samples(&normalized, frame.width, frame.channels, crop);
+    }
+    let cpp = frame.channels;
+    let src_w = frame.width;
+    let cw = crop.width;
+    let ch = crop.height;
+    let black = &frame.levels.black;
+    let white = &frame.levels.white;
+    let mut out = vec![0.0f32; cw * ch * cpp];
+    out.par_chunks_mut(cw * cpp)
+        .enumerate()
+        .for_each(|(dy, dst_row)| {
+            let sy = crop.y + dy;
+            let src_start = (sy * src_w + crop.x) * cpp;
+            own_row(dst_row, |dst_row| match &frame.samples {
+                crate::raw::Samples::U16(src) => {
+                    let src_row = &src[src_start..src_start + cw * cpp];
+                    for (dx, (dst_px, src_px)) in dst_row
+                        .chunks_exact_mut(cpp)
+                        .zip(src_row.chunks_exact(cpp))
+                        .enumerate()
+                    {
+                        let sx = crop.x + dx;
+                        for (c, (d, &s)) in dst_px.iter_mut().zip(src_px).enumerate() {
+                            let b = black.at(sy, sx, c);
+                            let range = (white.at(sy, sx, c) - b).max(f32::EPSILON);
+                            *d = ((s as f32 - b) / range).clamp(0.0, top);
+                        }
+                    }
+                }
+                crate::raw::Samples::F32(src) => {
+                    let src_row = &src[src_start..src_start + cw * cpp];
+                    for (dx, (dst_px, src_px)) in dst_row
+                        .chunks_exact_mut(cpp)
+                        .zip(src_row.chunks_exact(cpp))
+                        .enumerate()
+                    {
+                        let sx = crop.x + dx;
+                        for (c, (d, &s)) in dst_px.iter_mut().zip(src_px).enumerate() {
+                            let b = black.at(sy, sx, c);
+                            let range = (white.at(sy, sx, c) - b).max(f32::EPSILON);
+                            *d = ((s - b) / range).clamp(0.0, top);
+                        }
+                    }
+                }
+            })
+        });
+    (out, cw, ch)
+}
+
 /// Copy `rect` out of an interleaved buffer. Returns the data and its
 /// dimensions.
 pub fn crop_samples(
@@ -1566,19 +1620,45 @@ pub fn crop_samples(
 
 /// Multiply each CFA sample by the gain for its filter color.
 pub fn apply_gains_cfa(samples: &mut [f32], width: usize, pattern: &CfaPattern, gains: [f32; 3]) {
+    let pw = pattern.width;
     samples
         .par_chunks_mut(width)
         .enumerate()
         .for_each(|(y, row)| {
-            own_row(row, |row| {
-                for (x, s) in row.iter_mut().enumerate() {
+            // Hoist periodic row gains (2 entries for Bayer, 6 for X-Trans)
+            // out of the per-pixel loop to avoid per-site modulo divisions.
+            let mut row_gains = [1.0f32; 6];
+            if pw <= row_gains.len() {
+                for (px, g) in row_gains[..pw].iter_mut().enumerate() {
                     let c = pattern
-                        .color_at(y, x)
+                        .color_at(y, px)
                         .rgb_index()
                         .expect("RGB pattern checked by caller");
-                    *s *= gains[c];
+                    *g = gains[c];
                 }
-            })
+                let period = &row_gains[..pw];
+                own_row(row, |row| {
+                    let mut chunks = row.chunks_exact_mut(pw);
+                    for chunk in &mut chunks {
+                        for (s, &g) in chunk.iter_mut().zip(period) {
+                            *s *= g;
+                        }
+                    }
+                    for (s, &g) in chunks.into_remainder().iter_mut().zip(period) {
+                        *s *= g;
+                    }
+                });
+            } else {
+                own_row(row, |row| {
+                    for (x, s) in row.iter_mut().enumerate() {
+                        let c = pattern
+                            .color_at(y, x)
+                            .rgb_index()
+                            .expect("RGB pattern checked by caller");
+                        *s *= gains[c];
+                    }
+                });
+            }
         });
 }
 
@@ -1758,16 +1838,40 @@ pub fn orient(image: WorkingImage, orientation: Orientation) -> WorkingImage {
         }
     };
     let mut out = WorkingImage::new(ow, oh);
-    out.data
-        .par_chunks_mut(ow * 3)
-        .enumerate()
-        .for_each(|(oy, row)| {
-            for ox in 0..ow {
-                let (sx, sy) = source(ox, oy);
-                let src = &image.data[(sy * w + sx) * 3..(sy * w + sx) * 3 + 3];
-                row[ox * 3..ox * 3 + 3].copy_from_slice(src);
-            }
-        });
+    if swaps {
+        // Blocked 32x32 transpose keeps source reads within L1/L2 cache lines
+        // instead of striding `w * 12` bytes per pixel on portrait frames.
+        const TILE: usize = 32;
+        out.data
+            .par_chunks_mut(TILE * ow * 3)
+            .enumerate()
+            .for_each(|(ty, strip)| {
+                let oy0 = ty * TILE;
+                let oy1 = (oy0 + TILE).min(oh);
+                for ox0 in (0..ow).step_by(TILE) {
+                    let ox1 = (ox0 + TILE).min(ow);
+                    for oy in oy0..oy1 {
+                        let row = &mut strip[(oy - oy0) * ow * 3..][..ow * 3];
+                        for ox in ox0..ox1 {
+                            let (sx, sy) = source(ox, oy);
+                            let src = &image.data[(sy * w + sx) * 3..(sy * w + sx) * 3 + 3];
+                            row[ox * 3..ox * 3 + 3].copy_from_slice(src);
+                        }
+                    }
+                }
+            });
+    } else {
+        out.data
+            .par_chunks_mut(ow * 3)
+            .enumerate()
+            .for_each(|(oy, row)| {
+                for ox in 0..ow {
+                    let (sx, sy) = source(ox, oy);
+                    let src = &image.data[(sy * w + sx) * 3..(sy * w + sx) * 3 + 3];
+                    row[ox * 3..ox * 3 + 3].copy_from_slice(src);
+                }
+            });
+    }
     out
 }
 

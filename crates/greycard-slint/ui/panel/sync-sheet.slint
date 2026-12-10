@@ -23,10 +23,12 @@ component ShiftChoice inherits HorizontalLayout {
         font-size: Theme.font-sm;
         color: root.enabled ? Theme.text : Theme.text-muted;
         vertical-alignment: center;
+        overflow: elide;
     }
     choice := Segmented {
         name: root.label;
-        width: 112px;
+        min-width: 112px;
+        equal-width: false;
         options: ["Set", "Shift"];
         // Sync sheet: set every frame to this value, or shift each by it
         labels: [@tr("Set"), @tr("Shift")];
@@ -65,7 +67,7 @@ export component SyncSheet inherits Rectangle {
     callback shift-changed();
 
     background: #000000a0;
-    TouchArea { clicked => { root.sync-open = false; } }
+    TouchArea { clicked => { root.sync-open = false; } scroll-event(e) => { return accept; } }
     Rectangle {
         width: min(680px, root.width - 2 * Theme.space-5);
         height: sync-sheet.preferred-height;
@@ -75,7 +77,7 @@ export component SyncSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // A check has the focus, and a key goes up from it and never
         // reaches the window's keys: Escape is taken here, on the card,
         // so a click beside it still reaches the scrim. Tab goes round
@@ -102,6 +104,7 @@ export component SyncSheet inherits Rectangle {
                     font-size: Theme.font-lg;
                     font-weight: Theme.weight-medium;
                     color: Theme.text;
+                    wrap: word-wrap;
                 }
                 Text {
                     text: root.sync-text;

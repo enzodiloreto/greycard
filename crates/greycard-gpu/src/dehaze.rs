@@ -478,6 +478,12 @@ impl Context {
                 },
             ],
         });
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("dehaze stats readback"),
+            size: partial_len.max(4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
         let mut encoder = self.encoder("dehaze apply");
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -488,10 +494,22 @@ impl Context {
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups(gx, gy, 1);
         }
-        self.queue.submit(Some(encoder.finish()));
+        encoder.copy_buffer_to_buffer(&partial, 0, &staging, 0, partial_len);
+        let index = self.queue.submit(Some(encoder.finish()));
+        let slice = staging.slice(..partial_len.max(4));
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        self.wait_for(index)?;
+        rx.recv()
+            .map_err(|_| Error::ReadBack("the map callback never came".into()))?
+            .map_err(|e| Error::ReadBack(e.to_string()))?;
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|e| Error::ReadBack(e.to_string()))?;
         // The pairs, summed as the reference sums its rows, in f64.
-        let pairs = self.read_buffer(&partial, 0, partial_len)?;
-        let pairs: &[f32] = bytemuck::cast_slice(&pairs);
+        let pairs: &[f32] = bytemuck::cast_slice(&mapped[..partial_len as usize]);
         let (sum, least) = pairs
             .as_chunks::<2>()
             .0
@@ -499,6 +517,8 @@ impl Context {
             .fold((0f64, f32::INFINITY), |(s, m), pair| {
                 (s + f64::from(pair[0]), m.min(pair[1]))
             });
+        drop(mapped);
+        staging.unmap();
         let mean = (sum / (f64::from(w) * f64::from(h))) as f32;
         Ok(model.stats(mean, least))
     }

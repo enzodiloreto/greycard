@@ -220,7 +220,7 @@ export component ExportSheet inherits Rectangle {
     property <length> sheet-width: 420px + root.label-column - 68px;
 
     background: #000000a0;
-    TouchArea { clicked => { root.export-open = false; } }
+    TouchArea { clicked => { root.export-open = false; } scroll-event(e) => { return accept; } }
     card := Rectangle {
         width: root.sheet-width;
         // The header and the buttons always show; the choices between
@@ -234,7 +234,7 @@ export component ExportSheet inherits Rectangle {
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
         clip: true;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The sheet takes the keys while it is up: Enter is Export's,
         // Escape Cancel's. A field or a control with the focus keeps
         // its own Enter; only a dialog, which took the focus anyway,

@@ -394,7 +394,7 @@ export component SettingsSheet inherits Rectangle {
     }
 
     background: #000000a0;
-    TouchArea { clicked => { root.settings-open = false; } }
+    TouchArea { clicked => { root.settings-open = false; } scroll-event(e) => { return accept; } }
     Rectangle {
         width: root.column-w + root.pane-w;
         // As tall as the category shown, the column at the least, up
@@ -428,7 +428,7 @@ export component SettingsSheet inherits Rectangle {
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
         clip: true;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // A key goes up from whatever on the sheet has the focus and
         // never reaches the window's: Escape is taken here, on the card.
         // Never focused by a click, which would take the focus from the
@@ -546,6 +546,7 @@ export component SettingsSheet inherits Rectangle {
                                             font-size: Theme.font-sm;
                                             font-weight: parent.on ? Theme.weight-medium : Theme.weight-regular;
                                             vertical-alignment: center;
+                                            overflow: elide;
                                         }
                                         pick := TouchArea {
                                             mouse-cursor: MouseCursor.pointer;

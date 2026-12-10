@@ -29,39 +29,67 @@ struct Mode {
 @group(0) @binding(1) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(2) var<uniform> mode: Mode;
 
+var<workgroup> local_hist: array<atomic<u32>, 768>;
+
 @compute @workgroup_size(16, 16)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+fn main(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(local_invocation_index) lidx: u32,
+) {
+    let use_local = mode.levels == 256u;
+    if (use_local) {
+        // 256 threads clear 768 bins (3 bins per thread).
+        atomicStore(&local_hist[lidx], 0u);
+        atomicStore(&local_hist[lidx + 256u], 0u);
+        atomicStore(&local_hist[lidx + 512u], 0u);
+        workgroupBarrier();
+    }
+
     let size = textureDimensions(src);
-    if (id.x >= size.x || id.y >= size.y) {
-        return;
-    }
-    let texel = textureLoad(src, vec2<i32>(id.xy), 0);
-    var q = 1u;
-    if (mode.weighted != 0u) {
-        q = u32(clamp(texel.a, 0.0, 1.0) * 255.0 + 0.5);
-        if (q == 0u) {
-            return;
+    if (id.x < size.x && id.y < size.y) {
+        let texel = textureLoad(src, vec2<i32>(id.xy), 0);
+        var q = 1u;
+        if (mode.weighted != 0u) {
+            q = u32(clamp(texel.a, 0.0, 1.0) * 255.0 + 0.5);
+        }
+        if (q != 0u) {
+            let c = clamp(texel.rgb, vec3(0.0), vec3(1.0));
+            let hist = 3u * mode.levels;
+            let column = min(id.x * mode.columns / size.x, mode.columns - 1u);
+            for (var ch = 0u; ch < 3u; ch++) {
+                let level = u32(c[ch] * 255.0 + 0.5);
+                let hbin = ch * mode.levels + level;
+                if (use_local) {
+                    atomicAdd(&local_hist[hbin], q);
+                } else {
+                    atomicAdd(&bins[hbin], q);
+                }
+                if (mode.kind == 1u) {
+                    atomicAdd(&bins[hist + (ch * mode.columns + column) * mode.levels + level], q);
+                }
+            }
+            if (mode.kind == 2u) {
+                let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+                let cb = (c.b - y) / 1.8556;
+                let cr = (c.r - y) / 1.5748;
+                let n = f32(mode.wheel);
+                let u = floor((cb + 0.5) * n);
+                let v = floor((0.5 - cr) * n);
+                if (u >= 0.0 && v >= 0.0 && u < n && v < n) {
+                    atomicAdd(&bins[hist + u32(v) * mode.wheel + u32(u)], q);
+                }
+            }
         }
     }
-    let c = clamp(texel.rgb, vec3(0.0), vec3(1.0));
-    let hist = 3u * mode.levels;
-    let column = min(id.x * mode.columns / size.x, mode.columns - 1u);
-    for (var ch = 0u; ch < 3u; ch++) {
-        let level = u32(c[ch] * 255.0 + 0.5);
-        atomicAdd(&bins[ch * mode.levels + level], q);
-        if (mode.kind == 1u) {
-            atomicAdd(&bins[hist + (ch * mode.columns + column) * mode.levels + level], q);
-        }
-    }
-    if (mode.kind == 2u) {
-        let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        let cb = (c.b - y) / 1.8556;
-        let cr = (c.r - y) / 1.5748;
-        let n = f32(mode.wheel);
-        let u = floor((cb + 0.5) * n);
-        let v = floor((0.5 - cr) * n);
-        if (u >= 0.0 && v >= 0.0 && u < n && v < n) {
-            atomicAdd(&bins[hist + u32(v) * mode.wheel + u32(u)], q);
+
+    if (use_local) {
+        workgroupBarrier();
+        for (var k = 0u; k < 3u; k++) {
+            let idx = k * 256u + lidx;
+            let v = atomicLoad(&local_hist[idx]);
+            if (v != 0u) {
+                atomicAdd(&bins[idx], v);
+            }
         }
     }
 }

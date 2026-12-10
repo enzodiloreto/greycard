@@ -2515,6 +2515,16 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
+            let scale = app.window().scale_factor();
+            let (cx, cy) = (
+                app.get_view_width().max(1) as f32 / 2.0 / scale,
+                app.get_view_height().max(1) as f32 / 2.0 / scale,
+            );
+            if level <= 0.0 {
+                state.borrow_mut().develop.focus_pending = None;
+                zoom_to(0.0, cx, cy);
+                return;
+            }
             let at_level = (state.borrow().develop.zoom - level).abs() < 1e-3;
             // From fit, the key's zoom goes to where the camera focused,
             // when it says; from any other zoom it is about the middle,
@@ -2558,11 +2568,6 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     }
                 }
             }
-            let scale = app.window().scale_factor();
-            let (cx, cy) = (
-                app.get_view_width().max(1) as f32 / 2.0 / scale,
-                app.get_view_height().max(1) as f32 / 2.0 / scale,
-            );
             zoom_to(if at_level { 0.0 } else { level }, cx, cy);
         });
     }

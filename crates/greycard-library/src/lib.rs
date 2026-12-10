@@ -1190,6 +1190,9 @@ fn version_rows(json: Option<String>) -> Vec<VersionRow> {
     let Some(json) = json else {
         return Vec::new();
     };
+    if json.is_empty() || json == "[]" {
+        return Vec::new();
+    }
     let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(&json)
     else {
         return Vec::new();
@@ -1573,6 +1576,15 @@ impl Library {
     /// Per-connection settings, none of them a write to the file.
     fn settle_connection(conn: &Connection) -> Result<()> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Per-connection memory tuning (no on-disk schema/file writes):
+        // 32 MiB page cache, RAM-backed temp B-trees for GROUP BY / ORDER BY,
+        // and 256 MiB read-only mmap on 64-bit platforms.
+        #[cfg(target_pointer_width = "64")]
+        conn.execute_batch(
+            "PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 268435456;",
+        )?;
+        #[cfg(not(target_pointer_width = "64"))]
+        conn.execute_batch("PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;")?;
         conn.create_scalar_function(
             "ulower",
             1,
@@ -2134,16 +2146,47 @@ impl Library {
         &self,
         hashes: impl IntoIterator<Item = &'a str>,
     ) -> Result<HashSet<i64>> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT id FROM files WHERE hash = ?")?;
+        let hashes: Vec<&str> = hashes.into_iter().collect();
+        if hashes.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let json = serde_json::to_string(&hashes)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id FROM files WHERE hash IN (SELECT value FROM json_each(?))",
+        )?;
+        let rows = stmt.query_map(params![json], |r| r.get::<_, i64>(0))?;
         let mut ids = HashSet::new();
-        for hash in hashes {
-            for id in stmt.query_map(params![hash], |r| r.get::<_, i64>(0))? {
-                ids.insert(id?);
-            }
+        for id in rows {
+            ids.insert(id?);
         }
         Ok(ids)
+    }
+
+    /// Map each content hash in `hashes` to the matching `files.id` rows
+    /// (missing rows included) in a single batched query.
+    pub fn ids_by_hashes_map<'a>(
+        &self,
+        hashes: impl IntoIterator<Item = &'a str>,
+    ) -> Result<HashMap<String, Vec<i64>>> {
+        let hashes: Vec<&str> = hashes.into_iter().collect();
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let json = serde_json::to_string(&hashes)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT hash, id FROM files WHERE hash IN (SELECT value FROM json_each(?))",
+        )?;
+        let rows = stmt.query_map(params![json], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        let mut map: HashMap<String, Vec<i64>> = HashMap::new();
+        for pair in rows {
+            let (hash, id) = pair?;
+            map.entry(hash).or_default().push(id);
+        }
+        Ok(map)
     }
 
     /// The files with this content hash under any of `roots` (canonical,
@@ -3203,7 +3246,9 @@ fn entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         label: filter::label_from_name(&row.get::<_, String>(18)?),
         ..Meta::default()
     };
-    meta.set_keywords(serde_json::from_str(&keywords).unwrap_or_default());
+    if !keywords.is_empty() && keywords != "[]" {
+        meta.set_keywords(serde_json::from_str(&keywords).unwrap_or_default());
+    }
     meta.set_time_shift(row.get(30)?);
     Ok(Entry {
         taken_at: row.get(29)?,
@@ -3262,7 +3307,9 @@ fn row_meta(row: &rusqlite::Row<'_>, from: usize) -> rusqlite::Result<RowMeta> {
         label: filter::label_from_name(&row.get::<_, String>(from + 5)?),
         ..Meta::default()
     };
-    meta.set_keywords(serde_json::from_str(&keywords).unwrap_or_default());
+    if !keywords.is_empty() && keywords != "[]" {
+        meta.set_keywords(serde_json::from_str(&keywords).unwrap_or_default());
+    }
     meta.set_time_shift(row.get(from + 16)?);
     Ok(RowMeta {
         id: row.get(from)?,

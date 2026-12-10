@@ -19,7 +19,7 @@ component FolderRow inherits HorizontalLayout {
     callback choose();
     callback clear();
     spacing: Theme.space-2;
-    Text { text: root.label; width: 76px; color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center; }
+    Text { text: root.label; width: 76px; color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; }
     Text {
         text: root.path == "" ? root.empty : root.path;
         color: root.path == "" ? Theme.text-muted : Theme.text-secondary;
@@ -77,9 +77,9 @@ export component ImportSheet inherits Rectangle {
     callback import-started();
 
     background: #000000a0;
-    TouchArea { clicked => { root.import-open = false; } }
+    TouchArea { clicked => { root.import-open = false; } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 520px;
+        width: min(520px, root.width - 2 * Theme.space-5);
         // As tall as it needs, up to the window less a margin; past
         // that the rows scroll and the buttons stay in reach below.
         height: min(body.preferred-height + buttons.preferred-height, root.height - 2 * Theme.space-5);
@@ -90,7 +90,7 @@ export component ImportSheet inherits Rectangle {
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
         clip: true;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // A field has the focus, and the keys it turns away go up from
         // it to here, never to the window's, which serve this sheet:
         // Escape is taken here as the window takes it.

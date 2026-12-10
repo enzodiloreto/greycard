@@ -903,13 +903,13 @@ impl Context {
                 label: Some("read back"),
             });
         encoder.copy_buffer_to_buffer(buffer, offset, &staging, 0, len);
-        self.queue.submit(Some(encoder.finish()));
+        let index = self.queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..len.max(4));
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        self.wait()?;
+        self.wait_for(index)?;
         rx.recv()
             .map_err(|_| Error::ReadBack("the map callback never came".into()))?
             .map_err(|e| Error::ReadBack(e.to_string()))?;

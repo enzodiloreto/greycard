@@ -17,7 +17,7 @@ export component PresetReportSheet inherits Rectangle {
     in property <string> report-note;
 
     background: #000000a0;
-    TouchArea { clicked => { root.report-open = false; } }
+    TouchArea { clicked => { root.report-open = false; } scroll-event(e) => { return accept; } }
     card := Rectangle {
         width: 480px;
         height: sheet.preferred-height;
@@ -27,7 +27,7 @@ export component PresetReportSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The sheet takes the keys while it is up: it asks nothing, so
         // Escape and Enter both close it.
         FocusScope {

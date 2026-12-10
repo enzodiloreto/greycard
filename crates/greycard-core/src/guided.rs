@@ -22,10 +22,10 @@ use rayon::prelude::*;
 pub fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     assert_eq!(src.len(), w * h);
     let mut rows = vec![0.0f32; w * h];
-    rows.par_chunks_mut(w)
-        .zip(src.par_chunks(w))
-        .for_each(|(out, row)| {
-            let mut sum = vec![0.0f32; w + 1];
+    rows.par_chunks_mut(w).zip(src.par_chunks(w)).for_each_init(
+        || vec![0.0f32; w + 1],
+        |sum, (out, row)| {
+            sum[0] = 0.0;
             for (x, v) in row.iter().enumerate() {
                 sum[x + 1] = sum[x] + v;
             }
@@ -34,28 +34,45 @@ pub fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
                 let b = (x + r + 1).min(w);
                 *o = (sum[b] - sum[a]) / (b - a) as f32;
             }
-        });
-    // Down the columns. The prefix sum of a column has to be walked in
-    // one piece to keep the bits, but the difference of two of them is
-    // a row at a time, so the plane is read in order: `cols` holds the
-    // whole prefix, row y + 1 being the sum of rows 0..=y.
-    let mut cols = vec![0.0f32; w * (h + 1)];
-    for y in 0..h {
-        let (prev, next) = cols.split_at_mut((y + 1) * w);
-        let prev = &prev[y * w..];
-        next[..w]
-            .iter_mut()
-            .zip(prev.iter().zip(&rows[y * w..(y + 1) * w]))
-            .for_each(|(o, (p, v))| *o = p + v);
-    }
+        },
+    );
+    // Down the columns in parallel 64-column strips: each column is summed
+    // in the exact same top-to-bottom order as the serial pass (bit-identical),
+    // without allocating a full-plane `w * (h + 1)` prefix buffer.
+    const BAND: usize = 64;
+    let bands: Vec<Vec<f32>> = (0..w.div_ceil(BAND))
+        .into_par_iter()
+        .map(|band| {
+            let x0 = band * BAND;
+            let bw = BAND.min(w - x0);
+            let mut prefix = vec![0.0f32; bw * (h + 1)];
+            for y in 0..h {
+                let (above, here) = prefix.split_at_mut((y + 1) * bw);
+                let above = &above[y * bw..];
+                let row = &rows[y * w + x0..][..bw];
+                for x in 0..bw {
+                    here[x] = above[x] + row[x];
+                }
+            }
+            let mut out = vec![0.0f32; bw * h];
+            for (y, line) in out.chunks_exact_mut(bw).enumerate() {
+                let a = y.saturating_sub(r);
+                let b = (y + r + 1).min(h);
+                let n = (b - a) as f32;
+                let (lo, hi) = (&prefix[a * bw..(a + 1) * bw], &prefix[b * bw..(b + 1) * bw]);
+                for (o, (l, u)) in line.iter_mut().zip(lo.iter().zip(hi)) {
+                    *o = (u - l) / n;
+                }
+            }
+            out
+        })
+        .collect();
     let mut out = vec![0.0f32; w * h];
     out.par_chunks_mut(w).enumerate().for_each(|(y, line)| {
-        let a = y.saturating_sub(r);
-        let b = (y + r + 1).min(h);
-        let n = (b - a) as f32;
-        let (lo, hi) = (&cols[a * w..(a + 1) * w], &cols[b * w..(b + 1) * w]);
-        for (o, (l, u)) in line.iter_mut().zip(lo.iter().zip(hi)) {
-            *o = (u - l) / n;
+        for (band, values) in bands.iter().enumerate() {
+            let x0 = band * BAND;
+            let bw = BAND.min(w - x0);
+            line[x0..x0 + bw].copy_from_slice(&values[y * bw..][..bw]);
         }
     });
     out

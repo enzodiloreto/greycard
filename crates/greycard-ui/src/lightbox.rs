@@ -162,15 +162,16 @@ impl Picture {
         {
             return image.clone();
         }
-        let (w, h, rgb) = greycard_edit::geometry::turn_pixels(
+        let (w, h) = greycard_edit::geometry::turn_pixels_size(self.width, self.height, turns.0);
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(w, h);
+        greycard_edit::geometry::turn_pixels_into(
             self.width,
             self.height,
             &self.rgb,
             turns.0,
             turns.1,
+            buf.make_mut_bytes(),
         );
-        let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(w, h);
-        buf.make_mut_bytes().copy_from_slice(&rgb);
         let image = slint::Image::from_rgb8(buf);
         self.image = Some((turns, image.clone()));
         image

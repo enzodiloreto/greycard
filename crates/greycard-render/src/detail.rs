@@ -196,24 +196,37 @@ impl DetailPlanes {
             return None;
         }
         let mut data = vec![f16::ZERO; w * h * 4];
-        let lanes = [bands.texture, bands.clarity, haze, bands.structure];
-        for (k, lane) in lanes.iter().enumerate() {
-            if let Some(lane) = lane {
-                for (px, &v) in data.as_chunks_mut::<4>().0.iter_mut().zip(lane) {
-                    px[k] = f16::from_f32(v);
-                }
-            }
-        }
+        let new_lanes = [
+            bands.texture.as_deref(),
+            bands.clarity.as_deref(),
+            haze.as_deref(),
+            bands.structure.as_deref(),
+        ];
+        let mut reused_lanes: [Option<&[f16]>; 4] = [None; 4];
         for (r, k) in reused.into_iter().flatten() {
-            for (px, from) in data
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-                .zip(r.data.as_chunks::<4>().0)
-            {
-                px[k] = from[k];
-            }
+            reused_lanes[k] = Some(&r.data);
         }
+        data.par_chunks_mut(w * 4)
+            .enumerate()
+            .for_each(|(y, out_row)| {
+                let base = y * w;
+                let out_px = out_row.as_chunks_mut::<4>().0;
+                for (k, lane) in new_lanes.iter().enumerate() {
+                    if let Some(lane) = lane {
+                        for (px, &v) in out_px.iter_mut().zip(&lane[base..base + w]) {
+                            px[k] = f16::from_f32(v);
+                        }
+                    }
+                }
+                for (k, lane) in reused_lanes.iter().enumerate() {
+                    if let Some(lane) = lane {
+                        let from_row = lane[base * 4..(base + w) * 4].as_chunks::<4>().0;
+                        for (px, from) in out_px.iter_mut().zip(from_row) {
+                            px[k] = from[k];
+                        }
+                    }
+                }
+            });
         Some(Self {
             width: w,
             height: h,

@@ -163,6 +163,11 @@ const POINTER: &[Binding] = &[
         "Shift+click",
         marked::tr!("Select every frame from the open one to this one (with Ctrl, added)"),
     ),
+    shown(
+        &[],
+        "Ctrl+click (filter chip)",
+        marked::tr!("Exclude matching frames in the filter bar"),
+    ),
 ];
 
 /// Every key the window binds, grouped as the guide's Keys chapter
@@ -432,7 +437,7 @@ pub(crate) const TABLE: &[Group] = &[
             shown(
                 &["Ctrl+[", "Ctrl+]"],
                 "Ctrl+[ Ctrl+]",
-                marked::tr!("Brush opacity, less and more"),
+                marked::tr!("Brush flow / patch opacity, less and more"),
             ),
             act("show-mask", &["O"], marked::tr!("Show the mask")),
             // O's other line, as J has two: crop mode is the Crop

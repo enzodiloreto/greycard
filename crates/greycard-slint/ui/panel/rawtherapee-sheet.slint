@@ -64,7 +64,7 @@ export component RawTherapeeSheet inherits Rectangle {
     callback rt-write();
 
     background: #000000a0;
-    TouchArea { clicked => { if (!root.rt-writing) { root.rt-open = false; } } }
+    TouchArea { clicked => { if (!root.rt-writing) { root.rt-open = false; } } scroll-event(e) => { return accept; } }
     Rectangle {
         width: min(600px, root.width - 2 * Theme.space-5);
         height: min(body.preferred-height, root.height - 2 * Theme.space-5);
@@ -75,8 +75,17 @@ export component RawTherapeeSheet inherits Rectangle {
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
         clip: true;
-        TouchArea { }
-        body := VerticalLayout {
+        TouchArea { scroll-event(e) => { return accept; } }
+        FocusScope {
+            focus-on-tab-navigation: false;
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    if (!root.rt-writing) { root.rt-open = false; }
+                    return accept;
+                }
+                return reject;
+            }
+            body := VerticalLayout {
             padding: Theme.space-5;
             spacing: Theme.space-2;
             // The head.
@@ -160,6 +169,7 @@ export component RawTherapeeSheet inherits Rectangle {
                     clicked => { root.rt-open = false; }
                 }
             }
+        }
         }
         // A report longer than the sheet says that it goes on, laid over
         // the foot of its scroll rather than in the layout it measures.

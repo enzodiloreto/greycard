@@ -514,10 +514,12 @@ pub(crate) fn folder_picked(st: &mut State, app: &App, to: Option<PathBuf>) {
             "models folder: {} is not a Unicode path, so the settings cannot keep it; unchanged",
             dir.display()
         );
+        app.set_status("models folder: path must be valid Unicode".into());
         return;
     }
     let Ok(next) = greycard_ai::Store::user_in(to.clone()) else {
         tracing::warn!("models folder: no cache directory to go back to");
+        app.set_status("models folder: default cache directory unavailable".into());
         return;
     };
     let now = st.develop.store.clone();
@@ -541,6 +543,7 @@ pub(crate) fn folder_picked(st: &mut State, app: &App, to: Option<PathBuf>) {
             next.root().display(),
             now.root().display()
         );
+        app.set_status(format!("models folder: {why}").into());
         return;
     }
     if now.as_ref().is_some_and(|s| s.found() && s.holds_any()) {

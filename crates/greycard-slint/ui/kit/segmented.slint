@@ -113,13 +113,15 @@ export component Segmented inherits Rectangle {
         accessible-value: root.spoken;
         key-pressed(e) => {
             let plain = !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta && !e.modifiers.shift;
-            if (plain && (e.text == Key.LeftArrow || e.text == Key.RightArrow)) {
+            if (plain && (e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.Home || e.text == Key.End)) {
                 // Turned off with the keys still here (a run started),
                 // or no option known to move from: taken, and nothing
                 // moved.
                 if (root.enabled && (root.at >= 0 || root.enters)) {
-                    let to = root.next(root.at, e.text == Key.RightArrow ? 1 : -1);
-                    if (to != root.at) { root.pick(to); }
+                    let to = e.text == Key.Home ? root.next(-1, 1)
+                        : e.text == Key.End ? root.next(root.options.length, -1)
+                        : root.next(root.at, e.text == Key.RightArrow ? 1 : -1);
+                    if (to != root.at && to >= 0 && to < root.options.length) { root.pick(to); }
                 }
                 return accept;
             }
@@ -154,6 +156,7 @@ export component Segmented inherits Rectangle {
             accessible-id: option;
             accessible-checkable: true;
             accessible-checked: on;
+            accessible-enabled: root.enabled && usable;
             accessible-action-default => {
                 if (root.enabled && usable) { root.pick(i); }
             }
@@ -184,7 +187,9 @@ export component Segmented inherits Rectangle {
             }
             t := TipArea {
                 enabled: root.enabled;
-                words: usable ? root.tips[i] : root.why-not[i];
+                words: !usable ? root.why-not[i]
+                    : root.tips[i] != "" ? root.tips[i]
+                    : label.preferred-width > label.width ? label.text : "";
                 mouse-cursor: usable ? MouseCursor.pointer : MouseCursor.default;
                 clicked => {
                     if (!usable) { return; }

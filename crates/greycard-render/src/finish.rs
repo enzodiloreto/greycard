@@ -2668,9 +2668,11 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
     // The mean the mixer and the black and white read a hue from,
     // only when one of them acts, and the black and white's wider one
     // only when it does.
-    let reference = (global.mixer.enabled
+    let reference = (!global.mixer.is_identity()
         || global.bw.enabled
-        || locals.iter().any(|l| l.enabled && l.baked.mixer.enabled))
+        || locals
+            .iter()
+            .any(|l| l.enabled && !l.baked.mixer.is_identity()))
     .then(|| {
         let (w, h) = (image.width, image.height);
         let lab = pixel_lab(image);

@@ -1957,14 +1957,20 @@ fn local_ab_of(tex: texture_2d<f32>, s: vec2<f32>) -> vec2<f32> {
 // `local_ab_of` about the texel `center`, its taps held to `lo` and
 // `hi`.
 fn local_ab_in(tex: texture_2d<f32>, center: vec2<i32>, lo: vec2<i32>, hi: vec2<i32>) -> vec2<f32> {
+    // Premultiply ok_in * W once outside the 5x5 loop (saves 75 dot products/pixel).
+    let w_col0 = vec3<f32>(p.w0.x, p.w1.x, p.w2.x);
+    let w_col1 = vec3<f32>(p.w0.y, p.w1.y, p.w2.y);
+    let w_col2 = vec3<f32>(p.w0.z, p.w1.z, p.w2.z);
+    let m0 = vec3<f32>(dot(p.ok_in0.xyz, w_col0), dot(p.ok_in0.xyz, w_col1), dot(p.ok_in0.xyz, w_col2));
+    let m1 = vec3<f32>(dot(p.ok_in1.xyz, w_col0), dot(p.ok_in1.xyz, w_col1), dot(p.ok_in1.xyz, w_col2));
+    let m2 = vec3<f32>(dot(p.ok_in2.xyz, w_col0), dot(p.ok_in2.xyz, w_col1), dot(p.ok_in2.xyz, w_col2));
     var acc = vec2<f32>(0.0);
     for (var j = -MEAN_RADIUS; j <= MEAN_RADIUS; j = j + 1) {
         let sy = clamp(center.y + j, lo.y, hi.y);
         for (var i = -MEAN_RADIUS; i <= MEAN_RADIUS; i = i + 1) {
             let sx = clamp(center.x + i, lo.x, hi.x);
             let t = textureLoad(tex, vec2<i32>(sx, sy), 0).rgb;
-            let c = vec3<f32>(dot(p.w0.xyz, t), dot(p.w1.xyz, t), dot(p.w2.xyz, t));
-            let lms = signed_cbrt(vec3<f32>(dot(p.ok_in0.xyz, c), dot(p.ok_in1.xyz, c), dot(p.ok_in2.xyz, c)));
+            let lms = signed_cbrt(vec3<f32>(dot(m0, t), dot(m1, t), dot(m2, t)));
             acc = acc + (LMS_TO_LAB * lms).yz;
         }
     }

@@ -3693,10 +3693,20 @@ export component App inherits Window {
                 SectionDrag.cancels += 1;
                 return accept;
             }
-            // Any key but its own turns the Original back to the edit,
-            // and goes on to do what it does. Not under a sheet, whose
-            // keys leave the picture behind it alone.
-            if (root.original-on && chord != "\\" && !root.sheet-open()) { root.original-off(); }
+            // Keep Original mode across view-only keys (zoom, fit, clipping, mat)
+            // so users can zoom in or check clipping while inspecting the Original.
+            if (root.original-on
+                && chord != "\\"
+                && chord != "Space"
+                && chord != "Z"
+                && chord != "Ctrl+0"
+                && chord != "+" && chord != "=" && chord != "Ctrl++" && chord != "Ctrl+="
+                && chord != "-" && chord != "_" && chord != "Ctrl+-" && chord != "Ctrl+_"
+                && chord != "J"
+                && chord != "F"
+                && !root.sheet-open()) {
+                root.original-off();
+            }
             if (!e.repeat) { root.fill-esc-held = false; }
             // The wheel in hand put down, and Esc goes on to mean
             // what else it means; under a sheet, only that.
@@ -3773,15 +3783,6 @@ export component App inherits Window {
             if (chord == "Esc" && root.crop-mode && !root.grid-open && !root.cull-mode
                 && !root.lightbox && !root.sheet-open()) {
                 if (!e.repeat) { root.crop-in-or-out(); }
-                return accept;
-            }
-            // A set being exported stops before Escape means anything
-            // else: the sheet is gone by then, and this is its cancel.
-            // Once stopping, Escape is the window's again.
-            // A held Escape is one press here too: its repeats, after
-            // the press left the crop, say, must not stop the set.
-            if (chord == "Esc" && root.export-under-way && !root.export-stopping && !root.sheet-open()) {
-                if (!e.repeat) { root.export-stop(); }
                 return accept;
             }
             // A set of frames goes back to the one on screen before
@@ -3989,6 +3990,14 @@ export component App inherits Window {
                 if (!e.repeat) { root.import-stop(); }
                 return accept;
             }
+            // A set being exported stops on Escape only when nothing above
+            // took it (deselect, lightbox, grid, cull), so routine Escape
+            // navigation never kills a running export. Its Stop button on
+            // the job card always stops it.
+            if (chord == "Esc" && root.export-under-way && !root.export-stopping && !root.sheet-open()) {
+                if (!e.repeat) { root.export-stop(); }
+                return accept;
+            }
             // Last of Escape's: the chosen linear or radial's handles
             // put down, so the picture is seen without them.
             if (chord == "Esc" && !root.handles-down && root.mask-handles.length > 0
@@ -4185,6 +4194,10 @@ export component App inherits Window {
                     root.zoom(0.8, view.width / 2, view.height / 2);
                     return accept;
                 }
+                if (chord == "Ctrl+0") {
+                    root.zoom-key(0);
+                    return accept;
+                }
             }
             // Before and after: the frame's Original and back, in the
             // Loupe. Held, once.
@@ -4200,17 +4213,24 @@ export component App inherits Window {
                 root.proof-changed();
                 return accept;
             }
-            // The brush in hand: Shift and a bracket its feather, Ctrl
-            // and one its flow, a twentieth a press, held to the
-            // sliders' range. Held, they run on as an arrow on a
-            // slider does.
-            if (root.placing == "Brush" && !root.grid-open && !root.cull-mode
+            // The brush in hand (Mask Brush or Retouch Heal/Clone/Fill):
+            // Shift+[ / ] changes feather, Ctrl+[ / ] changes flow / opacity.
+            if ((root.placing == "Brush" || root.retouch-mode != "") && !root.grid-open && !root.cull-mode
                 && (chord == "{" || chord == "}" || chord == "Ctrl+[" || chord == "Ctrl+]")) {
                 let by = chord == "}" || chord == "Ctrl+]" ? 0.05 : -0.05;
-                if (chord == "{" || chord == "}") {
-                    root.brush-feather = max(0, min(1, round((root.brush-feather + by) * 100) / 100));
+                if (root.placing == "Brush") {
+                    if (chord == "{" || chord == "}") {
+                        root.brush-feather = max(0, min(1, round((root.brush-feather + by) * 100) / 100));
+                    } else {
+                        root.brush-flow = max(0, min(1, round((root.brush-flow + by) * 100) / 100));
+                    }
                 } else {
-                    root.brush-flow = max(0, min(1, round((root.brush-flow + by) * 100) / 100));
+                    if (chord == "{" || chord == "}") {
+                        root.patch-feather = max(0, min(1, round((root.patch-feather + by) * 100) / 100));
+                    } else {
+                        root.patch-opacity = max(0, min(1, round((root.patch-opacity + by) * 100) / 100));
+                    }
+                    root.patch-edited();
                 }
                 return accept;
             }
@@ -4241,9 +4261,10 @@ export component App inherits Window {
             // with a Radial, the next drag placing it. Each brings its
             // tab, and puts down whatever else was in hand. Held, one
             // press; with no frame open, nothing.
-            if (!root.grid-open && !root.cull-mode && !root.frozen
+            if (!root.grid-open && !root.frozen
                 && (chord == "R" || chord == "W" || chord == "M" || chord == "Shift+M")) {
                 if (e.repeat || root.selected < 0) { return accept; }
+                if (root.cull-mode) { root.cull-leave(); }
                 if (chord == "R") {
                     root.stop-placing();
                     if (root.panel-tab != "Crop") { root.tab-chosen("Crop"); }
@@ -7704,27 +7725,34 @@ export component App inherits Window {
         chosen(p) => { root.recent-chosen(p); root.menu-done(); }
     }
 
+    // Hide any stale background tooltip when a modal sheet opens or closes,
+    // while still allowing tooltips inside open modal sheets.
+    property <bool> any-sheet-open: root.sheet-open();
+    changed any-sheet-open => { Tips.hide(); }
+
     // The hover text, over everything and kept inside the window (a
     // name in the strip, at the window's foot, has it over the name
-    // rather than under); not over a sheet, which a key can open while
-    // the pointer rests on a name.
-    if root.tip-text != "" && !root.sheet-open(): Rectangle {
+    // rather than under).
+    if root.tip-text != "": Rectangle {
         x: max(0px, min(root.tip-x, root.width - self.width - Theme.space-1));
         y: max(0px, min(root.tip-y, root.height - self.height - Theme.space-1));
-        width: min(tip-label.preferred-width + 2 * Theme.space-2, root.width);
+        width: min(tip-label.preferred-width + 2 * Theme.space-2, min(360px, max(40px, root.width - 2 * Theme.space-2)));
         height: tip-label.preferred-height + 2 * Theme.space-1;
         background: Theme.raised;
         border-color: Theme.border-strong;
         border-width: 1px;
         border-radius: Theme.radius-sm;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000066;
         tip-label := Text {
             x: Theme.space-2;
+            y: Theme.space-1;
             width: parent.width - 2 * Theme.space-2;
             text: root.tip-text;
             color: Theme.text;
             font-size: Theme.font-xs;
             vertical-alignment: center;
-            overflow: elide;
+            wrap: word-wrap;
         }
     }
 }

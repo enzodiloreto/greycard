@@ -150,6 +150,69 @@ impl Model for Rows {
     }
 }
 
+/// Mutate every row in `app.get_thumbs()` in place without cloning unchanged
+/// `Thumb` structs, notifying Slint only for rows where `f` returned `true`.
+pub(crate) fn update_rows<F>(app: &App, mut f: F)
+where
+    F: FnMut(usize, &mut Thumb) -> bool,
+{
+    let model = app.get_thumbs();
+    if let Some(rows) = model.as_any().downcast_ref::<Rows>() {
+        let mut changed = Vec::new();
+        {
+            let mut guard = rows.shared.rows.borrow_mut();
+            for (idx, row) in guard.iter_mut().enumerate() {
+                if f(idx, row) {
+                    changed.push(idx);
+                }
+            }
+        }
+        for idx in changed {
+            rows.notify.row_changed(idx);
+            for view in &rows.shared.views {
+                if let Some(slot) = view.slot_of(idx) {
+                    view.notify.row_changed(slot);
+                }
+            }
+        }
+    } else {
+        for idx in 0..model.row_count() {
+            if let Some(mut t) = model.row_data(idx)
+                && f(idx, &mut t)
+            {
+                model.set_row_data(idx, t);
+            }
+        }
+    }
+}
+
+/// Mutate a single row in `app.get_thumbs()` in place, notifying Slint only
+/// when `f` returns `true`.
+pub(crate) fn mutate_row<F>(app: &App, row: usize, f: F)
+where
+    F: FnOnce(&mut Thumb) -> bool,
+{
+    let model = app.get_thumbs();
+    if let Some(rows) = model.as_any().downcast_ref::<Rows>() {
+        let changed = {
+            let mut guard = rows.shared.rows.borrow_mut();
+            guard.get_mut(row).is_some_and(f)
+        };
+        if changed {
+            rows.notify.row_changed(row);
+            for view in &rows.shared.views {
+                if let Some(slot) = view.slot_of(row) {
+                    view.notify.row_changed(slot);
+                }
+            }
+        }
+    } else if let Some(mut t) = model.row_data(row)
+        && f(&mut t)
+    {
+        model.set_row_data(row, t);
+    }
+}
+
 /// A view's cells: the window's `strip-cells` or `grid-cells`.
 pub(crate) struct Cells {
     shared: Rc<Between>,
@@ -358,6 +421,60 @@ pub(crate) fn take_aspects(app: &App) -> bool {
     };
     app.set_grid_shape(serial);
     true
+}
+
+/// Same as [`layout`], but reads `heads` directly from a `ModelRc<i32>` so
+/// cache hits avoid allocating a `Vec<i32>` on every cell layout query.
+pub(crate) fn layout_model(
+    app: &App,
+    cell: f32,
+    columns: i32,
+    count: i32,
+    heads: &ModelRc<i32>,
+    shape: i32,
+) -> Rc<grid::Layout> {
+    let shared = shared(app);
+    let mut store = shared.shape.borrow_mut();
+    let cell_bits = cell.to_bits();
+    let eff_shape = if shape == SQUARE {
+        SQUARE
+    } else {
+        store.serial
+    };
+    if let Some((k, l)) = &store.cache
+        && k.cell == cell_bits
+        && k.columns == columns
+        && k.count == count
+        && k.shape == eff_shape
+        && k.heads.len() == heads.row_count()
+        && k.heads.iter().copied().eq(heads.iter())
+    {
+        return l.clone();
+    }
+    let heads_vec: Vec<i32> = heads.iter().collect();
+    let key = Key {
+        cell: cell_bits,
+        columns,
+        count,
+        heads: heads_vec,
+        shape: eff_shape,
+    };
+    let started = std::time::Instant::now();
+    let made = Rc::new(if key.shape == SQUARE {
+        grid::Layout::square(cell, columns, count, &key.heads)
+    } else {
+        let aspects = &store.aspects;
+        grid::Layout::new(cell, columns, count, &key.heads, |i| {
+            aspects.get(i as usize).copied().unwrap_or(0.0)
+        })
+    });
+    tracing::trace!(
+        "grid layout: {count} frames, {} rows in {:.2} ms",
+        made.lines(),
+        started.elapsed().as_secs_f64() * 1e3
+    );
+    store.cache = Some((key, made.clone()));
+    made
 }
 
 /// The grid's layout of `count` rows in `columns` columns of `cell`

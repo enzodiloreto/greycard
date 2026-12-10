@@ -72,9 +72,9 @@ export component DeleteSheet inherits Rectangle {
     callback delete-answered(int);
 
     background: #000000a0;
-    TouchArea { clicked => { root.delete-answered(0); } }
+    TouchArea { clicked => { root.delete-answered(0); } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 460px;
+        width: min(460px, root.width - 2 * Theme.space-5);
         height: sheet.preferred-height;
         background: Theme.surface;
         border-radius: Theme.radius-lg;
@@ -82,7 +82,7 @@ export component DeleteSheet inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // The sheet takes the keys while it is up: Escape is its no,
         // Enter its default, which is the trash and never the
         // permanent delete. Nothing else is anybody's until it goes.

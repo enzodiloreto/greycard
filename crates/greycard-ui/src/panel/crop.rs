@@ -641,6 +641,7 @@ fn straighten(state: &Rc<Shared>, app: &App) {
         return;
     }
     let Some(read) = straighten_read(&state.borrow()) else {
+        app.set_status("straighten: wait for the develop".into());
         return;
     };
     #[cfg(test)]
@@ -730,6 +731,7 @@ fn straighten_apply(
     );
     let Some(line) = line else {
         tracing::info!("straighten: no dominant line");
+        app.set_status("straighten: no horizon or line found".into());
         return;
     };
     let on_screen = {
@@ -773,6 +775,7 @@ fn straighten_apply(
         );
         // Already level: the change is not one.
         if turn.abs() < 0.01 {
+            app.set_status("already level".into());
             return;
         }
         on_screen

@@ -57,9 +57,9 @@ export component MatchSheet inherits Rectangle {
     callback match-close();
 
     background: #000000a0;
-    TouchArea { clicked => { if (!root.match-running) { root.match-close(); } } }
+    TouchArea { clicked => { if (!root.match-running) { root.match-close(); } } scroll-event(e) => { return accept; } }
     Rectangle {
-        width: 600px;
+        width: min(600px, root.width - 2 * Theme.space-5);
         // As tall as it needs, up to the window less a margin; past
         // that the body scrolls and the buttons stay in reach below
         // it. A run over a library writes a result line a group, and
@@ -73,8 +73,17 @@ export component MatchSheet inherits Rectangle {
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
         clip: true;
-        TouchArea { }
-        VerticalLayout {
+        TouchArea { scroll-event(e) => { return accept; } }
+        FocusScope {
+            focus-on-tab-navigation: false;
+            key-pressed(e) => {
+                if (e.text == Key.Escape) {
+                    if (!root.match-running) { root.match-close(); }
+                    return accept;
+                }
+                return reject;
+            }
+            VerticalLayout {
         ScrollPane {
             min-height: 80px;
             vertical-stretch: 1;
@@ -234,6 +243,7 @@ export component MatchSheet inherits Rectangle {
                     enabled: root.match-can-fit && !root.match-running;
                     clicked => { root.match-fit(); }
                 }
+            }
             }
         }
     }

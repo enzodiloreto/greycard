@@ -121,7 +121,7 @@ export component LightroomSheet inherits Rectangle {
         : root.details-open && root.lr-details.length > 0;
 
     background: #000000a0;
-    TouchArea { clicked => { if (!root.lr-running) { root.lr-cancel(); } } }
+    TouchArea { clicked => { if (!root.lr-running) { root.lr-cancel(); } } scroll-event(e) => { return accept; } }
     Rectangle {
         width: min(600px, root.width - 2 * Theme.space-5);
         height: min(body.preferred-height, root.height - 2 * Theme.space-5);
@@ -132,7 +132,7 @@ export component LightroomSheet inherits Rectangle {
         drop-shadow-blur: 32px;
         drop-shadow-color: #00000099;
         clip: true;
-        TouchArea { }
+        TouchArea { scroll-event(e) => { return accept; } }
         // A field has the focus, and the keys it turns away go up from
         // it to here, never to the window's, which serve this sheet:
         // Escape is taken here as the window takes it.
