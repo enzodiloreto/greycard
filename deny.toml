@@ -14,7 +14,7 @@
 # crate only some platforms use is checked on the one Linux runner
 # too. nikon-he is off in every published build: JPEG XS is licensed
 # per copy of a decoder, with no free-software exemption (see
-# greycard-core's Cargo.toml), so the default features are the ones
+# lumen-core's Cargo.toml), so the default features are the ones
 # checked.
 targets = [
     "x86_64-unknown-linux-gnu",

@@ -29,7 +29,7 @@ Requests nobody has agreed to yet. A line here is not a promise.
       port ships Blender's slope over a range shortened to put white at
       the sensor's clip, about 19 percent more contrast per stop than
       Blender; a second construction keeps Blender's contrast per stop
-      (`GREYCARD_AGX_SOFT`, no user control), and the user could not
+      (`LUMEN_AGX_SOFT`, no user control), and the user could not
       pick between them on 33 frames. Decide whether contrast, white
       and the inset's rotation (the reds' warmth, the lanterns) are
       sliders, a preset's, or fixed, by the track's rule. A Mac tester
@@ -410,7 +410,7 @@ Requests nobody has agreed to yet. A line here is not a promise.
       photographer who rates in camera after a first look asked for;
       and a camera's rating read from a JPEG as from a raw
       (issue 276, 2026-11-30)
-- [ ] An XMP greycard has not read, meeting a rating given here: it
+- [ ] An XMP lumen has not read, meeting a rating given here: it
       is laid over the rating whatever was set (§124); fill only what
       was never set here, by the stamps and no clock. And a frame
       with both `IMG.CR3.xmp` and `IMG.xmp`: one is read and written,
@@ -479,7 +479,7 @@ Requests nobody has agreed to yet. A line here is not a promise.
 ### Export and interop with other apps
 
 - [ ] An export into the frame's own folder named without
-      `.greycard` where nothing there would be mistaken for it or
+      `.lumen` where nothing there would be mistaken for it or
       written over, or by a setting (issues 343 and 468). Such a
       JPEG beside its raw is then one frame with it under Raw + JPEG's
       One frame, which pairs by name alone: the pairing has to tell
@@ -557,7 +557,7 @@ Requests nobody has agreed to yet. A line here is not a promise.
 
 ### Speed and memory
 
-- [ ] A setting for how much memory greycard may use, as darktable has,
+- [ ] A setting for how much memory lumen may use, as darktable has,
       and less held while browsing on a 16 GB laptop (pixls, 2026-12-08)
 - [ ] The fp16 denoisers on WebGPU, measured 2026-11-01 on an RTX
       5070 Ti with tools/denoise/compare.py (§508): 1.3 times
@@ -607,7 +607,7 @@ Requests nobody has agreed to yet. A line here is not a promise.
       Files, and writes the common Start Menu folder, the machine's
       Path, the file associations under HKLM, and an entry under the
       machine's Uninstall key, with uninstall.cmd taking the same
-      switch; today GREYCARD_PREFIX puts the files there and the rest
+      switch; today LUMEN_PREFIX puts the files there and the rest
       stays the one user's. The setup (§619) is the one user's too.
       Asked again in discussion 178.
       Asked 2026-10-19. Two testers would rather unzip anywhere,
@@ -618,9 +618,9 @@ Requests nobody has agreed to yet. A line here is not a promise.
 - [ ] Maybe: MCP
 - [ ] The guide as a PDF with each release (discussion 59,
       2026-11-28)
-- [ ] On Linux, greycard started in a systemd scope of its own where a
+- [ ] On Linux, lumen started in a systemd scope of its own where a
       user manager runs, and plainly where none does, so an
-      out-of-memory kill ends greycard and not the desktop's shell
+      out-of-memory kill ends lumen and not the desktop's shell
       (issue 450)
 
 ### The interface
@@ -956,7 +956,7 @@ What a landing or a review left behind, too fine to plan from alone. Read a them
       curve, which darkens below about 0.116 where Adobe's default
       does not: a Galaxy frame's shadows sit deep, unmeasured against
       the phone's preview (§839, issue 457)
-- [ ] `greycard info` follows a DNG's SubIFDs with no cap on depth or
+- [ ] `lumen info` follows a DNG's SubIFDs with no cap on depth or
       count but the offsets seen: slow on a crafted file, never a panic
       (§839's review)
 - [ ] A DNG whose gain table is present and will not parse starts a new
@@ -1239,7 +1239,7 @@ What a landing or a review left behind, too fine to plan from alone. Read a them
       have run, over mutated pairs in a test (§757)
 - [ ] A zip install over a setup install on Windows leaves the
       setup's entry in Installed apps after the zip's uninstall (§684)
-- [ ] Mesa 26.0.8's lavapipe on Ubuntu 26.04 kills greycard-gpu's
+- [ ] Mesa 26.0.8's lavapipe on Ubuntu 26.04 kills lumen-gpu's
       lens test binary with SIGSEGV after its first test (CI,
       2026-11-07); 26.2.6 here passes. CI runs on ubuntu-24.04 until
       the crash is found, as the release already does
@@ -1248,7 +1248,7 @@ What a landing or a review left behind, too fine to plan from alone. Read a them
       `a_cached_thumbnail_job_finds_what_the_pool_kept` under load
       (2026-11-22). Its wait is longer now; the abort itself is not
       found
-- [ ] `.ori` offered to greycard by the system: the Linux desktop
+- [ ] `.ori` offered to lumen by the system: the Linux desktop
       entry and the Mac's Info.plist do not name it (shared-mime-info
       has no type, Apple's `com.olympus.raw-image` is `.orf`), so it
       wants types of our own. And an import pattern with `{seq}`
@@ -1258,7 +1258,7 @@ What a landing or a review left behind, too fine to plan from alone. Read a them
       hot pixel threshold
 - [ ] `history` and `redo` made crate-private, as the other state
       fields are (§734)
-- [ ] The suite in French (`GREYCARD_TEST_LANG=fr`) still fails 386
+- [ ] The suite in French (`LUMEN_TEST_LANG=fr`) still fails 386
       tests, none a lookup: 378 assert on English words (status lines,
       notes, labels) and want data compared instead; five measure a
       layout against English word widths
@@ -1285,7 +1285,7 @@ What a landing or a review left behind, too fine to plan from alone. Read a them
       x86_64 one when run on an Intel or AMD PC; today it shows Inno's
       "does not support the version of Windows" (discussion 220). Low
       priority
-- [ ] The window's horizon call (`greycard_core::horizon::horizon` in
+- [ ] The window's horizon call (`lumen_core::horizon::horizon` in
       panel/crop.rs) moved behind the engine; a core op outside
       develop, so the layering test (§540) cannot see it
 - [ ] The eight `too_many_arguments` allows a module-wide grouping

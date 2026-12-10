@@ -1,4 +1,4 @@
-"""Measure greycard's renders of the reference frames against
+"""Measure lumen's renders of the reference frames against
 Lightroom's exports and the camera's own JPEG (notes §143).
 
     python measure.py base SET WORK FRAME[:VARIANT] ...
@@ -6,12 +6,12 @@ Lightroom's exports and the camera's own JPEG (notes §143).
     python measure.py view SCREENSHOT EXPORT
 
 SET is the comparison folder: the raws, and Lightroom's exports under
-``lightroom_export/<stem>_<variant>.jpg``. WORK holds greycard's
+``lightroom_export/<stem>_<variant>.jpg``. WORK holds lumen's
 renders, ``out_<stem>_<variant>.jpg``, as ``render.sh`` writes them;
 a variant has the same name on both sides. Needs numpy and Pillow.
 
 ``base`` prints each frame's brightness in the camera's JPEG (the
-largest JPEG embedded in the raw), greycard's render and Lightroom's
+largest JPEG embedded in the raw), lumen's render and Lightroom's
 export: the mean encoded value, percentiles of linear luminance, the
 share of the picture at white, and the median against the camera's in
 stops. ``sliders`` prints, for each variant, the median change in stops
@@ -19,7 +19,7 @@ from that editor's own base within percentile bands of its own base
 picture, both editors, and writes a side-by-side sheet into WORK.
 Bands of each editor's own picture rather than matched pixels, so two
 editors' different lens geometry does not matter. ``view`` compares a
-fit-view screenshot (``greycard-ui --screenshot``) against the export
+fit-view screenshot (``lumen-ui --screenshot``) against the export
 scaled to it: the viewport's shader against the CPU reference.
 
 Everything is read as linear luminance from sRGB, downscaled to 1500
@@ -72,7 +72,7 @@ def base(set_dir, work, frames):
         stem, _, variant = arg.partition(":")
         variant = variant or "base"
         rows = [("camera", embedded(raw_of(set_dir, stem))),
-                ("greycard", Image.open(Path(work) / f"out_{stem}_{variant}.jpg"))]
+                ("lumen", Image.open(Path(work) / f"out_{stem}_{variant}.jpg"))]
         lr = Path(set_dir) / "lightroom_export" / f"{stem}_{variant}.jpg"
         if lr.exists():
             rows.append(("Lightroom", Image.open(lr)))
@@ -97,16 +97,16 @@ def sliders(set_dir, work, stem, base_variant, variants):
     lr = lambda v: Image.open(Path(set_dir) / "lightroom_export" / f"{stem}_{v}.jpg")
     print(f"{stem}: median change in stops by percentile band of each editor's own base")
     print(f"  {'band':28}" + "".join(f"{f'{a}-{b}':>8}" for a, b in zip(BANDS[:-1], BANDS[1:])))
-    bases = {"greycard": luminance(gc(base_variant))[1], "Lightroom": luminance(lr(base_variant))[1]}
+    bases = {"lumen": luminance(gc(base_variant))[1], "Lightroom": luminance(lr(base_variant))[1]}
     for v in variants:
-        for name, im in [("greycard", gc(v)), ("Lightroom", lr(v))]:
+        for name, im in [("lumen", gc(v)), ("Lightroom", lr(v))]:
             a, y = luminance(im)
             white = (a.max(-1) >= 0.995).mean() * 100
             print(f"  {name + ' ' + v:28}" + "".join(f"{x:+8.2f}" for x in response(bases[name], y)) + f"   white {white:5.2f}%")
     height, rows = 360, []
     for v in [base_variant] + variants:
         pair = []
-        for name, im in [("greycard", gc(v)), ("Lightroom", lr(v))]:
+        for name, im in [("lumen", gc(v)), ("Lightroom", lr(v))]:
             t = im.convert("RGB")
             t.thumbnail((height * 2, height))
             draw = ImageDraw.Draw(t)

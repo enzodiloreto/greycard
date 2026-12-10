@@ -7,7 +7,7 @@
 //! it is given (a fuzzed count asks it for gigabytes).
 #![no_main]
 
-use greycard_core::decode::style::{canon_modes_of_note, tiff_identity_stream};
+use lumen_core::decode::style::{canon_modes_of_note, tiff_identity_stream};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

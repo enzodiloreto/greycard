@@ -1,5 +1,5 @@
 """Export big-lama to ONNX with a dynamic height and width for
-greycard's eraser.
+lumen's eraser.
 
 The weights are LaMa's `big-lama` checkpoint (Suvorov et al.,
 "Resolution-robust Large Mask Inpainting with Fourier Convolutions",
@@ -35,10 +35,10 @@ repository unpacked and big-lama.zip unzipped beside this script:
         --out big-lama-dynamic-fp32.onnx
 
 The output's bytes differ from run to run (the exporter's node names),
-its answers do not; greycard's model registry (`FILL`) holds the hash
-of the file published at https://huggingface.co/jessolmstead/greycard-lama.
+its answers do not; lumen's model registry (`FILL`) holds the hash
+of the file published at https://huggingface.co/jessolmstead/lumen-lama.
 
-Part of greycard, GPL-3.0-or-later.
+Part of lumen, GPL-3.0-or-later.
 """
 
 import argparse

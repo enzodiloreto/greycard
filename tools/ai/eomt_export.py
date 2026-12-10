@@ -1,4 +1,4 @@
-"""Export EoMT-S (COCO panoptic, 640) to ONNX for greycard's Sky mask.
+"""Export EoMT-S (COCO panoptic, 640) to ONNX for lumen's Sky mask.
 
 The weights are `tue-mps/coco_panoptic_eomt_small_640_2x` (EoMT by
 Kerssies et al., MIT; its DINOv2 ViT-S backbone by Meta, Apache-2.0),
@@ -18,8 +18,8 @@ with the weights inside:
             mask logits over the padded square, a quarter of its side
 
 Nothing in the graph is changed after the export; the file is the
-published weights in another container. greycard's Sky shape reads it
-through ONNX Runtime (crates/greycard-ai/src/sky.rs), on WebGPU where
+published weights in another container. lumen's Sky shape reads it
+through ONNX Runtime (crates/lumen-ai/src/sky.rs), on WebGPU where
 the card takes it and on the CPU otherwise.
 
 Usage, in a venv with the versions in requirements.txt:
@@ -27,11 +27,11 @@ Usage, in a venv with the versions in requirements.txt:
     python eomt_export.py OUT.onnx
 
 With those versions the output is byte for byte the same on every
-run, so its sha256 goes in greycard's model registry (`SKY`). The
+run, so its sha256 goes in lumen's model registry (`SKY`). The
 revision is pinned below so a later push to the model repository does
 not change the file.
 
-Part of greycard, GPL-3.0-or-later.
+Part of lumen, GPL-3.0-or-later.
 """
 
 import argparse

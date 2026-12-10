@@ -3,7 +3,7 @@
     .venv/bin/python xtrans_export.py runs/xtrans/fast/last.pt xtrans-fast.onnx --version xtrans-fast-1
     .venv/bin/python xtrans_export.py --fixture replicate-xtrans.onnx
 
-The contract the Rust side relies on (greycard-ai's ``denoise``): input
+The contract the Rust side relies on (lumen-ai's ``denoise``): input
 ``mosaic`` [1, 1, h, w] float32, the mosaic at full resolution, each
 sample stabilized by its own color's model, sample (0, 0) at the
 canonical phase (``xtrans.XTRANS``); ``h`` and ``w`` multiples of 48.
@@ -67,7 +67,7 @@ def export(model, path, version):
         dynamo=False,
     )
     m = onnx.load(path)
-    for key, value in (("greycard.model", "denoise-xtrans"), ("greycard.version", version)):
+    for key, value in (("lumen.model", "denoise-xtrans"), ("lumen.version", version)):
         entry = m.metadata_props.add()
         entry.key, entry.value = key, value
     onnx.save(m, path)

@@ -26,7 +26,7 @@ What it checks:
    (`fp16.py`), then `compare.py` on the two runs.
 6. **Time.** Encode and decode seconds on the CPU, in results.json;
    on WebGPU through the editor's ONNX Runtime with
-   `crates/greycard-ai/examples/sam3_bench.rs`.
+   `crates/lumen-ai/examples/sam3_bench.rs`.
 
 Scripts are run with `python -s` (not `-I`, which would drop this
 directory from the import path). `sam3onnx.py` is the runtime side and
@@ -69,7 +69,7 @@ the check frame, and the tokenizer comparison.
 
 ## Frames
 
-Previews from `greycard develop --preview` of the seven portrait
+Previews from `lumen develop --preview` of the seven portrait
 frames the 2026-09-24 model search used (closed mouths), and of seven
 smiling portraits from the archive for the teeth (`smile/`): resized
 to 2048 on the long side in `img/` for the whole-frame runs, full
@@ -87,7 +87,7 @@ resolution in `full/` for the iris and the mouth. The results are in
 
 ## What the editor ships
 
-The Parts mask (`crates/greycard-ai/src/sam3.rs`) runs the fp16 image
+The Parts mask (`crates/lumen-ai/src/sam3.rs`) runs the fp16 image
 encoder, the decoder, and a phrase table in place of the language
 encoder. `table.py` writes the table for the phrases in
 `prompts.SHIPPED`, `sam3_presets.bin` (the format is in its
@@ -98,6 +98,6 @@ decode against. With a store laid out as the registry's `SAM3`
 
     python -s table.py models/ours STORE/sam3-fp16-top16-1
     python -s reference.py models/ours STORE/sam3-fp16-top16-1/sam3_presets.bin img/DSCF0835.jpg ref/DSCF0835.json
-    GREYCARD_MODELS=STORE GREYCARD_SAM3_REFERENCE=ref/DSCF0835.json \
-    GREYCARD_SAM3_PICTURE=img/DSCF0835.jpg GREYCARD_SAM3_FRAMES=img \
-        cargo test -p greycard-ai --test sam3 -- --ignored --nocapture
+    LUMEN_MODELS=STORE LUMEN_SAM3_REFERENCE=ref/DSCF0835.json \
+    LUMEN_SAM3_PICTURE=img/DSCF0835.jpg LUMEN_SAM3_FRAMES=img \
+        cargo test -p lumen-ai --test sam3 -- --ignored --nocapture

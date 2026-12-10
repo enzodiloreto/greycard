@@ -26,12 +26,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$app = Join-Path $env:LOCALAPPDATA 'Programs\greycard'
-$link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\greycard.lnk'
+$app = Join-Path $env:LOCALAPPDATA 'Programs\lumen'
+$link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\lumen.lnk'
 $classes = 'HKCU:\Software\Classes'
-$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\greycard_is1'
-$marker = '%USERPROFILE%\greycard-setup-check'
-$neighbor = 'greycard-setup-check.other'
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\lumen_is1'
+$marker = '%USERPROFILE%\lumen-setup-check'
+$neighbor = 'lumen-setup-check.other'
 
 function Fail([string]$what) { throw "windows-setup-check.ps1: $what" }
 
@@ -71,8 +71,8 @@ function Run([string]$file, [string[]]$arguments) {
 
 # The two logs, printed when anything fails: the setup's and the
 # uninstaller's own account of what they did.
-$log = Join-Path ([System.IO.Path]::GetTempPath()) 'greycard-setup.log'
-$unlog = Join-Path ([System.IO.Path]::GetTempPath()) 'greycard-uninstall.log'
+$log = Join-Path ([System.IO.Path]::GetTempPath()) 'lumen-setup.log'
+$unlog = Join-Path ([System.IO.Path]::GetTempPath()) 'lumen-uninstall.log'
 
 # Neither starts a shell: Inno logs every program it runs by its path.
 function Assert-NoShell([string]$file) {
@@ -100,7 +100,7 @@ try {
     Run (Resolve-Path $Setup).Path @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"")
     Assert-NoShell $log
 
-    foreach ($f in 'greycard-ui.exe', 'greycard.exe', 'application-x-greycard-edit.ico',
+    foreach ($f in 'lumen-ui.exe', 'lumen.exe', 'application-x-lumen-edit.ico',
         'LICENSE', 'THIRD-PARTY-NOTICES', 'README.md', 'unins000.exe') {
         if (-not (Test-Path (Join-Path $app $f))) { Fail "$app\$f is missing" }
     }
@@ -110,48 +110,48 @@ try {
     }
     Get-ChildItem $app -File | ForEach-Object { Write-Host "  $($_.Name)" }
     if ($Signature) {
-        foreach ($f in 'greycard-ui.exe', 'greycard.exe', 'unins000.exe') {
+        foreach ($f in 'lumen-ui.exe', 'lumen.exe', 'unins000.exe') {
             & (Join-Path $PSScriptRoot 'windows-signature.ps1') -Policy $Signature -Signed (Join-Path $app $f)
         }
     }
 
-    $said = & (Join-Path $app 'greycard.exe') --version
+    $said = & (Join-Path $app 'lumen.exe') --version
     if ($LASTEXITCODE -ne 0 -or "$said" -notmatch [regex]::Escape($Version)) {
-        Fail "the installed greycard.exe --version said: $said"
+        Fail "the installed lumen.exe --version said: $said"
     }
-    Write-Host "  greycard --version: $said"
+    Write-Host "  lumen --version: $said"
 
     if (-not (Test-Path $link)) { Fail "no $link" }
     $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
-    if ($target -ne (Join-Path $app 'greycard-ui.exe')) { Fail "$link points at $target" }
+    if ($target -ne (Join-Path $app 'lumen-ui.exe')) { Fail "$link points at $target" }
 
     $after = Get-PathEntries
     if (-not ($after | Where-Object { $_.TrimEnd('\') -eq $app })) { Fail "$app is not on the Path" }
     if (-not ($after -contains $marker)) { Fail "the Path lost ${marker}: $(Get-RawPath)" }
 
     # The associations, value for value as register.cmd writes them.
-    $exe = Join-Path $app 'greycard-ui.exe'
+    $exe = Join-Path $app 'lumen-ui.exe'
     $open = "`"$exe`" `"%1`""
     $want = [ordered]@{
-        '.gcd'                                       = 'greycard.gcd'
-        'greycard.gcd'                               = 'greycard edit sidecar'
-        'greycard.gcd\DefaultIcon'                   = "`"$(Join-Path $app 'application-x-greycard-edit.ico')`""
-        'greycard.gcd\shell\open\command'            = $open
-        'greycard.photo'                             = 'greycard photo'
-        'greycard.photo\DefaultIcon'                 = "`"$exe`",0"
-        'greycard.photo\shell\open\command'          = $open
-        'Applications\greycard-ui.exe\shell\open\command' = $open
+        '.gcd'                                       = 'lumen.gcd'
+        'lumen.gcd'                               = 'lumen edit sidecar'
+        'lumen.gcd\DefaultIcon'                   = "`"$(Join-Path $app 'application-x-lumen-edit.ico')`""
+        'lumen.gcd\shell\open\command'            = $open
+        'lumen.photo'                             = 'lumen photo'
+        'lumen.photo\DefaultIcon'                 = "`"$exe`",0"
+        'lumen.photo\shell\open\command'          = $open
+        'Applications\lumen-ui.exe\shell\open\command' = $open
     }
     foreach ($k in $want.Keys) {
         $got = Get-Default $k
         if ($got -ne $want[$k]) { Fail "$k holds [$got], not [$($want[$k])]" }
     }
-    if ((Get-ItemProperty "$classes\Applications\greycard-ui.exe").FriendlyAppName -ne 'greycard') {
-        Fail 'Applications\greycard-ui.exe has no FriendlyAppName greycard'
+    if ((Get-ItemProperty "$classes\Applications\lumen-ui.exe").FriendlyAppName -ne 'lumen') {
+        Fail 'Applications\lumen-ui.exe has no FriendlyAppName lumen'
     }
-    if (-not (Test-Offer '.gcd' 'greycard.gcd')) { Fail '.gcd\OpenWithProgids does not hold greycard.gcd' }
+    if (-not (Test-Offer '.gcd' 'lumen.gcd')) { Fail '.gcd\OpenWithProgids does not hold lumen.gcd' }
     foreach ($ext in $offered) {
-        if (-not (Test-Offer $ext 'greycard.photo')) { Fail "$ext does not offer greycard.photo" }
+        if (-not (Test-Offer $ext 'lumen.photo')) { Fail "$ext does not offer lumen.photo" }
     }
     if (-not (Test-Offer '.cr3' $neighbor)) { Fail "the install took $neighbor off .cr3" }
 
@@ -171,11 +171,11 @@ try {
     $left = Get-PathEntries
     if (($left -join ';') -ne ($before -join ';')) { Fail "the Path is not as it was: $(Get-RawPath)" }
     if (Test-Path "$classes\.gcd") { Fail '.gcd is still registered' }
-    foreach ($k in 'greycard.gcd', 'greycard.photo', 'Applications\greycard-ui.exe') {
+    foreach ($k in 'lumen.gcd', 'lumen.photo', 'Applications\lumen-ui.exe') {
         if (Test-Path "$classes\$k") { Fail "$k is still registered" }
     }
     foreach ($ext in $offered) {
-        if (Test-Offer $ext 'greycard.photo') { Fail "$ext still offers greycard.photo" }
+        if (Test-Offer $ext 'lumen.photo') { Fail "$ext still offers lumen.photo" }
     }
     # Ours gone from the shared key, the other application's left.
     if (-not (Test-Offer '.cr3' $neighbor)) { Fail "the uninstall took $neighbor off .cr3" }

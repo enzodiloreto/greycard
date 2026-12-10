@@ -4,7 +4,7 @@ This chapter covers the tools that tell you what is really in the
 picture: the histogram and scopes at the top of the panel, the
 clipping warnings, soft proofing, and your monitor's profile. Read it
 when you need to judge exposure or color by more than eye, or when
-greycard's colors don't match another app.
+lumen's colors don't match another app.
 
 ## The histogram and the scopes
 
@@ -49,7 +49,7 @@ skin alone against the skin line; on a face mask, **Wave** shows the
 face's level without the background over it.
 
 It works on the **Masks** tab with a mask chosen that has a shape, and
-is greyed otherwise. It is off each time greycard starts. While it is
+is greyed otherwise. It is off each time lumen starts. While it is
 on, the clipping lamps on the histogram follow the mask too. See
 [Masks](masks.md).
 
@@ -108,7 +108,7 @@ proofed.
 
 ## Your monitor's profile
 
-The **MONITOR** section, after SOFT PROOF, sets the profile greycard
+The **MONITOR** section, after SOFT PROOF, sets the profile lumen
 uses to show colors on your screen. A line under it says what the
 profile changes.
 
@@ -119,7 +119,7 @@ profile changes.
 | **Adobe RGB**, **Display P3** | your monitor is set to emulate that space in its own menu |
 | **File** | you have an ICC profile for the monitor, from a calibrator or its maker; pick it with **Choose...** |
 
-On Windows, greycard cannot read the system's monitor profile yet,
+On Windows, lumen cannot read the system's monitor profile yet,
 so **System** shows colors as sRGB. On a wide-gamut screen colors
 then look too saturated. Pick the monitor's ICC profile with **File**
 (Windows keeps them in `C:\Windows\System32\spool\drivers\color`),
@@ -132,12 +132,12 @@ side.
 The monitor choice is remembered. It changes only what you see; an
 export is never affected.
 
-## How greycard handles light
+## How lumen handles light
 
 You don't need this to edit, but it explains why the sliders behave
 as they do.
 
-greycard works on the light the camera recorded, not on screen
+lumen works on the light the camera recorded, not on screen
 brightness. Every slider acts on that light, and only at the very end
 does a display curve fit it to the screen. So:
 

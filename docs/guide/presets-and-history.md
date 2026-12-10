@@ -32,7 +32,7 @@ panel's list remains the place to manage them — favorites, groups,
 removing, importing and saving — and holds every preset even where
 the menu, past what the window holds, stops short.
 
-greycard comes with fourteen film presets:
+lumen comes with fourteen film presets:
 
 | Preset | What it does |
 |---|---|
@@ -51,7 +51,7 @@ greycard comes with fourteen film presets:
 | Smoky Color-S | A smoky, matte grade: muted highlights, lifted blacks, warm colors taken down, fine grain |
 | Warm Negative | A warm color negative: soft contrast, matte blacks, fine grain |
 
-The eleven newest are greycard's own readings, in its own
+The eleven newest are lumen's own readings, in its own
 parametric controls, of Fujifilm's Classic Chrome, Classic Neg.,
 Reala Ace, Nostalgic Neg., Forte Chrome and Astia simulations and
 Panasonic's Lumix Real Time LUTs Dramatic BlockBuster-S, Smoky
@@ -123,7 +123,7 @@ look's file has to be on the machine where you use the preset.
 
 Press **Import...** and choose one file or several:
 
-- a greycard preset (`.gcp`), from another machine or another user;
+- a lumen preset (`.gcp`), from another machine or another user;
 - a Lightroom or Camera Raw preset (`.xmp`), or an older Lightroom
   develop preset (`.lrtemplate`, from before Lightroom Classic 7.3).
 
@@ -145,7 +145,7 @@ worked out for each frame, and that does come across), and, in a
 preset of Lightroom's 2010 or 2003 process, Brightness, Contrast,
 Recovery, Fill Light, and Blacks (named as Lightroom's file names them,
 Shadows). Once the
-import is done, greycard names any of them the file set, so you can do
+import is done, lumen names any of them the file set, so you can do
 them by hand: on the status line for one short preset, or on a small
 sheet when you chose several or the list is long.
 
@@ -156,7 +156,7 @@ first.
 
 A Lightroom preset keeps its Lightroom group: it goes into a group of
 that name in **PRESETS**. One without a group stays out of any
-group. From the command line, `greycard presets --import` also takes
+group. From the command line, `lumen presets --import` also takes
 a folder: its presets go into a group of the folder's name, and the
 presets in each folder inside it into a group of that folder's name.
 
@@ -192,7 +192,7 @@ Applying a preset by name, from the command line or an import's
 Each group is a folder inside the presets folder (below), so you can
 also make, rename, or fill one in your file manager. A preset moved
 from one group to another keeps its star; one moved there by hand,
-outside greycard, loses it.
+outside lumen, loses it.
 
 ### Removing a preset
 
@@ -201,13 +201,13 @@ film preset you removed, open **Settings...** and press **Restore**
 under **PRESETS**. It puts back only the missing built-in presets and
 leaves yours alone.
 
-Presets are kept as `.gcp` files in a `greycard/presets` folder under
+Presets are kept as `.gcp` files in a `lumen/presets` folder under
 your configuration folder (`~/.config` on Linux, `~/Library/Application
 Support` on a Mac, `%APPDATA%` on Windows). Copy that folder to take
 them to another machine.
 
 A preset that carries single sliders, or whose masks are added to a
-frame's, needs greycard 0.6 or later. An older version reads it as its
+frame's, needs lumen 0.6 or later. An older version reads it as its
 whole sections only: it leaves out the single sliders, and its masks
 replace a frame's own instead of joining them.
 
@@ -317,7 +317,7 @@ type a name and press Enter, or press Esc to keep "Version 2". Its
 history starts with one row, "From the original" (or "From" the
 version it was copied from).
 
-**New version from the original** starts from greycard's defaults
+**New version from the original** starts from lumen's defaults
 instead, for an edit that has nothing to do with the first.
 
 The version's cell sits right after the frame's, with its name on a
@@ -466,7 +466,7 @@ has moved nowhere, so with either of Temperature and Tint on Shift
 every frame's white balance stays as it is. If the open frame isn't a
 raw, or its raw doesn't record its white balance, Temperature and Tint
 are set instead, and the sheet says so. The choices are greyed while
-their section is unchecked, and greycard remembers them. A paste and
+their section is unchecked, and lumen remembers them. A paste and
 a middle click have no shift: they set.
 
 ### Copy and paste settings
@@ -484,7 +484,7 @@ follows the sync's rules: the crop goes only when **Crop** is checked,
 the retouch stays each frame's own, and each frame gets one step, "Paste from" the frame you
 copied. The frame you copied from is left as it is.
 
-The copy stays inside greycard until you quit. It does not use the
+The copy stays inside lumen until you quit. It does not use the
 system clipboard, so Ctrl+C in a text field still copies text.
 
 ### The right-click menu

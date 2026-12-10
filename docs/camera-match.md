@@ -39,7 +39,7 @@ Both ends already exist.
 - The look section (§127) applies a `.cube` after the tone curve, in
   the table's own encoding, with a strength. That is the slot the fit
   targets, so the fit's output is a `.cube` dropped into
-  `$XDG_DATA_HOME/greycard/looks` and picked in the panel.
+  `$XDG_DATA_HOME/lumen/looks` and picked in the panel.
 - `tools/reference/measure.py` already pulls the largest embedded JPEG
   out of a raw and reads both sides back as linear luminance.
 
@@ -87,7 +87,7 @@ One run per body and style. The steps:
    table, into the looks store, and look at it in the editor beside
    the camera preview that culling mode draws (§123).
 
-Then the check that matters: the same frame, greycard's develop with
+Then the check that matters: the same frame, lumen's develop with
 the look at full strength against the camera's JPEG, side by side and
 as a ΔE map. The strength slider gives a half-match for free.
 
@@ -159,7 +159,7 @@ come out nearly the same, it is mostly fitting the sensor and tone.
 Two styles need care: Monochrome discards hue, and a color fit of a
 portrait set left saturated colors it never saw at the develop's own
 color. So the fit tells a monochrome set from its data
-(`greycard_match::mono`: the camera's blocks grey at the 99th
+(`lumen_match::mono`: the camera's blocks grey at the 99th
 percentile while the develop's show color), fits it on the camera's
 greys, and writes a table whose every node is a grey at the fitted
 lightness; Fine Detail
@@ -281,7 +281,7 @@ a ΔE of 0.010, nearly all lightness, which is where 8-bit block means
 and whatever the camera still does locally meet.
 
 **The editor agrees with the script.** The `.cube` in the looks store,
-picked through the sidecar and exported by greycard, lands within
+picked through the sidecar and exported by lumen, lands within
 0.001 of the numpy fit on three frames. Side by side the looked render
 and the camera's JPEG are not tellable apart by eye; the ΔE map's red
 is edges, where the maker's sharpening is, and the center-of-frame
@@ -388,7 +388,7 @@ frames.
   mid cyan to pure black, with steps of 0.74 between neighboring
   nodes and a neutral axis that went backwards. All four were refitted
   from the same block pairs through the crate's lattice solve
-  (`cargo run --release -p greycard-match --example refit`), which
+  (`cargo run --release -p lumen-match --example refit`), which
   holds the same fitted error (0.012 to 0.0135) with steps under 0.19
   and white pinned; the bands are gone. The Python's LUT stage is
   superseded; the script remains the reference for the stages before

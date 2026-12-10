@@ -1,7 +1,7 @@
 [package]
 name = "ort-dylib"
 version.workspace = true
-description = "Makes the ONNX Runtime shared library greycard loads at first use, from the static build ort's authors publish"
+description = "Makes the ONNX Runtime shared library lumen loads at first use, from the static build ort's authors publish"
 license = "GPL-3.0-or-later"
 edition.workspace = true
 rust-version.workspace = true
@@ -26,4 +26,4 @@ find-msvc-tools = "0.1"
 
 [dev-dependencies]
 # The scratch folder's removal the tests share.
-greycard-core = { path = "../greycard-core", features = ["testing"] }
+lumen-core = { path = "../lumen-core", features = ["testing"] }

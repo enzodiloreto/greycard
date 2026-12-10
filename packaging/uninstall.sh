@@ -16,16 +16,16 @@ prefix=${PREFIX:-$HOME/.local}
 # scripts/package.sh puts in and install.sh copies, this removes. Add
 # something there and it belongs here too.
 files="
-$prefix/bin/greycard-ui
-$prefix/bin/greycard
+$prefix/bin/lumen-ui
+$prefix/bin/lumen
 $prefix/bin/libonnxruntime.so
 $prefix/bin/libwebgpu_dawn.so
-$prefix/share/applications/greycard.desktop
-$prefix/share/icons/hicolor/scalable/apps/greycard.svg
+$prefix/share/applications/lumen.desktop
+$prefix/share/icons/hicolor/scalable/apps/lumen.svg
 "
 if [ "$(uname -s)" = Darwin ]; then
     files="$files
-${APPLICATIONS:-$HOME/Applications}/greycard.app
+${APPLICATIONS:-$HOME/Applications}/lumen.app
 "
 fi
 

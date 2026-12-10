@@ -2,7 +2,7 @@
 
 An **archive** is a library root that holds the long-term copy of your
 shoots, such as a NAS or a large external drive. Once a root is marked
-as an archive, greycard can copy a shoot to it, bring a shoot back
+as an archive, lumen can copy a shoot to it, bring a shoot back
 from it, keep the two copies' edits in step, and clear your rejects
 off it.
 
@@ -46,7 +46,7 @@ the selection.
 ### What gets copied
 
 - A frame already on the archive is not copied again, even under
-  another folder or another name there. greycard recognizes it by its
+  another folder or another name there. lumen recognizes it by its
   content.
 - If one copy's edit is behind the other's, only its sidecar is
   updated, on whichever side it is. If both copies were edited, the
@@ -72,7 +72,7 @@ Once a folder has been backed up, the header's button shows what has
 changed since, such as "3 frames not on Archive" or "All on Archive".
 Click it to back up the rest.
 
-"Not known" in the count means greycard could not tell without
+"Not known" in the count means lumen could not tell without
 reading the whole file. The **Back up** sheet checks those fully.
 
 The **Delete** sheet also says whether the frames you are about to
@@ -86,7 +86,7 @@ root: the archive, then the root's name, then the shoot's path under
 the root. Change it to fit how your archive is laid out. It must be
 inside the archive.
 
-greycard remembers the folder you chose for that shoot. The next shoot
+lumen remembers the folder you chose for that shoot. The next shoot
 from the same root starts beside it. For example, after you back up
 `Skye` to `Archive/2026/Skye`, the next shoot `Harris` starts at
 `Archive/2026/Harris`.
@@ -105,7 +105,7 @@ the laptop.
 
 If the shoot was backed up from this computer, the folder is the one
 it came from, and the sheet says "Where it was backed up from". If
-not, greycard suggests a folder under the root and asks you to check
+not, lumen suggests a folder under the root and asks you to check
 it.
 
 A frame that is already here is not copied. Its sidecar is updated or
@@ -126,13 +126,13 @@ own, and the archive's copy carries the edits between them.
 4. Edit on either. Each save also goes to the archive's copy.
 
 The other computer's edits don't come over by themselves, and
-greycard doesn't check the archive when you open a frame or a folder.
+lumen doesn't check the archive when you open a frame or a folder.
 They arrive when you:
 
 - run **Back up** on the folder, or **Bring back** from the archive's
   view. With nothing else to copy, its button reads **Copy the
   sidecars of 12 frames**.
-- save that frame here. greycard finds the archive's copy changed and
+- save that frame here. lumen finds the archive's copy changed and
   joins the two.
 
 So run **Back up** on a shoot before you work on it on the second
@@ -155,10 +155,10 @@ Some things stay where they were made:
   [Fitting your camera's look](camera-match.md) say)
 - a delete: the frame stays on the archive and on the other computer
 - the collections and stacks of a shoot copied to the NAS outside
-  greycard, until you run **Back up** on its folder once
+  lumen, until you run **Back up** on its folder once
 
 Keep both computers' clocks right, and both on the same version of
-greycard. The clocks decide which edit is on top when both changed.
+lumen. The clocks decide which edit is on top when both changed.
 A frame edited by a newer version opens read-only and says so, and
 **Back up** holds it. 0.12 and older can't read 0.13's edits at all,
 and leave them alone.
@@ -170,33 +170,33 @@ frame.
 
 - **All roots** lists it once, from the local copy. If the local copy
   is gone or its drive is offline, it is listed from the archive.
-- Every time you save an edit, rating or flag, greycard also writes it
+- Every time you save an edit, rating or flag, lumen also writes it
   to the archive's copy, in the background. A quick run of saves is
   one write.
 - If the archive is offline, the status line counts what is waiting,
   such as "3 edits waiting for Archive". The list is kept when you
-  quit. It is written when greycard next finds the archive answering,
+  quit. It is written when lumen next finds the archive answering,
   or when you save the frame again. Click the note to try now.
-- Before it writes, greycard checks whether the archive's copy
+- Before it writes, lumen checks whether the archive's copy
   changed since it last wrote there. If it did, the two are compared
   instead of one written over the other.
 - A copy that is only behind takes the other's edit. If you edited
-  both copies separately, on two computers for example, greycard
+  both copies separately, on two computers for example, lumen
   joins them instead of picking one. The edit of the copy saved last,
   by its computer's clock, is the one you see. Both histories are
   kept: the join is a step called "Reconciled with the copy on" and a
   computer's name, and one undo brings back that computer's edit.
   Ratings, flags and labels each keep their most recent change.
-- If a frame's drive goes offline while it is open, greycard can carry
+- If a frame's drive goes offline while it is open, lumen can carry
   on from the archive's copy, and the status line says so. When you
   quit, the last edit you made there is written to the archive's copy
-  before greycard closes, waiting a few seconds at most for the
+  before lumen closes, waiting a few seconds at most for the
   archive to answer. If the archive is away too, that edit has nowhere
   to go and is lost.
 
-If a frame has two copies on the archive and greycard can't tell which
+If a frame has two copies on the archive and lumen can't tell which
 is its own, the note adds "can't tell which copy is its own". Back up
-that frame's folder once, so greycard knows where it goes.
+that frame's folder once, so lumen knows where it goes.
 
 ## Remove rejects from an archive
 
@@ -219,10 +219,10 @@ offers:
   has failed there before, **Delete from Archive permanently** is
   offered beside it, and can't be undone.
 
-Copies greycard can't be sure of are listed as unverified and left
+Copies lumen can't be sure of are listed as unverified and left
 alone.
 
-If the archive is offline, the sheet works from what greycard last
+If the archive is offline, the sheet works from what lumen last
 saw. A move is queued and runs when the archive answers again. A
 delete is never queued: ask again when the archive is back.
 
@@ -231,9 +231,9 @@ and use **Delete rejects folder...** there.
 
 ## Going back to an older version
 
-Once greycard 0.4 has opened your library, an older version refuses
+Once lumen 0.4 has opened your library, an older version refuses
 to open the library and leaves it as it is. Your raws and sidecars
-are not affected. To go back to the older version, close greycard and
+are not affected. To go back to the older version, close lumen and
 rename `library.sqlite`: it builds a new index from your folders. A
 sidecar that 0.13 has saved with an edit, or exported from, can't be
 read by 0.12 or older, which leave it alone. One holding only a

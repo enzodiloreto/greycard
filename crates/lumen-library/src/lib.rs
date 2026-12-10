@@ -1,0 +1,3746 @@
+//! The library: directories as the truth, this index as a cache
+//! (notes §72).
+//!
+//! One SQLite file, one row a file: where it is, how big it is and
+//! when it changed, a content hash that names it when its path
+//! cannot, the EXIF worth filtering on, and its sidecar's meta —
+//! rating, flag, label, keywords — mirrored in with a hash of the
+//! sidecar's bytes so a changed sidecar always wins. Nothing here is
+//! authoritative: the raw and its `.gcd` are, and the index can be
+//! deleted and rebuilt from them at any time.
+//!
+//! Indexing a folder is incremental. A file whose size and mtime
+//! the index already holds is not read; a sidecar whose bytes
+//! changed refreshes the meta and nothing else; a file that arrives
+//! under a new path with a hash the index knows, gone from a folder
+//! that is still there, is a move and keeps its row. A file gone
+//! from a folder, or a whole folder gone from under a tree, is
+//! marked missing rather than forgotten, so the move can be found
+//! from either side, and [`Library::prune_missing`] forgets them
+//! when asked.
+//!
+//! The filter language over the index is [`filter`]; the CLI's
+//! `library list` is its first surface and the filter bar its
+//! second. This crate depends on `lumen-edit` for the sidecar and
+//! `lumen-core` for the probe, and never on a UI.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use lumen_core::decode::Probe;
+use lumen_core::raw::{Shot, camera_name};
+use lumen_edit::baseline::FrameStart;
+use lumen_edit::meta::Meta;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+
+pub mod bursts;
+pub mod carry;
+pub mod collections;
+pub mod export_record;
+mod far;
+pub mod files;
+pub mod filter;
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixture;
+pub mod hash;
+pub mod held;
+mod index;
+pub mod lightroom_catalog;
+pub mod lightroom_exports;
+pub mod order;
+pub mod pairs;
+pub mod rawtherapee;
+pub mod roots;
+pub mod score;
+pub mod stacks;
+pub mod sync_note;
+pub mod thumbs;
+
+pub use far::{NetworkReads, READ_LIMIT, READS_AT_ONCE, nothing_mounted, reads_out};
+pub use filter::{Facet, Filter, ParseError};
+pub use hash::{hash_bytes, hash_file, hash_open};
+pub use index::{GIVE_UP_AFTER, Progress, Rehash, Report, TreeWalk, is_indexed_path, read_meta};
+pub use order::{Order, SortBy, SortKey};
+pub use roots::{BackupDefault, Change, Pairing, Roots, Watcher};
+pub use thumbs::{Thumb, Thumbs};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("no data directory: XDG_DATA_HOME is not set and the platform names none")]
+    NoDataDir,
+    #[error("no cache directory: XDG_CACHE_HOME is not set and the platform names none")]
+    NoCacheDir,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("library database: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("filter: {0}")]
+    Filter(#[from] ParseError),
+    /// A SQLite file that is not a lumen library: another
+    /// program's, or one made by hand. Left alone rather than
+    /// rebuilt over.
+    #[error("{0} is not a lumen library")]
+    NotALibrary(PathBuf),
+    /// A library written by a later build. Refused rather than
+    /// rebuilt, since the later build may still want it.
+    #[error("{path} is schema {found}, written by a later lumen than this one ({ours})")]
+    NewerSchema {
+        path: PathBuf,
+        found: i32,
+        ours: i32,
+    },
+    /// An older library opened read-only, which cannot be brought
+    /// up to date without writing.
+    #[error("{0} is an older library; open it for writing once to rebuild it")]
+    NeedsRebuild(PathBuf),
+}
+
+impl Error {
+    /// The library file the error's words name, if they do.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Error::NotALibrary(path)
+            | Error::NeedsRebuild(path)
+            | Error::NewerSchema { path, .. } => Some(path),
+            _ => None,
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// The schema this build writes. A library at an older version is
+/// dropped and rebuilt on open: it is a cache, and a migration would
+/// be more code than the rebuild costs. The exception is a step that
+/// only adds columns a pass can fill without rehashing anything:
+/// [`MIGRATIONS`] holds those, and a library they reach is brought up
+/// in place, its rows marked for the next pass to fill. A newer one
+/// is refused.
+pub const SCHEMA_VERSION: i32 = 29;
+
+/// `taken_at`'s expression, one text for [`SCHEMA`] and the step from
+/// schema 11 both: `taken` moved by `shift` seconds, worked out by
+/// SQLite as the row is read (a virtual column, which `ALTER TABLE`
+/// can add where a stored one it cannot) and kept in an index, so a
+/// hundred thousand frames sort by it without a pass in Rust. `taken`
+/// itself stays the EXIF's own, and a row with no shift reads it as
+/// it is, so a date with no time keeps its form.
+macro_rules! taken_at {
+    () => {
+        "CASE WHEN shift = 0 THEN taken ELSE datetime(taken, shift || ' seconds') END"
+    };
+}
+
+/// The steps a library is brought up by in place rather than rebuilt:
+/// from the version on the left to the next, the statements on the
+/// right. Schema 3 added the maker's rendering tags, which the camera
+/// match groups frames by; a schema 2 row gets them from the next
+/// pass over its folder, which reads the tags of every row whose
+/// `style_read` is zero and nothing else of the file. Schema 4 added
+/// whether the sidecar holds a develop (`edited`) and the quarter
+/// turns its picture is shown at (`turns`), both read from the
+/// sidecar beside the meta; a schema 3 row's sidecar hash is cleared
+/// so the next pass over its folder reads the sidecar again and fills
+/// them, and nothing else of the file is read. Schema 5 added the
+/// whole file's BLAKE3 (`whole_hash`, notes §216), which only a backup
+/// or a bring-back fills, so a schema 4 row simply has none. Schema 6
+/// added two tables beside `files` for a frame's sidecar on its
+/// archive copy (§233): `archive_writes`, what we last wrote there,
+/// and `pending`, the writes that could not be made yet. Both are
+/// keyed by the frame's content hash and the archive root, not by a
+/// row, so a row forgotten or pruned does not take them with it; a
+/// schema 5 library gains them empty. Schema 7 adds nothing: the style
+/// reader learned Nikon's, Sony's and Panasonic's maker notes, and a
+/// frame with a setting on that replaces its style, or one not known,
+/// now has no group whatever its maker, so every schema 6 row with a
+/// maker is marked unread and the next pass over its folder reads its
+/// tags again and nothing else of the file. Schema 8 adds whether the
+/// sidecar records an export (`exported`), read from the sidecar as
+/// `edited` is, so a schema 7 row's sidecar hash is cleared and the
+/// next pass over its folder fills it; the same pass counts a frame as
+/// `edited` by the edit applied, not by a history left behind a reset.
+/// Schema 9 adds the develop key of the sidecar's edit (`develop_key`,
+/// `lumen_edit::Edit::develop_key`, the name the pictures made from
+/// the edit are kept under), read by the same pass; no hash is cleared
+/// this time: an edited row with no key yet has its sidecar read again
+/// on the next pass over its folder ([`index`]'s `same_sidecar`), and
+/// nothing else is read. Schema 10 adds the `versions` table
+/// (a row for each version a sidecar keeps beside the file's
+/// own, keyed by the file's row and the version's id, going with the
+/// file's row), read by the same pass; every sidecar hash is cleared
+/// as schema 8 did, so the next pass over each folder fills it. Schema
+/// 11 adds the file's kind of mosaic (`mosaic`: bayer, xtrans, other,
+/// none for a picture or a raw that is not a mosaic, unknown for one
+/// that would not say), which the editor's demosaic menu and a sync's
+/// demosaic check ask before reading the file; a schema 10 row has it
+/// NULL, and the next pass over its folder reads it (an image's
+/// description, no samples) and nothing else of the file. Schema 12
+/// adds the capture time's shift from the sidecar's meta (`shift`,
+/// seconds) and the time it makes (`taken_at`, a virtual column worked
+/// out from `taken` and `shift`, with an index, which is what a list
+/// sorted by capture time and the Day facet read). A schema 11 row
+/// comes up with no shift, and every sidecar hash is cleared as schema
+/// 10's step did, so the next pass over each folder reads the shift a
+/// sidecar may already carry (written by this build on another
+/// machine, and indexed here by an older one that passed it over).
+/// Schema 13 adds the `looks` table, a frame's signature and focus
+/// score from its preview ([`bursts`]), made when the bursts are first
+/// asked for; a schema 12 library gains it empty. Schema 14 adds the
+/// frame's focus score from its preview (`focus`,
+/// `lumen_core::sharpness::focus_score`), which the sort, the
+/// `focus` term, and a burst's order read; a schema 13 row has it
+/// NULL, and the scorer ([`score`]) reads its preview, the pass
+/// nothing. The looks kept go, since their focus was
+/// the variance of the Laplacian, and are made again with the score.
+/// Schema 15 adds nothing: the style reader learned Olympus's and OM
+/// System's maker note, so every row of theirs that has no maker yet
+/// is marked unread, and the next pass over its folder reads its tags
+/// and nothing else of the file. Schema 16 adds nothing either: the
+/// reader learned Olympus's Gradation Auto, which a schema 15 row holds
+/// as no style (a setting not known leaves no group key,
+/// `CameraStyle::group_key`), so every Olympus and OM System row with
+/// no style is marked unread the same way; one with a style read the
+/// tag as it reads now. Schema 17 adds the camera's frame
+/// (`camera_frame`, `lumen_core::raw::CameraFrame::to_text`, NULL
+/// for none), which a frame shot at an aspect the sensor is not opens
+/// at; it is read with the maker's tags, so every Olympus and OM
+/// System row is marked unread and the next pass over its folder reads
+/// its tags (the maker note, from the file's head) and nothing else.
+/// Every other row has none, and no maker but these two is read.
+/// Schema 19 adds nothing: the style reader learned Hasselblad's one
+/// rendering, so every Hasselblad 3FR row with no maker is marked
+/// unread and the next pass reads its tags, as schema 14's step did;
+/// a Sony-made Hasselblad's ARW, which the reader leaves as it was, is
+/// not. Schema 20 adds the `mounts` table, the mount points of the
+/// shares passes have read ([`index`]'s `mounts`); a schema 19 library
+/// gains it empty, and a pass over each share fills it. Schema 21 adds
+/// nothing: the style reader learned a Leica M11's film style, so
+/// every Leica DNG row with no maker is marked unread and the next
+/// pass reads its tags, as schema 19's step did; the reader holds the
+/// style to the M11's own DNG, so the others read as before, with
+/// their maker now named. Schema 22 adds the
+/// lift a frame's capture gives a new edit of it (`lift`, stops,
+/// `Probe::exposure_lift`: a Fujifilm DR200 or DR400 frame's; 0 for
+/// none, NULL not read yet), which a listing gives a frame's start
+/// without opening its raw; a schema 21 row that is not a RAF has none
+/// and is marked read, and a RAF row's next pass reads the file's head
+/// for it, once, and nothing else. Schema 23 adds `camera_stars`: the
+/// stars the raw's own head gives, 0 for none, apart from the frame's
+/// rating (a `.gcd`'s or an XMP's may stand over them); NULL until
+/// read, so every row before it is, and a later pass over its folder
+/// reads the raw's head once for a frame nothing else rates. Schema 24
+/// adds `style_failed`: the version of the build whose read of the
+/// maker's tags completed and found none it could take (NULL for none),
+/// so a row it names is not read again until the file changes (which
+/// clears it) or a build of another version reads it, once. Every row
+/// before it comes up NULL, and nothing is read for the step. It adds
+/// `exif_unread` too: 1 for a row whose EXIF is to be read again with
+/// the file unchanged, a new file's probe an I/O error cut short (the
+/// row is written all the same, so the frame shows), NULL otherwise.
+/// The step marks the Panasonic and Olympus or OM rows with no lens,
+/// whose lens names a later reader finds, so each is read once. Schema
+/// 25 adds `own_render`: 1 for a DNG that carries its own render
+/// (`Probe::own_render`, a phone's), which a new edit of it starts
+/// with, 0 otherwise; read with the lift, whose NULL still says the
+/// frame's start is not read. The step marks every DNG row's start
+/// unread, and the next pass over its folder reads the file's IFDs
+/// for it, once. Schema 26 adds nothing: the reader learned Fujifilm's
+/// D-Range Priority lift and camera-match group, so every `.raf` row
+/// has its `lift` cleared and `style_read` zeroed, and the next pass
+/// over its folder re-reads the file's head. Schema 27 adds nothing:
+/// the reader learned that Fujifilm's DR Auto at 100% is fixed, so
+/// every `.raf` row with `style_fixed = 0` has `style_read` zeroed and
+/// the next pass over its folder re-reads its maker note. Schema 28
+/// adds nothing: a DNG with a gain table map and no tone curve now
+/// carries its own render, so every `.dng` row not marked with one has
+/// its `lift` cleared, and the next pass over its folder reads its
+/// IFDs for it, once. The same step marks every Sony A7 V and a7R VI
+/// row's EXIF unread, for the lens the reader before misnamed.
+const MIGRATIONS: &[(i32, &str)] = &[
+    (
+        2,
+        "ALTER TABLE files ADD COLUMN maker TEXT;
+         ALTER TABLE files ADD COLUMN style TEXT;
+         ALTER TABLE files ADD COLUMN style_fixed INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE files ADD COLUMN peripheral INTEGER;
+         ALTER TABLE files ADD COLUMN style_read INTEGER NOT NULL DEFAULT 0;
+         CREATE INDEX IF NOT EXISTS files_style ON files(model, style);",
+    ),
+    (
+        3,
+        "ALTER TABLE files ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE files ADD COLUMN turns INTEGER NOT NULL DEFAULT 0;
+         UPDATE files SET sidecar_hash = NULL WHERE sidecar IS NOT NULL;",
+    ),
+    (4, "ALTER TABLE files ADD COLUMN whole_hash TEXT;"),
+    (5, SYNC_SCHEMA),
+    (
+        6,
+        "UPDATE files SET style_read = 0 WHERE maker IS NOT NULL;",
+    ),
+    (
+        7,
+        "ALTER TABLE files ADD COLUMN exported INTEGER NOT NULL DEFAULT 0;
+         UPDATE files SET sidecar_hash = NULL WHERE sidecar IS NOT NULL;",
+    ),
+    (
+        8,
+        "ALTER TABLE files ADD COLUMN develop_key INTEGER;
+         CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    ),
+    (
+        9,
+        "CREATE TABLE IF NOT EXISTS versions (
+             file        INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+             version     TEXT NOT NULL,
+             name        TEXT NOT NULL,
+             made        INTEGER NOT NULL,
+             position    INTEGER NOT NULL,
+             edited      INTEGER NOT NULL DEFAULT 0,
+             exported    INTEGER NOT NULL DEFAULT 0,
+             develop_key INTEGER,
+             PRIMARY KEY (file, version)
+         );
+         UPDATE files SET sidecar_hash = NULL WHERE sidecar IS NOT NULL;",
+    ),
+    (10, "ALTER TABLE files ADD COLUMN mosaic TEXT;"),
+    (
+        11,
+        concat!(
+            "ALTER TABLE files ADD COLUMN shift INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE files ADD COLUMN taken_at TEXT GENERATED ALWAYS AS (",
+            taken_at!(),
+            ") VIRTUAL;
+             CREATE INDEX IF NOT EXISTS files_taken_at ON files(taken_at);
+             UPDATE files SET sidecar_hash = NULL WHERE sidecar IS NOT NULL;"
+        ),
+    ),
+    (12, bursts::LOOKS_SCHEMA),
+    (
+        13,
+        "ALTER TABLE files ADD COLUMN focus REAL;
+         DELETE FROM looks;",
+    ),
+    (
+        14,
+        "UPDATE files SET style_read = 0 WHERE maker IS NULL
+             AND (make LIKE 'OLYMPUS%' OR make LIKE 'OM Digital%');",
+    ),
+    (
+        15,
+        "UPDATE files SET style_read = 0 WHERE style IS NULL
+             AND (make LIKE 'OLYMPUS%' OR make LIKE 'OM Digital%');",
+    ),
+    (
+        16,
+        "UPDATE files SET style_read = 0
+             WHERE make LIKE 'OLYMPUS%' OR make LIKE 'OM Digital%';",
+    ),
+    // A DNG's focus score and look made again: they were made from the
+    // first preview its file lists, which a camera may write as a
+    // 160 px thumbnail ahead of its full-size one.
+    (
+        17,
+        "UPDATE files SET focus = NULL WHERE lower(name) LIKE '%.dng';
+         DELETE FROM looks WHERE file IN
+             (SELECT id FROM files WHERE lower(name) LIKE '%.dng');",
+    ),
+    (
+        18,
+        "UPDATE files SET style_read = 0 WHERE maker IS NULL AND make LIKE 'Hasselblad%'
+             AND lower(name) LIKE '%.3fr';",
+    ),
+    (19, index::MOUNTS_SCHEMA),
+    (
+        20,
+        "UPDATE files SET style_read = 0 WHERE maker IS NULL AND make LIKE 'Leica%'
+             AND lower(name) LIKE '%.dng';",
+    ),
+    (
+        21,
+        "UPDATE files SET lift = 0 WHERE lower(name) NOT LIKE '%.raf';",
+    ),
+    // Every row is from before the camera's stars: the column comes in
+    // NULL (`COLUMNS_ADDED`), so each is read once more by a later pass
+    // over its folder that needs them, and no row is written here.
+    (22, ""),
+    // `style_failed` comes in NULL (`COLUMNS_ADDED`): no row failed
+    // yet. The Panasonic and Olympus or OM rows with no lens are marked
+    // to have their EXIF read once more, for the lens names their
+    // makers' tags give, nothing else of them touched.
+    (
+        23,
+        "UPDATE files SET exif_unread = 1 WHERE (lens IS NULL OR lens = '')
+             AND (make LIKE 'Panasonic%' OR make LIKE 'OLYMPUS%' OR make LIKE 'OM Digital%');",
+    ),
+    (
+        24,
+        "UPDATE files SET lift = NULL WHERE lower(name) LIKE '%.dng';",
+    ),
+    // Fujifilm D-Range Priority frames now carry a lift (+1/+2 stops)
+    // and their own camera-match group; mark every RAF's lift and style
+    // unread so the next pass over its folder re-reads the head.
+    (
+        25,
+        "UPDATE files SET lift = NULL, style_read = 0 WHERE lower(name) LIKE '%.raf';",
+    ),
+    // Fujifilm DR Auto frames where the camera chose 100% are now fixed;
+    // re-read the maker note on unfixed RAF rows without touching lift.
+    (
+        26,
+        "UPDATE files SET style_read = 0 WHERE lower(name) LIKE '%.raf' AND style_fixed = 0;",
+    ),
+    // A DNG with a gain table map and no tone curve (a Galaxy's linear
+    // DNG) now carries its own render; read the start of every DNG row
+    // not marked with one again. The reader also named every full-frame
+    // lens on a Sony A7 V or a7R VI a Sigma 24-70mm (lens id 514 read at
+    // the wrong offset); mark those bodies' rows to have their EXIF read
+    // once more, whatever lens they hold. rawler's clean make and model
+    // are what the row stores, and its fix matches the model by prefix.
+    (
+        27,
+        "UPDATE files SET lift = NULL WHERE lower(name) LIKE '%.dng' AND own_render = 0;
+         UPDATE files SET exif_unread = 1 WHERE make LIKE 'Sony%'
+             AND (model LIKE 'ILCE-7M5%' OR model LIKE 'ILCE-7RM6%');",
+    ),
+    // Precompute pair_stem and pair_kind so COMPANION_SQL uses the
+    // files_raw_pair partial index instead of full-table pairkey() UDF scans;
+    // also index pending(frame) for fast deletions.
+    (
+        28,
+        "UPDATE files SET
+             pair_stem = pairstem(name),
+             pair_kind = CASE filekind(name) WHEN 'raw' THEN 1 WHEN 'jpeg' THEN 2 ELSE 0 END;
+         CREATE INDEX IF NOT EXISTS files_raw_pair
+             ON files(folder, pair_stem) WHERE pair_kind = 1 AND missing_since IS NULL;
+         CREATE INDEX IF NOT EXISTS pending_frame ON pending(frame);",
+    ),
+];
+
+/// The columns a step adds, by the version it steps from: added before
+/// the step's statements, and only where the table lacks them, so a
+/// step met again (a library a build of this schema wrote and an older
+/// one marked back) adds nothing twice. The steps before these add
+/// theirs in their statements.
+const COLUMNS_ADDED: &[(i32, &str, &str)] = &[
+    (16, "camera_frame", "TEXT"),
+    (21, "lift", "REAL"),
+    (22, "camera_stars", "INTEGER"),
+    (23, "style_failed", "TEXT"),
+    (23, "exif_unread", "INTEGER"),
+    (24, "own_render", "INTEGER NOT NULL DEFAULT 0"),
+    (28, "pair_stem", "TEXT NOT NULL DEFAULT ''"),
+    (28, "pair_kind", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+/// [`COLUMNS_ADDED`]'s for the step from `from`, each where `files`
+/// lacks it.
+fn add_columns(tx: &rusqlite::Transaction<'_>, from: i32) -> rusqlite::Result<()> {
+    for (_, name, kind) in COLUMNS_ADDED.iter().filter(|(v, ..)| *v == from) {
+        let there: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('files') WHERE name = ?)",
+            [name],
+            |r| r.get(0),
+        )?;
+        if !there {
+            tx.execute_batch(&format!("ALTER TABLE files ADD COLUMN {name} {kind};"))?;
+        }
+    }
+    Ok(())
+}
+
+/// The index's own facts about itself, by name: `develop_keys`, what
+/// the rows' develop keys were made under
+/// ([`Library::settle_develop_keys`]). Part of [`SCHEMA`] and the step
+/// from schema 8.
+const META_SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+/// The lens database the editor develops with, named as
+/// `Edit::develop_key` takes it (where it was found and when it was
+/// made), for the keys the index writes: set by the editor before the
+/// index runs and again when the database is fetched. `None` for none.
+static LENS_DATABASE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Name the lens database the index's develop keys are made with; see
+/// [`LENS_DATABASE`]. The keys already written were made with the old
+/// name, so the caller clears them ([`Library::clear_develop_keys`]).
+pub fn set_lens_database(name: Option<String>) {
+    *LENS_DATABASE.lock().expect("lens database name") = name;
+}
+
+/// The lens database's name as last set.
+pub fn lens_database() -> Option<String> {
+    LENS_DATABASE.lock().expect("lens database name").clone()
+}
+
+/// A path as a sheet, a list, or the log shows it: the home folder as
+/// `~`, so the end of a long path, which is the part that differs, has
+/// the room.
+pub fn tilde(p: &Path) -> String {
+    match dirs::home_dir().and_then(|h| p.strip_prefix(&h).ok().map(Path::to_path_buf)) {
+        Some(rest) if !rest.as_os_str().is_empty() => {
+            format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display())
+        }
+        _ => p.display().to_string(),
+    }
+}
+
+/// A count with its thousands set apart by commas.
+pub fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The tables for a frame's sidecar on its archive copy (§233), part
+/// of [`SCHEMA`] and the step from schema 5. `archive_writes` keeps,
+/// per frame, archive and copy, the sidecar we last wrote to that copy:
+/// the revision we wrote, its size and its mtime, which is what a
+/// write-behind checks the copy against before it writes again, so
+/// that a copy another machine saved since is joined and not written
+/// over. `pending` keeps the writes that could not be made: the
+/// archive away, the write given up, a copy to compare, the window
+/// closed first; the catch-up pass takes them when the archive
+/// answers. The copy is part of both keys because one content hash
+/// can stand at two paths on one archive (a shoot and its selects),
+/// each the copy of its own local frame; a pending row whose copy is
+/// not known (more than one candidate) has an empty copy. The frame is
+/// part of `pending`'s key too: two local frames of one hash (a shoot
+/// and its selects) each wait on their own row, and one's write never
+/// clears the other's. Paths are stored as the `files` columns are.
+const SYNC_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS archive_writes (
+    hash     TEXT NOT NULL,
+    archive  BLOB NOT NULL,
+    copy     BLOB NOT NULL,
+    path     BLOB NOT NULL,
+    revision TEXT NOT NULL,
+    size     INTEGER NOT NULL,
+    mtime    INTEGER NOT NULL,
+    written  INTEGER NOT NULL,
+    PRIMARY KEY (hash, archive, copy)
+);
+CREATE TABLE IF NOT EXISTS pending (
+    hash     TEXT NOT NULL,
+    archive  BLOB NOT NULL,
+    copy     BLOB NOT NULL,
+    frame    BLOB NOT NULL,
+    since    INTEGER NOT NULL,
+    tries    INTEGER NOT NULL DEFAULT 0,
+    reason   TEXT NOT NULL,
+    PRIMARY KEY (hash, archive, copy, frame)
+);
+CREATE INDEX IF NOT EXISTS pending_archive ON pending(archive);
+CREATE INDEX IF NOT EXISTS pending_frame ON pending(frame);
+";
+
+/// `PRAGMA application_id`: "GRCY", so a SQLite file that is not a
+/// library is never rebuilt over.
+pub const APPLICATION_ID: i32 = 0x4752_4359;
+
+/// The database's name under the data directory.
+pub const FILE_NAME: &str = "library.sqlite";
+
+const SCHEMA: &str = concat!(
+    "
+CREATE TABLE IF NOT EXISTS files (
+    id            INTEGER PRIMARY KEY,
+    path          BLOB NOT NULL UNIQUE,
+    folder        BLOB NOT NULL,
+    folder_text   TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    size          INTEGER NOT NULL,
+    mtime         INTEGER NOT NULL,
+    hash          TEXT NOT NULL,
+    make          TEXT,
+    model         TEXT,
+    camera        TEXT,
+    lens          TEXT,
+    iso           INTEGER,
+    focal         REAL,
+    aperture      REAL,
+    shutter       REAL,
+    taken         TEXT,
+    sidecar       BLOB,
+    sidecar_hash  TEXT,
+    sidecar_mtime INTEGER,
+    rating        INTEGER NOT NULL DEFAULT 0,
+    flag          TEXT NOT NULL DEFAULT 'none',
+    label         TEXT NOT NULL DEFAULT 'none',
+    keywords      TEXT NOT NULL DEFAULT '[]',
+    missing_since INTEGER,
+    maker         TEXT,
+    style         TEXT,
+    style_fixed   INTEGER NOT NULL DEFAULT 0,
+    peripheral    INTEGER,
+    style_read    INTEGER NOT NULL DEFAULT 0,
+    edited        INTEGER NOT NULL DEFAULT 0,
+    turns         INTEGER NOT NULL DEFAULT 0,
+    whole_hash    TEXT,
+    exported      INTEGER NOT NULL DEFAULT 0,
+    develop_key   INTEGER,
+    mosaic        TEXT,
+    shift         INTEGER NOT NULL DEFAULT 0,
+    taken_at      TEXT GENERATED ALWAYS AS (",
+    taken_at!(),
+    ") VIRTUAL,
+    focus         REAL,
+    camera_frame  TEXT,
+    lift          REAL,
+    camera_stars  INTEGER,
+    style_failed  TEXT,
+    exif_unread   INTEGER,
+    own_render    INTEGER NOT NULL DEFAULT 0,
+    pair_stem     TEXT NOT NULL DEFAULT '',
+    pair_kind     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS files_folder ON files(folder);
+CREATE INDEX IF NOT EXISTS files_hash ON files(hash);
+CREATE INDEX IF NOT EXISTS files_taken ON files(taken);
+CREATE INDEX IF NOT EXISTS files_taken_at ON files(taken_at);
+CREATE INDEX IF NOT EXISTS files_style ON files(model, style);
+CREATE INDEX IF NOT EXISTS files_raw_pair ON files(folder, pair_stem) WHERE pair_kind = 1 AND missing_since IS NULL;
+CREATE TABLE IF NOT EXISTS keywords (
+    file INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    word TEXT NOT NULL,
+    PRIMARY KEY (file, word)
+);
+CREATE INDEX IF NOT EXISTS keywords_word ON keywords(word);
+CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS versions (
+    file        INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    version     TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    made        INTEGER NOT NULL,
+    position    INTEGER NOT NULL,
+    edited      INTEGER NOT NULL DEFAULT 0,
+    exported    INTEGER NOT NULL DEFAULT 0,
+    develop_key INTEGER,
+    PRIMARY KEY (file, version)
+);
+"
+);
+
+/// What we last wrote to a frame's sidecar on an archive copy
+/// ([`Library::record_archive_write`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveWrite {
+    /// The archive-side sidecar's path as written.
+    pub path: PathBuf,
+    /// The revision written: `revisions.last().hash` of the sidecar.
+    pub revision: String,
+    /// The file's size as written.
+    pub size: u64,
+    /// The file's mtime after the write, nanoseconds since the epoch.
+    pub mtime: i64,
+    /// When, seconds since the epoch.
+    pub written: i64,
+}
+
+/// What waits for one archive ([`Library::pending_counts`]).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PendingCount {
+    pub archive: PathBuf,
+    /// Rows waiting, frames whose copy is not known among them.
+    pub total: usize,
+    pub unknown: usize,
+}
+
+/// A write to an archive copy that could not be made yet
+/// ([`Library::add_pending`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    /// The frame's content hash.
+    pub hash: String,
+    /// The archive root, canonical.
+    pub archive: PathBuf,
+    /// The frame's copy on the archive the write is for; empty when
+    /// which copy is this frame's is not known.
+    pub copy: PathBuf,
+    /// The local frame whose sidecar is to go, a hint for the pass.
+    pub frame: PathBuf,
+    /// When it was first queued, seconds since the epoch.
+    pub since: i64,
+    /// How many times a pass has tried.
+    pub tries: i64,
+    /// Why it waits: what the last attempt said.
+    pub reason: String,
+}
+
+/// A [`Pending`] from a row of its seven columns.
+fn pending(r: &rusqlite::Row<'_>) -> rusqlite::Result<Pending> {
+    Ok(Pending {
+        hash: r.get(0)?,
+        archive: path_from_bytes(&r.get::<_, Vec<u8>>(1)?),
+        copy: path_from_bytes(&r.get::<_, Vec<u8>>(2)?),
+        frame: path_from_bytes(&r.get::<_, Vec<u8>>(3)?),
+        since: r.get(4)?,
+        tries: r.get(5)?,
+        reason: r.get(6)?,
+    })
+}
+
+/// The columns [`Entry`] is read from, in the order `entry` reads
+/// them.
+const COLUMNS: &str = "files.id, files.path, files.size, files.mtime, files.hash, \
+    files.make, files.model, files.camera, files.lens, files.iso, files.focal, \
+    files.aperture, files.shutter, files.taken, files.sidecar, files.sidecar_mtime, \
+    files.rating, files.flag, files.label, files.keywords, files.missing_since, \
+    files.maker, files.style, files.style_fixed, files.peripheral, files.edited, \
+    files.turns, files.exported, files.mosaic, files.taken_at, files.shift, files.focus, \
+    files.camera_frame, files.lift, files.own_render";
+
+/// The columns [`RowMeta`] is read from, in the order `row_meta`
+/// reads them, after the path.
+const META_COLUMNS: &str = "files.id, files.hash, files.mtime, files.rating, files.flag, files.label, \
+    files.keywords, files.edited, files.turns, files.exported, files.iso, files.sidecar_hash, \
+    files.develop_key, \
+    (SELECT json_group_array(json_array(v.version, v.name, v.made, v.edited, v.exported, \
+     v.develop_key) ORDER BY v.position) FROM versions v WHERE v.file = files.id), \
+    files.taken_at, CASE WHEN files.edited <> 0 THEN files.sidecar_mtime END, files.shift, \
+    files.focus, CASE WHEN files.style_read <> 0 THEN COALESCE(files.camera_frame, '') END, \
+    files.lift, files.camera_stars, files.own_render";
+
+/// Whether the learned denoiser's `blend` is what nobody has touched:
+/// the default, or what the first open or export of a raw seeds from
+/// its ISO (`Noise::blend_for_iso`). Any other value was set on
+/// purpose and is an edit.
+pub fn blend_is_default(blend: f32, iso: Option<u32>) -> bool {
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    close(blend, lumen_edit::Noise::default().learned_strength)
+        || close(blend, lumen_edit::Noise::blend_for_iso(iso))
+}
+
+/// Whether `edit` is the default of the frame at `raw` (for a raw, any
+/// of `Edit::raw_defaults()`, so one that started with lens corrections
+/// off for new edits is not edited; for a picture, any of `Edit::picture_defaults()`,
+/// so a picture only rated by an older build is not edited). The learned
+/// blend is judged by [`blend_is_default`] against the frame's `iso`
+/// (`Some(None)` for a frame whose camera gave none); with the ISO not
+/// known (`None`) the blend is left out of it, as a seeded one is the
+/// likelier.
+pub fn is_default_edit(edit: &lumen_edit::Edit, raw: &Path, iso: Option<Option<u32>>) -> bool {
+    if let Some(iso) = iso
+        && !blend_is_default(edit.noise.learned_strength, iso)
+    {
+        return false;
+    }
+    let untouched = |default: lumen_edit::Edit| {
+        let mut seen = edit.clone();
+        seen.noise.learned_strength = default.noise.learned_strength;
+        // Made under any process: the process is no develop.
+        seen.develops_as(&default)
+    };
+    if lumen_core::picture::is_picture_path(raw) {
+        lumen_edit::Edit::picture_defaults()
+            .into_iter()
+            .any(untouched)
+    } else {
+        lumen_edit::Edit::raw_defaults().into_iter().any(untouched)
+    }
+}
+
+/// Whether `sidecar` holds a develop of the frame at `raw` and whether
+/// it records an export, as a row's `edited` and `exported` columns
+/// say it from the file: the same rule for the sidecar in memory, so a
+/// cell can follow a save without waiting for the index.
+pub fn develop_marks(
+    sidecar: &lumen_edit::Sidecar,
+    raw: &Path,
+    iso: Option<Option<u32>>,
+) -> (bool, bool) {
+    line_marks(&sidecar.line, raw, iso)
+}
+
+/// [`develop_marks`] of one line of a sidecar: the file's own, or a
+/// version's, each marked by its own edit and its own exports.
+pub fn line_marks(line: &lumen_edit::Line, raw: &Path, iso: Option<Option<u32>>) -> (bool, bool) {
+    let edited = !is_default_edit(line.current(), raw, iso) || !line.snapshots.is_empty();
+    let exported = line.last_export.is_some()
+        || !line.current_exports.is_empty()
+        || line.history.iter().any(|s| !s.exports.is_empty());
+    (edited, exported)
+}
+
+/// The index, open.
+pub struct Library {
+    conn: Connection,
+    path: PathBuf,
+    read_only: bool,
+    /// Whether a camera's JPEG beside its raw is listed as a frame of
+    /// its own ([`Library::set_jpegs_apart`]); off, a listing leaves
+    /// the companions out ([`pairs`]).
+    jpegs_apart: bool,
+    /// Where a pass writes the sidecar of a raw whose Lightroom develop
+    /// it takes ([`Library::set_lightroom_takes`]); none takes nothing.
+    lightroom: Option<lumen_edit::Placement>,
+    /// Which folders a pass reads as a network mount's
+    /// ([`Library::set_network`]); none, every folder is read as a
+    /// local disk's.
+    network: Option<far::Network>,
+    /// What this pass has learned of the shares' mount points
+    /// ([`index`]'s `mounts`).
+    mount_looks: index::MountLooks,
+    /// Folders lately gone and lately filled, kept for a few minutes so
+    /// the two halves of a rename met by separate passes find each
+    /// other ([`index::Renames`]).
+    renames: index::Renames,
+    /// Each carried set's file a pass has read on this connection, by
+    /// its size and time then: a pass reports a file again only when
+    /// they changed ([`Report::sets`]).
+    sets_seen: HashMap<PathBuf, carry::Seen>,
+    /// The files whose stat answered on this connection, every pass and
+    /// folder ([`index::Progress::read`]).
+    files_read: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// What a file's EXIF says that a filter can ask about.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Exif {
+    pub make: String,
+    pub model: String,
+    /// Make and model joined as the panel shows them, the make not
+    /// said twice (`lumen_core::raw::camera_name`): `Canon EOS
+    /// R5`, `Nikon Z 6 3`, `Sony ILCE-7M4`, as rawler spells the
+    /// bodies.
+    pub camera: String,
+    pub lens: Option<String>,
+    pub iso: Option<u32>,
+    /// Millimeters.
+    pub focal: Option<f64>,
+    /// The f-number.
+    pub aperture: Option<f64>,
+    /// Seconds.
+    pub shutter: Option<f64>,
+    /// `YYYY-MM-DD HH:MM:SS`, as far as the file said; lexically
+    /// ordered. The camera's own time, never moved by a shift: a list
+    /// and the date filter read [`Entry::taken_at`] and
+    /// [`RowMeta::taken`], which are.
+    pub taken: Option<String>,
+    /// The maker's rendering tags, read beside the EXIF from the
+    /// maker note; empty for a picture and for a raw the reader does
+    /// not know.
+    pub style: StyleTags,
+    /// The file's kind of mosaic, read beside the EXIF; `None` when it
+    /// would not say.
+    pub mosaic: Option<FileMosaic>,
+    /// The focus score of its preview, scored after the pass
+    /// ([`FOCUS_SQL`]); `None` for a file not scored yet, one with no
+    /// preview, and one that would not read.
+    pub focus: Option<f32>,
+    /// What the frame gives a new edit of it, read with the EXIF: its
+    /// capture's lift in stops (`Probe::exposure_lift`) and whether its
+    /// file carries its own render (`Probe::own_render`).
+    pub start: FrameStart,
+}
+
+/// A row's focus score in SQL, over a `files` row: nought to one, the
+/// sharper the higher (`lumen_core::sharpness::focus_score`). The
+/// column is NULL for a row not scored yet, which the scorer after a
+/// pass scores ([`score`]), and for a file on a network mount whose
+/// preview is not at the file's ends, which it leaves; and below nought
+/// for a file read and found with no preview, or one that would not
+/// read (a failed probe's among them), which is not read again until it
+/// changes. This is NULL for all of them.
+pub const FOCUS_SQL: &str = "CASE WHEN files.focus >= 0 THEN files.focus END";
+
+/// The `focus` column's value for a score: below nought for none.
+pub(crate) fn focus_column(focus: Option<f32>) -> f64 {
+    focus.map_or(-1.0, f64::from)
+}
+
+/// The `focus` column read back: none for NULL or below nought.
+pub(crate) fn focus_of_column(v: Option<f64>) -> Option<f32> {
+    v.filter(|v| *v >= 0.0).map(|v| v as f32)
+}
+
+/// What the index keeps of a file's mosaic, which decides the
+/// demosaics it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileMosaic {
+    Mosaic(lumen_core::raw::Mosaic),
+    /// A picture, or a raw that is not a mosaic (a linear DNG, a
+    /// monochrome sensor).
+    NotMosaic,
+}
+
+impl FileMosaic {
+    /// The column's word for it; `unknown` for a file read and found
+    /// to say nothing, which is not read again until it changes.
+    pub fn text(mosaic: Option<FileMosaic>) -> &'static str {
+        use lumen_core::raw::Mosaic;
+        match mosaic {
+            Some(FileMosaic::Mosaic(Mosaic::Bayer)) => "bayer",
+            Some(FileMosaic::Mosaic(Mosaic::XTrans)) => "xtrans",
+            Some(FileMosaic::Mosaic(Mosaic::Other)) => "other",
+            Some(FileMosaic::NotMosaic) => "none",
+            None => "unknown",
+        }
+    }
+
+    /// The column's word read back; `None` for unknown, or a word this
+    /// build does not know.
+    pub fn from_text(text: &str) -> Option<FileMosaic> {
+        use lumen_core::raw::Mosaic;
+        match text {
+            "bayer" => Some(FileMosaic::Mosaic(Mosaic::Bayer)),
+            "xtrans" => Some(FileMosaic::Mosaic(Mosaic::XTrans)),
+            "other" => Some(FileMosaic::Mosaic(Mosaic::Other)),
+            "none" => Some(FileMosaic::NotMosaic),
+            _ => None,
+        }
+    }
+}
+
+/// What a raw says of the rendering its camera JPEG was made with,
+/// as the index keeps it: `lumen_core::decode::CameraStyle` cut
+/// down to what a query asks about.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StyleTags {
+    /// The maker as the reader names it: "Canon", "Fujifilm".
+    pub maker: Option<String>,
+    /// The group key, the maker and a fixed style: "Canon Faithful",
+    /// "Fujifilm Reala Ace". None with no style, a style that adapts
+    /// to the scene itself, or a setting on that replaces the style or
+    /// one not known (`CameraStyle::group_key`).
+    pub style: Option<String>,
+    /// A fixed style with every adaptive setting off: a frame the
+    /// camera match can fit on.
+    pub fixed: bool,
+    /// The camera's own vignetting correction, where the file says.
+    pub peripheral: Option<bool>,
+    /// The part of the picture the camera framed, where it framed less
+    /// than the raw keeps: read from the maker note with the style.
+    pub camera_frame: Option<lumen_core::raw::CameraFrame>,
+}
+
+impl StyleTags {
+    /// The tags of a style, and `camera_frame` beside it.
+    pub fn from_style(
+        style: &lumen_core::decode::CameraStyle,
+        camera_frame: Option<lumen_core::raw::CameraFrame>,
+    ) -> StyleTags {
+        StyleTags {
+            maker: Some(style.maker.name().to_string()),
+            style: style.group_key(),
+            fixed: style.is_fixed(),
+            peripheral: style.peripheral_correction,
+            camera_frame,
+        }
+    }
+
+    /// The camera's frame as its column holds it.
+    pub fn camera_frame_text(&self) -> Option<String> {
+        self.camera_frame.map(|c| c.to_text())
+    }
+}
+
+/// The `camera_frame` column read back: none for NULL or text this
+/// build does not read.
+pub(crate) fn camera_frame_of_column(text: Option<String>) -> Option<lumen_core::raw::CameraFrame> {
+    text.as_deref()
+        .and_then(lumen_core::raw::CameraFrame::from_text)
+}
+
+impl Exif {
+    /// From a probe, the date normalized.
+    pub fn from_probe(probe: &Probe) -> Exif {
+        Exif {
+            make: probe.make.clone(),
+            model: probe.model.clone(),
+            camera: camera_name(&probe.make, &probe.model),
+            lens: probe.lens_model.clone(),
+            iso: probe.iso,
+            focal: probe.focal_length,
+            aperture: probe.fnumber,
+            shutter: probe.exposure_time,
+            taken: probe.taken.as_deref().and_then(normalize_taken),
+            style: StyleTags::default(),
+            mosaic: None,
+            focus: None,
+            start: FrameStart {
+                lift: lumen_edit::baseline::lift(probe.exposure_lift),
+                own_render: probe.own_render,
+            },
+        }
+    }
+
+    /// The exposure as the engine's [`Shot`] carries it, for
+    /// [`Shot::summary`] and the lens lookup.
+    pub fn shot(&self) -> Shot {
+        Shot {
+            lens_make: None,
+            lens_model: self.lens.clone(),
+            focal_length: self.focal.map(|v| v as f32),
+            f_number: self.aperture.map(|v| v as f32),
+            focus_distance: None,
+            iso: self.iso,
+            exposure_time: self.shutter.map(|v| v as f32),
+            camera_frame: self.style.camera_frame,
+            focus_point: None,
+            // The index keeps it for a frame's start (`RowMeta::lift`),
+            // not for the exposure the panel shows.
+            exposure_lift: None,
+            pixels_per_site: None,
+        }
+    }
+}
+
+/// EXIF's `YYYY:MM:DD HH:MM:SS` to `YYYY-MM-DD HH:MM:SS`, so the
+/// column sorts and compares lexically and a filter's `2026-09` is a
+/// prefix of it. What does not fit that shape after the colons are
+/// turned — a camera with no clock writes spaces, a tag edited by
+/// hand has a letter where a digit should be, rawler's replacement
+/// character for a byte it could not decode — is no date rather
+/// than a date that `date:2024-01` would find and `date:2024-01-05`
+/// would not. Counted in characters, not bytes: the first cut split
+/// inside a multibyte character and took the process down. A shape
+/// that holds no real time (month 00, the 30th of February, hour 25)
+/// is no date either: unshifted it would sort by its text, and
+/// shifted SQLite's `datetime` would make it NULL or another day, so
+/// the one frame would sort in two places.
+pub fn normalize_taken(exif: &str) -> Option<String> {
+    let taken = shaped_taken(exif)?;
+    lumen_core::exif::seconds_of(&taken).map(|_| taken)
+}
+
+/// [`normalize_taken`]'s shape alone.
+fn shaped_taken(exif: &str) -> Option<String> {
+    let s = exif.trim();
+    let date: String = s
+        .chars()
+        .take(10)
+        .map(|c| if c == ':' { '-' } else { c })
+        .collect();
+    let time: String = s.chars().skip(10).collect();
+    let time = time.trim();
+    let shaped = |text: &str, len: usize, seps: [usize; 2], sep: char| {
+        text.chars().count() == len
+            && text.chars().enumerate().all(|(i, c)| {
+                if seps.contains(&i) {
+                    c == sep
+                } else {
+                    c.is_ascii_digit()
+                }
+            })
+    };
+    if !shaped(&date, 10, [4, 7], '-') || date.starts_with("0000") {
+        return None;
+    }
+    if time.is_empty() {
+        return Some(date);
+    }
+    shaped(time, 8, [2, 5], ':').then(|| format!("{date} {time}"))
+}
+
+/// One file as the index holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: i64,
+    pub path: PathBuf,
+    pub size: u64,
+    /// Nanoseconds since the epoch.
+    pub mtime: i64,
+    /// The content hash, hex; see [`hash`].
+    pub hash: String,
+    pub exif: Exif,
+    /// When the frame was taken as every list reads it: the EXIF's
+    /// [`Exif::taken`] moved by the meta's `time_shift`, and the
+    /// EXIF's own when there is none. In the index's form, as the
+    /// `taken_at` column gives it.
+    pub taken_at: Option<String>,
+    pub meta: Meta,
+    /// The sidecar the meta came from, wherever it was found, and
+    /// its mtime; `None` when the file has none.
+    pub sidecar: Option<PathBuf>,
+    pub sidecar_mtime: Option<i64>,
+    /// Whether the file was gone from its path the last time its
+    /// folder was indexed.
+    pub missing: bool,
+    /// Whether the sidecar holds a develop: see [`RowMeta::edited`].
+    pub edited: bool,
+    /// The quarter turns the picture is shown at, packed: see
+    /// [`RowMeta::turns`].
+    pub turns: u8,
+    /// Whether the sidecar records an export of the frame: see
+    /// [`RowMeta::exported`].
+    pub exported: bool,
+}
+
+impl Entry {
+    /// What this file is sorted by, as [`Order::sql`] sorts its row.
+    pub fn sort_key(&self) -> SortKey<'_> {
+        SortKey {
+            path: &self.path,
+            taken: self.taken_at.as_deref(),
+            rating: self.meta.rating,
+            edited_at: self.sidecar_mtime.filter(|_| self.edited),
+            focus: self.exif.focus,
+        }
+    }
+
+    pub fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
+/// What a row mirrors of a file's sidecar, with the file's identity:
+/// enough for a browser to list the file, badge it, filter it and
+/// find its thumbnail without reading the sidecar or the file. The
+/// sidecar stays the truth; this is as of the last pass over the
+/// folder, or the last save the editor indexed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowMeta {
+    pub id: i64,
+    /// The content hash, hex; see [`hash`].
+    pub hash: String,
+    /// The file's mtime, nanoseconds since the epoch.
+    pub mtime: i64,
+    pub meta: Meta,
+    /// The sidecar holds a develop: a snapshot, or a current edit that
+    /// is not the frame's default (a raw's `Edit::default()`; for a
+    /// picture, any of `Edit::picture_defaults()`). A frame only rated, or never
+    /// opened, has none, and neither has one whose edit was reset,
+    /// whatever history that left behind. A sidecar whose edit
+    /// this build cannot read counts as edited: there is something in
+    /// it, whatever it is.
+    pub edited: bool,
+    /// The quarter turns and the mirror the frame's picture is shown
+    /// at (`Geometry::shown_turns` of its edit with its own turn),
+    /// packed as the turns plus four when mirrored: see
+    /// [`RowMeta::shown_turns`].
+    pub turns: u8,
+    /// The sidecar records an export of the frame, on its current
+    /// state or a step of its history. The editor
+    /// writes the record when an export lands, so the fact needs no
+    /// state of its own and travels with the sidecar through a move or
+    /// a rename.
+    pub exported: bool,
+    /// The frame's ISO as the index holds it, `None` for a camera that
+    /// gave none: what the learned blend's seed is judged against.
+    pub iso: Option<u32>,
+    /// The hash of the sidecar the row was last read from (with the XMP
+    /// beside it), `None` for a frame with none: what tells a browser the
+    /// sidecar changed under a frame it holds, when nothing else the row
+    /// mirrors moved (another edit of the same kind).
+    pub sidecar_hash: Option<String>,
+    /// The develop key of the sidecar's edit (`Edit::develop_key`, the
+    /// name the pictures made from the edit are kept under), as the
+    /// index last read it; `None` for a row not yet read for it (a row
+    /// from before schema 9, until the next pass over its folder), and
+    /// `Some(0)` for an edited frame whose edit could not be read.
+    pub develop_key: Option<u64>,
+    /// The versions the sidecar keeps beside the file's own, in the
+    /// sidecar's order, as the `versions` table mirrors them.
+    pub versions: Vec<VersionRow>,
+    /// When the frame was taken, the index's `taken_at`: the EXIF's
+    /// time moved by the meta's `time_shift`, what a list sorted by
+    /// capture time reads ([`order::capture_time`]). The camera's own
+    /// time is this moved back by `meta.time_shift`.
+    pub taken: Option<String>,
+    /// The sidecar's last write, nanoseconds since the epoch, when it
+    /// holds a develop; none when it holds none: what a list sorted by
+    /// date edited reads ([`SortBy::Edited`]).
+    pub edited_at: Option<i64>,
+    /// The focus score, none for a frame not scored or with no preview
+    /// ([`FOCUS_SQL`]): what a list sorted by focus reads.
+    pub focus: Option<f32>,
+    /// The part of the picture the camera framed, where it framed less
+    /// than the raw keeps (`StyleTags::camera_frame`): what the views
+    /// of a frame with no edit are cut to, and its keys take. `None`
+    /// until the row's maker tags are read (the frame unknown, and to
+    /// be read from the file's head), `Some(None)` where they say the
+    /// camera framed the whole.
+    pub camera_frame: Option<Option<lumen_core::raw::CameraFrame>>,
+    /// What the frame gives a new edit of it (its capture's lift, its
+    /// file's own render), as the index read it from the file's head:
+    /// what a listing gives the frame's start without opening the raw.
+    /// `None` for a RAF or DNG row not read yet, until a pass fills it,
+    /// which a load of the frame reads for itself.
+    pub start: Option<FrameStart>,
+    /// The stars the raw's own head gives, `Some(0)` for none, apart
+    /// from `meta.rating`; `None` until the index has read them. What a
+    /// load of a frame with no `.gcd` lays, with no raw read, and what
+    /// the frame shows with sidecars off.
+    pub camera_stars: Option<u8>,
+}
+
+/// One version of a file as the index mirrors it from the sidecar: what
+/// a browser lists, names and marks a version's cell by without reading
+/// the sidecar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionRow {
+    /// The version's id in the sidecar.
+    pub id: String,
+    pub name: String,
+    /// Seconds since the epoch.
+    pub made: i64,
+    /// As [`RowMeta::edited`], of the version's line.
+    pub edited: bool,
+    /// As [`RowMeta::exported`], of the version's line.
+    pub exported: bool,
+    /// As [`RowMeta::develop_key`], of the version's edit.
+    pub develop_key: Option<u64>,
+}
+
+/// The `versions` column of [`META_COLUMNS`]: a JSON array of arrays,
+/// one a version, in the order the subquery gives.
+fn version_rows(json: Option<String>) -> Vec<VersionRow> {
+    let Some(json) = json else {
+        return Vec::new();
+    };
+    if json.is_empty() || json == "[]" {
+        return Vec::new();
+    }
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(&json)
+    else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let a = item.as_array()?;
+            Some(VersionRow {
+                id: a.first()?.as_str()?.to_string(),
+                name: a.get(1)?.as_str().unwrap_or_default().to_string(),
+                made: a.get(2)?.as_i64().unwrap_or(0),
+                edited: a.get(3)?.as_i64().unwrap_or(0) != 0,
+                exported: a.get(4)?.as_i64().unwrap_or(0) != 0,
+                develop_key: a.get(5)?.as_i64().map(|k| k as u64),
+            })
+        })
+        .collect()
+}
+
+impl RowMeta {
+    /// The quarter turns clockwise and whether the picture is mirrored,
+    /// as the grid and the strip draw it.
+    pub fn shown_turns(&self) -> (u8, bool) {
+        unpack_turns(self.turns)
+    }
+
+    /// What the file at `path` is sorted by, from this row.
+    pub fn sort_key<'a>(&'a self, path: &'a Path) -> SortKey<'a> {
+        SortKey {
+            path,
+            taken: self.taken.as_deref(),
+            rating: self.meta.rating,
+            edited_at: self.edited_at,
+            focus: self.focus,
+        }
+    }
+}
+
+/// `(turns, flip)` as the `turns` column holds it.
+pub fn pack_turns((turns, flip): (u8, bool)) -> u8 {
+    (turns % 4) + if flip { 4 } else { 0 }
+}
+
+/// The `turns` column as `(turns, flip)`.
+pub fn unpack_turns(packed: u8) -> (u8, bool) {
+    (packed % 4, packed & 4 != 0)
+}
+
+/// A file of one content hash, as [`Library::rows_by_hash`] lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HashRow {
+    pub path: PathBuf,
+    /// When the frame was taken as a list sorts it, the index's
+    /// `taken_at`: as [`RowMeta::taken`] has it, the EXIF's time moved
+    /// by the shift, so a frame shown from its reference sorts with the
+    /// rest.
+    pub taken: Option<String>,
+    pub row: RowMeta,
+}
+
+/// One chip of a facet: a value the files hold and how many hold it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FacetCount {
+    /// The value as a [`filter::Term::Facet`] takes it back: the
+    /// camera or the lens as the row has it, the ISO and the focal
+    /// length as numbers (`35`, `23.9`), the day as `2026-09-21`, a
+    /// keyword folded to lower case.
+    pub value: String,
+    /// The value as a chip shows it: the same, except a keyword,
+    /// which keeps a case it was written in.
+    pub label: String,
+    pub count: usize,
+}
+
+/// A body and fixed style the index holds frames of: what the camera
+/// match fits a look for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleGroup {
+    pub make: String,
+    pub model: String,
+    /// Make and model as the panel shows them.
+    pub camera: String,
+    /// The maker as the style reader names it.
+    pub maker: String,
+    /// The group key: the maker and the style, "Canon Faithful".
+    pub style: String,
+    /// Frames with every adaptive setting off.
+    pub fixed: usize,
+    /// Frames with one on, or one the reader could not name.
+    pub unfixed: usize,
+}
+
+/// One frame of a [`StyleGroup`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleFrame {
+    pub path: PathBuf,
+    /// As [`Exif::taken`] has it.
+    pub taken: Option<String>,
+    pub lens: Option<String>,
+    pub fixed: bool,
+    pub peripheral: Option<bool>,
+}
+
+/// A file's path as the index keys it — its folder canonical, its
+/// own name kept — for a caller that looks rows up by the paths it
+/// holds.
+pub fn key_path(path: &Path) -> PathBuf {
+    canonical_file(path)
+}
+
+/// [`key_path`] for many files, each folder made canonical once: a
+/// folder's canonical path is a look at each of its components, which
+/// over a share is a round trip each, and a pass over an archive keys
+/// thousands of files in a few hundred folders.
+#[derive(Debug, Default)]
+pub struct KeyPaths {
+    folders: HashMap<PathBuf, PathBuf>,
+}
+
+impl KeyPaths {
+    /// [`key_path`] of `path`.
+    pub fn of(&mut self, path: &Path) -> PathBuf {
+        match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => self
+                .folders
+                .entry(parent.to_path_buf())
+                .or_insert_with(|| {
+                    nearest_canonical(if parent.as_os_str().is_empty() {
+                        Path::new(".")
+                    } else {
+                        parent
+                    })
+                })
+                .join(name),
+            _ => canonical_file(path),
+        }
+    }
+}
+
+/// A folder's path as the index keys it (canonical, or as near as the
+/// disk still has it): what [`Library::ids_of_with`] is handed.
+pub fn key_folder(dir: &Path) -> PathBuf {
+    nearest_canonical(dir)
+}
+
+/// A file's mtime as the index stores it.
+/// A file's mtime as the index stores it: nanoseconds since the
+/// epoch, 0 when the file will not say.
+pub fn mtime_of(metadata: &std::fs::Metadata) -> i64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+        .unwrap_or(0)
+}
+
+/// Now, in seconds, for `missing_since`.
+pub(crate) fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// A path's exact bytes, as the `path` and `folder` columns hold
+/// them: the OS string's own bytes on Unix, the UTF-16 units on
+/// Windows. Two names that a lossy conversion would spell the same
+/// stay two paths.
+#[cfg(unix)]
+pub(crate) fn path_bytes(path: &Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes().to_vec()
+}
+
+#[cfg(unix)]
+pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
+#[cfg(windows)]
+pub(crate) fn path_bytes(path: &Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[cfg(windows)]
+pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let wide: Vec<u16> = pairs.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    PathBuf::from(std::ffi::OsString::from_wide(&wide))
+}
+
+/// A path as the text columns show it, for the `folder:` filter and
+/// the log; lossy, and never what a row is matched by.
+pub(crate) fn path_text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// The canonical form of a path, without Windows' `\\?\` prefix.
+pub(crate) fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    dunce::canonicalize(path)
+}
+
+/// A file's path as the index keys it: its folder canonical, its own
+/// name kept. Canonicalizing the file too would follow a link to its
+/// target, and a folder pass lists the link under its own name, so
+/// the link's row would never be the one a save or a lookup found.
+pub(crate) fn canonical_file(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            nearest_canonical(parent).join(name)
+        }
+        _ => canonical(path).unwrap_or_else(|_| path.to_path_buf()),
+    }
+}
+
+/// A folder's canonical path even when the folder is gone: the
+/// nearest ancestor that is there, canonical, with the rest of the
+/// path put back under it. A lookup by a path under a deleted folder
+/// must still key the way the index stored it, which matters where
+/// the temporary directory is a link (macOS's `/var` is `/private/var`).
+pub(crate) fn nearest_canonical(path: &Path) -> PathBuf {
+    match canonical(path) {
+        Ok(p) => p,
+        Err(_) => match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+                nearest_canonical(parent).join(name)
+            }
+            _ => path.to_path_buf(),
+        },
+    }
+}
+
+impl Library {
+    /// Where the user's library is: `lumen/library.sqlite` under
+    /// `$XDG_DATA_HOME` when that is set, else under the platform's
+    /// local data directory — `~/.local/share` on Linux, `~/Library/
+    /// Application Support` on macOS, `%LOCALAPPDATA%` on Windows
+    /// (local, not roaming: an index of this machine's disks has no
+    /// business following a profile to another). Under data rather
+    /// than cache, since a rebuild of a large library is hours and
+    /// cache cleaners wipe `~/.cache` (§72).
+    pub fn user_path() -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(dirs::data_local_dir)?;
+        Some(Self::path_under(&base))
+    }
+
+    /// The library's path under a data directory.
+    pub fn path_under(data_dir: &Path) -> PathBuf {
+        data_dir.join("lumen").join(FILE_NAME)
+    }
+
+    /// Open the user's library, making it if it is not there.
+    pub fn open_user() -> Result<Library> {
+        Self::open(&Self::user_path().ok_or(Error::NoDataDir)?)
+    }
+
+    /// Open a library at `path`, making it and its directory if they
+    /// are not there. A library from an older schema is emptied and
+    /// rebuilt, with a warning; a newer one, or a SQLite file that
+    /// is not a library, is refused.
+    pub fn open(path: &Path) -> Result<Library> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
+        }
+        refuse_newer(path)?;
+        let conn = Connection::open(path)?;
+        Self::prepare(conn, path.to_path_buf(), false)
+    }
+
+    /// Open a library for reading only: a listing beside a running
+    /// index, which under write-ahead logging never waits for it.
+    /// The file has to be there.
+    pub fn open_read_only(path: &Path) -> Result<Library> {
+        refuse_newer(path)?;
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        Self::prepare(conn, path.to_path_buf(), true)
+    }
+
+    /// [`Library::open`] or [`Library::open_read_only`] with `handler`
+    /// as the connection's busy handler from the first statement, the
+    /// open's own reads among them: for a caller whose waits on the
+    /// library's lock have to be told from a disk that stopped
+    /// answering (notes §215, §216).
+    pub fn open_with_busy(
+        path: &Path,
+        read_only: bool,
+        handler: fn(i32) -> bool,
+    ) -> Result<Library> {
+        refuse_newer(path)?;
+        let mut conn = if read_only {
+            Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?
+        } else {
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)?;
+            }
+            Connection::open(path)?
+        };
+        conn.busy_handler(Some(handler))?;
+        Self::prepare(conn, path.to_path_buf(), read_only)
+    }
+
+    /// Open a library for writing only if it is there and already at
+    /// this build's schema: nothing is made, migrated or rebuilt. For
+    /// a caller that is not the editor and has no business changing
+    /// the user's library (a headless export noting a row, §233): an
+    /// older library is refused as `NeedsRebuild`, for the window to
+    /// bring up. Waits at most `busy` for the file's lock.
+    pub fn open_current(path: &Path, busy: std::time::Duration) -> Result<Library> {
+        refuse_newer(path)?;
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(busy)?;
+        Self::settle_connection(&conn)?;
+        let mut conn = conn;
+        let state = {
+            let tx = conn.transaction()?;
+            let state = State::read(&tx)?;
+            tx.commit()?;
+            state
+        };
+        match state.judge() {
+            Judgement::Ours => {
+                conn.pragma_update(None, "synchronous", "NORMAL")?;
+                Ok(Library {
+                    conn,
+                    path: path.to_path_buf(),
+                    read_only: false,
+                    jpegs_apart: false,
+                    lightroom: None,
+                    files_read: Default::default(),
+                    renames: index::Renames::default(),
+                    sets_seen: HashMap::new(),
+                    network: None,
+                    mount_looks: index::MountLooks::default(),
+                })
+            }
+            Judgement::NotOurs => Err(Error::NotALibrary(path.to_path_buf())),
+            Judgement::Newer => Err(Error::NewerSchema {
+                path: path.to_path_buf(),
+                found: state.version,
+                ours: SCHEMA_VERSION,
+            }),
+            Judgement::ToMake => Err(Error::NeedsRebuild(path.to_path_buf())),
+        }
+    }
+
+    /// A library that lives only as long as the process: for tests
+    /// and for a listing nobody wants kept.
+    pub fn open_in_memory() -> Result<Library> {
+        Self::prepare(
+            Connection::open_in_memory()?,
+            PathBuf::from(":memory:"),
+            false,
+        )
+    }
+
+    /// Per-connection settings, none of them a write to the file.
+    fn settle_connection(conn: &Connection) -> Result<()> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Per-connection memory tuning (no on-disk schema/file writes):
+        // 32 MiB page cache, RAM-backed temp B-trees for GROUP BY / ORDER BY,
+        // and 256 MiB read-only mmap on 64-bit platforms.
+        #[cfg(target_pointer_width = "64")]
+        conn.execute_batch(
+            "PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 268435456;",
+        )?;
+        #[cfg(not(target_pointer_width = "64"))]
+        conn.execute_batch("PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;")?;
+        conn.create_scalar_function(
+            "ulower",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                // Text folded with Unicode's rules; anything else
+                // is NULL, which no text test matches.
+                Ok(match ctx.get_raw(0) {
+                    rusqlite::types::ValueRef::Text(t) => {
+                        Some(String::from_utf8_lossy(t).to_lowercase())
+                    }
+                    _ => None,
+                })
+            },
+        )?;
+        conn.create_scalar_function(
+            "filekind",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                // A file's name to its kind, by `filter::kind_of`,
+                // the function the path in hand is asked through;
+                // a name of no kind, or no name, is NULL.
+                Ok(match ctx.get_raw(0) {
+                    rusqlite::types::ValueRef::Text(t) => {
+                        filter::kind_of(Path::new(&*String::from_utf8_lossy(t)))
+                    }
+                    _ => None,
+                })
+            },
+        )?;
+        conn.create_scalar_function(
+            "pairstem",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                Ok(match ctx.get_raw(0) {
+                    rusqlite::types::ValueRef::Text(t) => {
+                        pairs::pair_stem_for_sql(Path::new(&*String::from_utf8_lossy(t)))
+                    }
+                    _ => String::new(),
+                })
+            },
+        )?;
+        conn.create_scalar_function(
+            "pairkey",
+            3,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                // A file's folder and name, when the name is of the kind
+                // asked, to the key a raw and its JPEG share
+                // (`pairs::pair_key`); any other file is NULL.
+                use rusqlite::types::ValueRef;
+                Ok(match (ctx.get_raw(0), ctx.get_raw(1), ctx.get_raw(2)) {
+                    (ValueRef::Blob(folder), ValueRef::Text(name), ValueRef::Text(kind)) => {
+                        let name = String::from_utf8_lossy(name);
+                        let kind = String::from_utf8_lossy(kind);
+                        pairs::pair_key(folder, Path::new(&*name), &kind)
+                    }
+                    _ => None,
+                })
+            },
+        )?;
+        Ok(())
+    }
+
+    fn prepare(conn: Connection, path: PathBuf, read_only: bool) -> Result<Library> {
+        Self::settle_connection(&conn)?;
+        // What the file is, read in one transaction so that the
+        // three answers are from one moment: read one at a time, they
+        // straddled another process's making of the schema and read
+        // "no id, no version, tables" — somebody else's file.
+        let mut conn = conn;
+        let state = {
+            let tx = conn.transaction()?;
+            let state = State::read(&tx)?;
+            tx.commit()?;
+            state
+        };
+        match state.judge() {
+            Judgement::Ours => {
+                if !read_only {
+                    conn.pragma_update(None, "synchronous", "NORMAL")?;
+                }
+                return Ok(Library {
+                    conn,
+                    path,
+                    read_only,
+                    jpegs_apart: false,
+                    lightroom: None,
+                    files_read: Default::default(),
+                    renames: index::Renames::default(),
+                    sets_seen: HashMap::new(),
+                    network: None,
+                    mount_looks: index::MountLooks::default(),
+                });
+            }
+            Judgement::NotOurs => return Err(Error::NotALibrary(path)),
+            Judgement::Newer => {
+                return Err(Error::NewerSchema {
+                    path,
+                    found: state.version,
+                    ours: SCHEMA_VERSION,
+                });
+            }
+            Judgement::ToMake => {}
+        }
+        // Fresh, or older: the file is written, which a read-only
+        // connection cannot do.
+        if read_only {
+            return Err(Error::NeedsRebuild(path));
+        }
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // The making, as one write transaction taken from the start:
+        // two processes opening a library that is not there yet both
+        // find it fresh, and the second waits here for the first and
+        // then finds the schema made. The first cut had both make
+        // it, and the second got "database is locked".
+        {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            // Judged again under the write lock: the other opener may
+            // have made it while this one waited.
+            let now = State::read(&tx)?;
+            match now.judge() {
+                Judgement::Ours => {}
+                Judgement::NotOurs => return Err(Error::NotALibrary(path)),
+                Judgement::Newer => {
+                    return Err(Error::NewerSchema {
+                        path,
+                        found: now.version,
+                        ours: SCHEMA_VERSION,
+                    });
+                }
+                Judgement::ToMake if now.migrates() => {
+                    for (from, sql) in MIGRATIONS.iter().filter(|(v, _)| *v >= now.version) {
+                        log::info!(
+                            "{}: schema version {from} brought up to {}",
+                            path.display(),
+                            from + 1
+                        );
+                        add_columns(&tx, *from)?;
+                        tx.execute_batch(sql)?;
+                    }
+                    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+                }
+                Judgement::ToMake => {
+                    if !now.fresh() {
+                        log::warn!(
+                            "{}: schema version {}, this build writes {SCHEMA_VERSION}; \
+                             rebuilding",
+                            path.display(),
+                            now.version
+                        );
+                        // The sync tables are kept: a rebuild re-reads
+                        // the files, and a pending write is not a thing
+                        // the files say.
+                        tx.execute_batch(
+                            "DROP TABLE IF EXISTS keywords; DROP TABLE IF EXISTS files;",
+                        )?;
+                    }
+                    tx.execute_batch(SCHEMA)?;
+                    tx.execute_batch(SYNC_SCHEMA)?;
+                    tx.execute_batch(bursts::LOOKS_SCHEMA)?;
+                    tx.execute_batch(index::MOUNTS_SCHEMA)?;
+                    tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+                    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+                }
+            }
+            tx.commit()?;
+        }
+        // Write-ahead logging is a property of the file and is set
+        // once, here: a listing then reads while an index writes.
+        // `synchronous=NORMAL` is safe under WAL: a crash loses the
+        // last transaction, never the file, and the index is
+        // rebuildable anyway. The switch wants the file to itself for
+        // a moment and does not wait for it, so it is tried again
+        // while another connection is busy; an in-memory database has
+        // no WAL and says so, which is not an error either.
+        for attempt in 0..50 {
+            match conn.pragma_update(None, "journal_mode", "WAL") {
+                Ok(()) => break,
+                Err(rusqlite::Error::SqliteFailure(e, _))
+                    if e.code == rusqlite::ErrorCode::DatabaseBusy && attempt < 49 =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(_) => break,
+            }
+        }
+        Ok(Library {
+            conn,
+            path,
+            read_only,
+            jpegs_apart: false,
+            lightroom: None,
+            files_read: Default::default(),
+            renames: index::Renames::default(),
+            sets_seen: HashMap::new(),
+            network: None,
+            mount_looks: index::MountLooks::default(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// List a camera's JPEG beside its raw as a frame of its own, as
+    /// the editor's setting says, or (the default) leave it out of
+    /// every listing and count as the raw's companion ([`pairs`]).
+    /// Questions about rows already chosen ([`Library::ids_passing`],
+    /// [`Library::facet_counts`] within ids, a lookup by path or hash)
+    /// answer for the rows given either way.
+    pub fn set_jpegs_apart(&mut self, apart: bool) {
+        self.jpegs_apart = apart;
+    }
+
+    /// Take the Lightroom develop in the XMP beside a raw with nothing
+    /// of ours in a pass ([`lumen_edit_io::lightroom::beside`]), its
+    /// sidecar written where `placement` says, as the editor's setting
+    /// does; none, the default, takes nothing, so a pass writes nothing
+    /// beside the frames.
+    pub fn set_lightroom_takes(&mut self, placement: Option<lumen_edit::Placement>) {
+        self.lightroom = placement;
+    }
+
+    /// Tell the passes which folders are on a network mount, by
+    /// `is_network` (the caller's mount table: the crate has none), and
+    /// how to read them: each read under `reads.limit`, `reads.at_once`
+    /// files at a time. Asked once a tree pass, of its root, and once a
+    /// folder pass, of its folder. A save's [`Library::index_file`] is
+    /// read as before.
+    pub fn set_network(
+        &mut self,
+        is_network: impl Fn(&Path) -> bool + Send + 'static,
+        reads: NetworkReads,
+    ) {
+        self.network = Some(far::Network {
+            is: Box::new(is_network),
+            reads,
+        });
+    }
+
+    /// The reads of a pass over `dir`: a network mount's, or none.
+    pub(crate) fn far_for(&self, dir: &Path) -> Option<far::Far> {
+        self.network
+            .as_ref()
+            .filter(|n| (n.is)(dir))
+            .map(|n| far::Far::new(n.reads, dir))
+    }
+
+    /// Whether a camera's JPEG beside its raw is listed apart.
+    pub fn jpegs_apart(&self) -> bool {
+        self.jpegs_apart
+    }
+
+    /// " AND not a companion" for a listing, or nothing when the
+    /// JPEGs are listed apart.
+    fn frames_only(&self) -> String {
+        if self.jpegs_apart {
+            String::new()
+        } else {
+            format!(" AND NOT {}", pairs::COMPANION_SQL)
+        }
+    }
+
+    /// [`Library::frames_only`] for a listing of the one folder bound
+    /// as `?1`.
+    pub(crate) fn frames_only_in_folder(&self) -> String {
+        if self.jpegs_apart {
+            String::new()
+        } else {
+            format!(" AND NOT {}", pairs::COMPANION_IN_FOLDER_SQL)
+        }
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// How long a query waits for a lock before it answers busy;
+    /// rusqlite's default is five seconds. A reader on a window's
+    /// thread wants to hear busy at once and keep its last answer
+    /// rather than hold the window: under write-ahead logging a
+    /// reader waits only while the log is being recovered or
+    /// checkpointed from under it, which is rare and short.
+    pub fn set_busy_timeout(&self, timeout: std::time::Duration) -> Result<()> {
+        self.conn.busy_timeout(timeout)?;
+        Ok(())
+    }
+
+    /// In place of the busy timeout, `handler` asked each time a query
+    /// finds the lock held, with how many times it has been asked for
+    /// this wait; it sleeps as long as it likes and answers whether to
+    /// try again. For a caller that wants to hear, while it waits, that
+    /// the wait is a lock's and not the disk's.
+    pub fn set_busy_handler(&mut self, handler: fn(i32) -> bool) -> Result<()> {
+        self.conn.busy_handler(Some(handler))?;
+        Ok(())
+    }
+
+    /// The kind of mosaic the index knows of the file at `path`:
+    /// `None` when it has no row for it, or the row's file has not been
+    /// read for it yet or would not say.
+    pub fn mosaic(&self, path: &Path) -> Result<Option<FileMosaic>> {
+        use rusqlite::OptionalExtension;
+        let text: Option<Option<String>> = self
+            .conn
+            .prepare_cached("SELECT mosaic FROM files WHERE path = ?")?
+            .query_row(params![path_bytes(path)], |r| r.get(0))
+            .optional()?;
+        Ok(text.flatten().as_deref().and_then(FileMosaic::from_text))
+    }
+
+    /// How many files the index holds, the missing among them.
+    pub fn len(&self) -> Result<usize> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM files", [], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    pub fn is_empty(&self) -> Result<bool> {
+        Ok(self.len()? == 0)
+    }
+
+    /// The files that pass `filter`, by folder then name. A file the
+    /// index last found missing is left out unless the filter asks
+    /// about missing files, and a camera's JPEG beside its raw unless
+    /// the JPEGs are listed apart ([`Library::set_jpegs_apart`]).
+    pub fn query(&self, filter: &Filter) -> Result<Vec<Entry>> {
+        self.query_by(filter, "files.folder, files.name")
+    }
+
+    /// [`Library::query`] in `order`, as the editor's grid lists them.
+    pub fn query_sorted(&self, filter: &Filter, order: Order) -> Result<Vec<Entry>> {
+        self.query_by(filter, &order.sql())
+    }
+
+    fn query_by(&self, filter: &Filter, order: &str) -> Result<Vec<Entry>> {
+        let (body, params) = filter.to_sql();
+        let sql = format!(
+            "SELECT {COLUMNS} FROM files WHERE ({body}){}{} ORDER BY {order}",
+            if filter.mentions_missing() {
+                ""
+            } else {
+                " AND files.missing_since IS NULL"
+            },
+            self.frames_only()
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter().map(param)), entry)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// How many files pass `filter`, under the same rule as
+    /// [`Library::query`].
+    pub fn count(&self, filter: &Filter) -> Result<usize> {
+        let (body, params) = filter.to_sql();
+        let sql = format!(
+            "SELECT count(*) FROM files WHERE ({body}){}{}",
+            if filter.mentions_missing() {
+                ""
+            } else {
+                " AND files.missing_since IS NULL"
+            },
+            self.frames_only()
+        );
+        let n: i64 = self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(rusqlite::params_from_iter(params.iter().map(param)), |r| {
+                r.get(0)
+            })?;
+        Ok(n as usize)
+    }
+
+    /// The row id of each of `paths`, where the index holds the file
+    /// and last found it there; `None` for a file it has no row for
+    /// yet. One query a folder, each folder made canonical once, so
+    /// the filter bar can map its frames to rows on every refresh.
+    pub fn ids_of(&self, paths: &[PathBuf]) -> Result<Vec<Option<i64>>> {
+        self.ids_of_with(paths, &mut |dir| nearest_canonical(dir))
+    }
+
+    /// [`Library::ids_of`], each folder made canonical by `canonical`
+    /// rather than by asking the disk: a caller that already knows a
+    /// folder's canonical form (the index's own paths are) keeps its
+    /// thread off the disk.
+    pub fn ids_of_with(
+        &self,
+        paths: &[PathBuf],
+        canonical: &mut dyn FnMut(&Path) -> PathBuf,
+    ) -> Result<Vec<Option<i64>>> {
+        let mut folders: HashMap<PathBuf, (PathBuf, HashMap<Vec<u8>, i64>)> = HashMap::new();
+        let mut out = Vec::with_capacity(paths.len());
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT path, id FROM files WHERE folder = ? AND missing_since IS NULL",
+        )?;
+        for path in paths {
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                out.push(None);
+                continue;
+            };
+            if !folders.contains_key(parent) {
+                let dir = if parent.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    parent
+                };
+                let canonical = canonical(dir);
+                let rows = stmt
+                    .query_map(params![path_bytes(&canonical)], |r| {
+                        Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?))
+                    })?
+                    .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+                folders.insert(parent.to_path_buf(), (canonical, rows));
+            }
+            let (canonical, rows) = &folders[parent];
+            out.push(rows.get(&path_bytes(&canonical.join(name))).copied());
+        }
+        Ok(out)
+    }
+
+    /// Which of the rows `ids` pass `filter`, under the same rule as
+    /// [`Library::query`].
+    pub fn ids_passing(&self, ids: &[i64], filter: &Filter) -> Result<HashSet<i64>> {
+        let (body, params) = filter.to_sql();
+        let sql = format!(
+            "SELECT files.id FROM files WHERE files.id IN (SELECT value FROM json_each(?)) \
+             AND ({body}){}",
+            if filter.mentions_missing() {
+                ""
+            } else {
+                " AND files.missing_since IS NULL"
+            }
+        );
+        let mut all = vec![rusqlite::types::Value::Text(ids_json(ids))];
+        all.extend(params.iter().map(param));
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(all), |r| r.get::<_, i64>(0))?;
+        Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
+    }
+
+    /// A facet's chips: each value `facet` takes among the rows that
+    /// pass `filter`, with how many files hold it — one `GROUP BY`.
+    /// `within` narrows the rows to those ids first, which is how the
+    /// filter bar counts only the frames its other tests leave; `None`
+    /// is the whole library. A file that does not say (no lens, no
+    /// date) is on no chip. Cameras, lenses and keywords come most
+    /// held first; ISOs, focal lengths and days in their own order.
+    pub fn facet_counts(
+        &self,
+        facet: Facet,
+        within: Option<&[i64]>,
+        filter: &Filter,
+    ) -> Result<Vec<FacetCount>> {
+        let (body, params) = filter.to_sql();
+        let key = facet.key();
+        let (from, label, count) = match facet {
+            Facet::Keyword => (
+                "files JOIN keywords k ON k.file = files.id",
+                "min(k.word)",
+                "count(DISTINCT files.id)",
+            ),
+            _ => ("files", key, "count(*)"),
+        };
+        let order = match facet {
+            Facet::Camera | Facet::Lens | Facet::Kind | Facet::Style | Facet::Keyword => {
+                "2 DESC, 1"
+            }
+            Facet::Iso | Facet::Focal | Facet::Date => "1",
+        };
+        let sql = format!(
+            "SELECT {key}, {count}, {label} FROM {from} \
+             WHERE {key} IS NOT NULL AND {key} <> '' AND ({body}){}{} \
+             GROUP BY 1 ORDER BY {order}",
+            if filter.mentions_missing() {
+                ""
+            } else {
+                " AND files.missing_since IS NULL"
+            },
+            if within.is_some() {
+                " AND files.id IN (SELECT value FROM json_each(?))".to_string()
+            } else {
+                self.frames_only()
+            }
+        );
+        let mut all: Vec<rusqlite::types::Value> = params.iter().map(param).collect();
+        if let Some(ids) = within {
+            all.push(rusqlite::types::Value::Text(ids_json(ids)));
+        }
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(all), |r| {
+            use rusqlite::types::ValueRef;
+            let value = match r.get_ref(0)? {
+                ValueRef::Integer(i) => i.to_string(),
+                // `35.0` reads back as 35, and 23.9 as 23.9: the
+                // shortest spelling that parses to the same number,
+                // which is what a chip hands back to be matched.
+                ValueRef::Real(f) => f.to_string(),
+                ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                _ => String::new(),
+            };
+            let label = match r.get_ref(2)? {
+                ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                _ => value.clone(),
+            };
+            Ok(FacetCount {
+                value,
+                label,
+                count: r.get::<_, i64>(1)? as usize,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every keyword the library holds, each spelling with how many
+    /// files hold it, missing files' left out: the vocabulary the
+    /// panel's Keywords field completes from. One pass over the
+    /// table, read once and kept by the window, which folds the
+    /// spellings by the rule the meta keeps keywords apart by; the
+    /// order is the word's. A row is a file and a word, each pair
+    /// once (the table's key), so the rows a word has are its files.
+    pub fn keyword_counts(&self) -> Result<Vec<(String, usize)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT k.word, count(*) FROM keywords k \
+             JOIN files ON files.id = k.file \
+             WHERE files.missing_since IS NULL GROUP BY k.word ORDER BY k.word",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every file with this content hash, missing ones included: a
+    /// copy on two disks is two rows with one hash.
+    pub fn by_hash(&self, hash: &str) -> Result<Vec<Entry>> {
+        let sql = format!("SELECT {COLUMNS} FROM files WHERE hash = ? ORDER BY files.path");
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![hash], entry)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The files with this content hash that are on disk as the index
+    /// last saw it, by path, each with what its row mirrors of its
+    /// sidecar and when it was taken: where a collection's reference
+    /// can be shown from.
+    pub fn rows_by_hash(&self, hash: &str) -> Result<Vec<HashRow>> {
+        let sql = format!(
+            "SELECT files.path, files.taken_at, {META_COLUMNS} FROM files WHERE hash = ? \
+             AND missing_since IS NULL ORDER BY files.path"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![hash], |r| {
+            Ok(HashRow {
+                path: path_from_bytes(&r.get::<_, Vec<u8>>(0)?),
+                taken: r.get(1)?,
+                row: row_meta(r, 2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The rows, missing ones included, whose content hash is one of
+    /// `hashes`: what a browser marks as a collection's member.
+    pub fn ids_by_hashes<'a>(
+        &self,
+        hashes: impl IntoIterator<Item = &'a str>,
+    ) -> Result<HashSet<i64>> {
+        let hashes: Vec<&str> = hashes.into_iter().collect();
+        if hashes.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let json = serde_json::to_string(&hashes)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id FROM files WHERE hash IN (SELECT value FROM json_each(?))",
+        )?;
+        let rows = stmt.query_map(params![json], |r| r.get::<_, i64>(0))?;
+        let mut ids = HashSet::new();
+        for id in rows {
+            ids.insert(id?);
+        }
+        Ok(ids)
+    }
+
+    /// Map each content hash in `hashes` to the matching `files.id` rows
+    /// (missing rows included) in a single batched query.
+    pub fn ids_by_hashes_map<'a>(
+        &self,
+        hashes: impl IntoIterator<Item = &'a str>,
+    ) -> Result<HashMap<String, Vec<i64>>> {
+        let hashes: Vec<&str> = hashes.into_iter().collect();
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let json = serde_json::to_string(&hashes)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT hash, id FROM files WHERE hash IN (SELECT value FROM json_each(?))",
+        )?;
+        let rows = stmt.query_map(params![json], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        let mut map: HashMap<String, Vec<i64>> = HashMap::new();
+        for pair in rows {
+            let (hash, id) = pair?;
+            map.entry(hash).or_default().push(id);
+        }
+        Ok(map)
+    }
+
+    /// The files with this content hash under any of `roots` (canonical,
+    /// as [`Roots`] keeps them), the missing left out: where a copy of a
+    /// frame is under an archive, or under the local roots, whatever
+    /// its path there. Nothing is asked of the disk; a caller confirms
+    /// each find there before it trusts it.
+    pub fn by_hash_under(&self, hash: &str, roots: &[PathBuf]) -> Result<Vec<Entry>> {
+        if roots.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (clause, mut values) = under_roots_as(roots, false);
+        let sql = format!(
+            "SELECT {COLUMNS} FROM files WHERE hash = ? AND missing_since IS NULL \
+             AND ({clause}) ORDER BY files.path"
+        );
+        values.insert(0, rusqlite::types::Value::Text(hash.to_owned()));
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(values), entry)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Keep the whole file's BLAKE3 on its row, as a backup or a
+    /// bring-back took it, when the row is there and holds the size
+    /// the hash was taken at: a file changed since is not given a hash
+    /// that is no longer its own. True when a row took it.
+    pub fn set_whole_hash(&mut self, path: &Path, size: u64, whole: &str) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE files SET whole_hash = ? WHERE path = ? AND size = ?",
+            params![whole, path_bytes(&canonical_file(path)), size as i64],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Keep what was just written to a frame's sidecar on `archive`'s
+    /// copy: the archive-side sidecar's path, the revision written,
+    /// and the file's size and mtime as it landed (`written` is set
+    /// here, to now). The stat check before the next write reads these
+    /// back.
+    pub fn record_archive_write(
+        &mut self,
+        hash: &str,
+        archive: &Path,
+        copy: &Path,
+        write: &ArchiveWrite,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO archive_writes (hash, archive, copy, path, revision, size, mtime, written)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(hash, archive, copy) DO UPDATE SET
+                 path = excluded.path, revision = excluded.revision,
+                 size = excluded.size, mtime = excluded.mtime, written = excluded.written",
+            params![
+                hash,
+                path_bytes(&nearest_canonical(archive)),
+                path_bytes(copy),
+                path_bytes(&write.path),
+                write.revision,
+                write.size as i64,
+                write.mtime,
+                now_secs()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// What was last written to a frame's sidecar on `archive`'s copy,
+    /// if anything was.
+    pub fn archive_write(
+        &self,
+        hash: &str,
+        archive: &Path,
+        copy: &Path,
+    ) -> Result<Option<ArchiveWrite>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT path, revision, size, mtime, written FROM archive_writes
+                 WHERE hash = ? AND archive = ? AND copy = ?",
+            )?
+            .query_row(
+                params![
+                    hash,
+                    path_bytes(&nearest_canonical(archive)),
+                    path_bytes(copy)
+                ],
+                |r| {
+                    Ok(ArchiveWrite {
+                        path: path_from_bytes(&r.get::<_, Vec<u8>>(0)?),
+                        revision: r.get(1)?,
+                        size: r.get::<_, i64>(2)? as u64,
+                        mtime: r.get(3)?,
+                        written: r.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Note that a frame's sidecar is to go to `archive`'s copy and
+    /// could not yet: `reason` is what the attempt said. A frame
+    /// already pending keeps its first time and gains a try.
+    pub fn add_pending(
+        &mut self,
+        hash: &str,
+        archive: &Path,
+        copy: &Path,
+        frame: &Path,
+        reason: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO pending (hash, archive, copy, frame, since, tries, reason)
+             VALUES (?, ?, ?, ?, ?, 1, ?)
+             ON CONFLICT(hash, archive, copy, frame) DO UPDATE SET
+                 tries = tries + 1, reason = excluded.reason",
+            params![
+                hash,
+                path_bytes(&nearest_canonical(archive)),
+                path_bytes(copy),
+                path_bytes(&canonical_file(frame)),
+                now_secs(),
+                reason
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// What the latest try at a pending write said, without counting
+    /// it a try of its own.
+    pub fn note_pending(
+        &mut self,
+        hash: &str,
+        archive: &Path,
+        copy: &Path,
+        frame: &Path,
+        reason: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE pending SET reason = ?
+             WHERE hash = ? AND archive = ? AND copy = ? AND frame = ?",
+            params![
+                reason,
+                hash,
+                path_bytes(&nearest_canonical(archive)),
+                path_bytes(copy),
+                path_bytes(&canonical_file(frame))
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// A pending write's frame moved from `from` to `to`: the row says
+    /// where it is now. A row already waiting at `to` is replaced.
+    pub fn move_pending(
+        &mut self,
+        hash: &str,
+        archive: &Path,
+        copy: &Path,
+        from: &Path,
+        to: &Path,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE OR REPLACE pending SET frame = ?
+             WHERE hash = ? AND archive = ? AND copy = ? AND frame = ?",
+            params![
+                path_bytes(&canonical_file(to)),
+                hash,
+                path_bytes(&nearest_canonical(archive)),
+                path_bytes(copy),
+                path_bytes(&canonical_file(from))
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The write went: `frame` is no longer pending for this copy on
+    /// `archive`. True when it was.
+    pub fn clear_pending(
+        &mut self,
+        hash: &str,
+        archive: &Path,
+        copy: &Path,
+        frame: &Path,
+    ) -> Result<bool> {
+        let n = self.conn.execute(
+            "DELETE FROM pending WHERE hash = ? AND archive = ? AND copy = ? AND frame = ?",
+            params![
+                hash,
+                path_bytes(&nearest_canonical(archive)),
+                path_bytes(copy),
+                path_bytes(&canonical_file(frame))
+            ],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Every write waiting for `archive`, oldest first.
+    pub fn pending_for(&self, archive: &Path) -> Result<Vec<Pending>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT hash, archive, copy, frame, since, tries, reason FROM pending
+             WHERE archive = ? ORDER BY since, hash, copy",
+        )?;
+        let rows = stmt.query_map(params![path_bytes(&nearest_canonical(archive))], pending)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every write waiting, for any archive, oldest first.
+    pub fn pending_all(&self) -> Result<Vec<Pending>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT hash, archive, copy, frame, since, tries, reason FROM pending
+             ORDER BY since, hash, copy",
+        )?;
+        let rows = stmt.query_map([], pending)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// How many writes wait for each archive that has any, and how
+    /// many of those are frames whose copy there is not known (an
+    /// empty copy).
+    pub fn pending_counts(&self) -> Result<Vec<PendingCount>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT archive, COUNT(*), SUM(copy = X'') FROM pending
+             GROUP BY archive ORDER BY archive",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(PendingCount {
+                archive: path_from_bytes(&r.get::<_, Vec<u8>>(0)?),
+                total: r.get::<_, i64>(1)? as usize,
+                unknown: r.get::<_, i64>(2)? as usize,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Whether a frame has a write waiting for any archive.
+    pub fn is_pending(&self, hash: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM pending WHERE hash = ? LIMIT 1")?
+            .query_row(params![hash], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    /// The whole file's BLAKE3 the row keeps, if a backup or a
+    /// bring-back took it and the file has not changed since.
+    pub fn whole_hash(&self, path: &Path) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT whole_hash FROM files WHERE path = ?")?
+            .query_row(params![path_bytes(&canonical_file(path))], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
+    /// The file at this path, if the index holds it. The path is
+    /// canonicalized when it can be, as the index stores it.
+    pub fn by_path(&self, path: &Path) -> Result<Option<Entry>> {
+        let stored = canonical_file(path);
+        let sql = format!("SELECT {COLUMNS} FROM files WHERE path = ?");
+        Ok(self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(params![path_bytes(&stored)], entry)
+            .optional()?)
+    }
+
+    /// The file with this id, if the index holds it. Nothing is asked
+    /// of the disk, which is what a caller on the window's thread
+    /// wants when it has the id already.
+    pub fn by_id(&self, id: i64) -> Result<Option<Entry>> {
+        let sql = format!("SELECT {COLUMNS} FROM files WHERE id = ?");
+        Ok(self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(params![id], entry)
+            .optional()?)
+    }
+
+    /// The folders the index holds files in, sorted.
+    pub fn folders(&self) -> Result<Vec<PathBuf>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT DISTINCT folder FROM files ORDER BY folder")?;
+        let rows = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0).map(|b| path_from_bytes(&b)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every file under these roots the index last found where it
+    /// is, by folder then name: the all-roots view's list. A root is
+    /// a folder, and a file is under it when its folder is the root
+    /// or starts with it and a separator. A camera's JPEG beside its
+    /// raw is left out, here and in every listing and count of a
+    /// folder or a root below, unless the JPEGs are listed apart.
+    pub fn paths_under(&self, roots: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        self.paths_under_as(roots, true)
+    }
+
+    /// [`Library::paths_under`] for roots already canonical, as
+    /// [`Roots`] keeps them: nothing is asked of the disk.
+    pub fn paths_under_canonical(&self, roots: &[PathBuf]) -> Result<Vec<PathBuf>> {
+        self.paths_under_as(roots, false)
+    }
+
+    fn paths_under_as(&self, roots: &[PathBuf], canonicalize: bool) -> Result<Vec<PathBuf>> {
+        if roots.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (clause, params) = under_roots_as(roots, canonicalize);
+        let sql = format!(
+            "SELECT path FROM files WHERE missing_since IS NULL AND ({clause}){} \
+             ORDER BY folder, name",
+            self.frames_only()
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
+            r.get::<_, Vec<u8>>(0).map(|b| path_from_bytes(&b))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// [`Library::paths_under_canonical`] with what each row mirrors
+    /// of the file's sidecar beside the path, in `order`: a view of the
+    /// roots built from this reads no sidecar.
+    pub fn rows_under_canonical(
+        &self,
+        roots: &[PathBuf],
+        order: Order,
+    ) -> Result<Vec<(PathBuf, RowMeta)>> {
+        if roots.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (clause, params) = under_roots_as(roots, false);
+        let sql = format!(
+            "SELECT files.path, {META_COLUMNS} FROM files WHERE missing_since IS NULL \
+             AND ({clause}){} ORDER BY {}",
+            self.frames_only(),
+            order.sql()
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
+            Ok((path_from_bytes(&r.get::<_, Vec<u8>>(0)?), row_meta(r, 1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// [`Library::ids_of_with`] with what each row mirrors of the
+    /// file's sidecar: `None` for a file the index has no row for yet.
+    pub fn rows_of_with(
+        &self,
+        paths: &[PathBuf],
+        canonical: &mut dyn FnMut(&Path) -> PathBuf,
+    ) -> Result<Vec<Option<RowMeta>>> {
+        let mut folders: HashMap<PathBuf, (PathBuf, HashMap<Vec<u8>, RowMeta>)> = HashMap::new();
+        let mut out = Vec::with_capacity(paths.len());
+        let sql = format!(
+            "SELECT files.path, {META_COLUMNS} FROM files WHERE folder = ? \
+             AND missing_since IS NULL"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        for path in paths {
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                out.push(None);
+                continue;
+            };
+            if !folders.contains_key(parent) {
+                let dir = if parent.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    parent
+                };
+                let canonical = canonical(dir);
+                let rows = stmt
+                    .query_map(params![path_bytes(&canonical)], |r| {
+                        Ok((r.get::<_, Vec<u8>>(0)?, row_meta(r, 1)?))
+                    })?
+                    .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+                folders.insert(parent.to_path_buf(), (canonical, rows));
+            }
+            let (canonical, rows) = &folders[parent];
+            out.push(rows.get(&path_bytes(&canonical.join(name))).cloned());
+        }
+        Ok(out)
+    }
+
+    /// How many files the index holds under one root, the missing
+    /// left out: the count beside the root's name.
+    pub fn count_under(&self, root: &Path) -> Result<usize> {
+        self.count_under_as(root, true)
+    }
+
+    /// [`Library::count_under`] for a root already canonical, as
+    /// [`Roots`] keeps it: nothing is asked of the disk.
+    pub fn count_under_canonical(&self, root: &Path) -> Result<usize> {
+        self.count_under_as(root, false)
+    }
+
+    fn count_under_as(&self, root: &Path, canonicalize: bool) -> Result<usize> {
+        let (clause, params) =
+            under_roots_as(std::slice::from_ref(&root.to_path_buf()), canonicalize);
+        let sql = format!(
+            "SELECT count(*) FROM files WHERE missing_since IS NULL AND ({clause}){}",
+            self.frames_only()
+        );
+        let n: i64 = self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(rusqlite::params_from_iter(params), |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    /// Each folder under a root (canonical, as [`Roots`] keeps it) that
+    /// the index holds files in, the root itself among them, with how
+    /// many are directly in it, the missing left out; by folder. What
+    /// a tree of the root's folders is built from: a folder with files
+    /// only in the folders under it is not here, and its place in the
+    /// tree is made by theirs.
+    pub fn folder_counts_under_canonical(&self, root: &Path) -> Result<Vec<(PathBuf, usize)>> {
+        let (clause, params) = under_roots_as(std::slice::from_ref(&root.to_path_buf()), false);
+        let sql = format!(
+            "SELECT folder, count(*) FROM files WHERE missing_since IS NULL AND ({clause}){} \
+             GROUP BY folder ORDER BY folder",
+            self.frames_only()
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
+            Ok((
+                path_from_bytes(&r.get::<_, Vec<u8>>(0)?),
+                r.get::<_, i64>(1)? as usize,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The files directly in one folder (canonical, as the index keys
+    /// it), not those in the folders under it, with what each row
+    /// mirrors of the file's sidecar; in `order`, the missing left out.
+    /// A folder of a root opened from the index reads no sidecar.
+    pub fn rows_in_canonical(
+        &self,
+        folder: &Path,
+        order: Order,
+    ) -> Result<Vec<(PathBuf, RowMeta)>> {
+        let sql = format!(
+            "SELECT files.path, {META_COLUMNS} FROM files WHERE folder = ?1 \
+             AND missing_since IS NULL{} ORDER BY {}",
+            self.frames_only_in_folder(),
+            order.sql()
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![path_bytes(folder)], |r| {
+            Ok((path_from_bytes(&r.get::<_, Vec<u8>>(0)?), row_meta(r, 1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The camera's JPEGs beside raws in these folders (canonical, as
+    /// the index keys them), raw by raw, by [`pairs::pair`] over the
+    /// rows the index last found there: what a view listed from the
+    /// index knows its frames' companions by, with no folder read.
+    /// Nothing when the JPEGs are listed apart.
+    pub fn companions_in(&self, folders: &[PathBuf]) -> Result<Vec<(PathBuf, Vec<PathBuf>)>> {
+        if self.jpegs_apart {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT path FROM files WHERE folder = ? AND missing_since IS NULL")?;
+        let mut out = Vec::new();
+        for folder in folders {
+            let paths = stmt
+                .query_map(params![path_bytes(folder)], |r| {
+                    r.get::<_, Vec<u8>>(0).map(|b| path_from_bytes(&b))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            out.extend(pairs::pair(paths, false).companions);
+        }
+        Ok(out)
+    }
+
+    /// How many files are directly in one folder (canonical), the
+    /// missing left out.
+    pub fn count_in_canonical(&self, folder: &Path) -> Result<usize> {
+        let sql = format!(
+            "SELECT count(*) FROM files WHERE folder = ?1 AND missing_since IS NULL{}",
+            self.frames_only_in_folder()
+        );
+        let n: i64 = self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(params![path_bytes(folder)], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    /// The camera match's groups: each body and fixed style the index
+    /// holds frames of, under `roots` or in the whole library, with
+    /// how many of its frames had every adaptive setting off and how
+    /// many had one on. By camera, then style. A file last found
+    /// missing is not counted.
+    ///
+    /// A body is one group however its make and model are cased: Sony
+    /// writes `SONY` in a JPEG and `Sony` in a raw (issue 225). The
+    /// group shows the spelling that sorts last, `Sony` over `SONY`,
+    /// the same one whichever frame was indexed first.
+    pub fn style_groups(&self, roots: Option<&[PathBuf]>) -> Result<Vec<StyleGroup>> {
+        let Some((clause, params)) = within_roots(roots) else {
+            return Ok(Vec::new());
+        };
+        let sql = format!(
+            "SELECT max(coalesce(make, '')), max(coalesce(model, '')), \
+             max(coalesce(camera, '')), max(coalesce(maker, '')), style, \
+             sum(style_fixed), count(*) FROM files \
+             WHERE style IS NOT NULL AND missing_since IS NULL{clause} \
+             GROUP BY lower(coalesce(make, '')), lower(coalesce(model, '')), style \
+             ORDER BY 3, 5"
+        );
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
+            let fixed = r.get::<_, i64>(5)? as usize;
+            Ok(StyleGroup {
+                make: r.get(0)?,
+                model: r.get(1)?,
+                camera: r.get(2)?,
+                maker: r.get(3)?,
+                style: r.get(4)?,
+                fixed,
+                unfixed: r.get::<_, i64>(6)? as usize - fixed,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The frames of one group of [`Library::style_groups`], by date
+    /// taken then path; a frame with no date sorts first.
+    pub fn style_frames(
+        &self,
+        group: &StyleGroup,
+        roots: Option<&[PathBuf]>,
+    ) -> Result<Vec<StyleFrame>> {
+        use rusqlite::types::Value;
+        let Some((clause, mut params)) = within_roots(roots) else {
+            return Ok(Vec::new());
+        };
+        let sql = format!(
+            "SELECT path, taken, lens, style_fixed, peripheral FROM files \
+             WHERE lower(coalesce(make, '')) = lower(?) \
+             AND lower(coalesce(model, '')) = lower(?) AND style = ? \
+             AND missing_since IS NULL{clause} ORDER BY taken, path"
+        );
+        let mut all = vec![
+            Value::Text(group.make.clone()),
+            Value::Text(group.model.clone()),
+            Value::Text(group.style.clone()),
+        ];
+        all.append(&mut params);
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(all), |r| {
+            Ok(StyleFrame {
+                path: path_from_bytes(&r.get::<_, Vec<u8>>(0)?),
+                taken: r.get(1)?,
+                lens: r.get(2)?,
+                fixed: r.get::<_, i64>(3)? != 0,
+                peripheral: r.get::<_, Option<i64>>(4)?.map(|v| v != 0),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// How many raws, under `roots` or in the whole library, have not
+    /// had their maker's tags read yet: rows from before the tags were
+    /// indexed, which the next pass over their folders fills. A row
+    /// whose read this build made and found wanting is not one.
+    pub fn styles_unread(&self, roots: Option<&[PathBuf]>) -> Result<usize> {
+        self.count_raws(
+            &format!(
+                "style_read = 0 AND style_failed IS NOT '{}'",
+                env!("CARGO_PKG_VERSION")
+            ),
+            roots,
+        )
+    }
+
+    /// How many raws, under `roots` or in the whole library, had their
+    /// maker's tags read and carry no fixed style: an adaptive one such
+    /// as Auto, or a maker whose styles are not read.
+    pub fn styles_missing(&self, roots: Option<&[PathBuf]>) -> Result<usize> {
+        self.count_raws("style_read = 1 AND style IS NULL", roots)
+    }
+
+    /// The raws present under `roots` (or anywhere) that pass `test`.
+    fn count_raws(&self, test: &str, roots: Option<&[PathBuf]>) -> Result<usize> {
+        let Some((clause, params)) = within_roots(roots) else {
+            return Ok(0);
+        };
+        let sql = format!(
+            "SELECT count(*) FROM files WHERE {test} AND {} AND missing_since IS NULL{clause}",
+            raw_name_clause()
+        );
+        let n: i64 = self
+            .conn
+            .prepare_cached(&sql)?
+            .query_row(rusqlite::params_from_iter(params), |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    /// Where each of these rows' files is now, for a window holding
+    /// frames by path when a pass may have moved them. A row the index
+    /// last found at its path is there, which is a move within a root
+    /// (§160 keeps the row's id). A row marked missing is answered by
+    /// its hash in one case only, a folder renamed: the index takes a
+    /// renamed folder's files for new rows, since a row whose folder is
+    /// gone is never a move's other end (§160), so the answer is a row
+    /// with the same hash and the same name, present, added after the
+    /// missing one, with the missing row's own folder gone from the
+    /// disk. A copy is not an answer: the first cut took any present
+    /// row with the hash, and a frame deleted after it was backed up
+    /// was "followed" to the backup, whose sidecar its edit would then
+    /// have been saved over. A row with no answer is left out.
+    pub fn found_at(&self, ids: &[i64]) -> Result<HashMap<i64, PathBuf>> {
+        let mut out = HashMap::new();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, path, folder, hash, name, missing_since FROM files \
+             WHERE id IN (SELECT value FROM json_each(?))",
+        )?;
+        let rows = stmt
+            .query_map(params![ids_json(ids)], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Vec<u8>>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<i64>>(5)?.is_some(),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut twins = self.conn.prepare_cached(
+            "SELECT path FROM files WHERE hash = ? AND id > ? AND name IS ? \
+             AND missing_since IS NULL ORDER BY id",
+        )?;
+        for (id, path, folder, hash, name, missing) in rows {
+            if !missing {
+                out.insert(id, path_from_bytes(&path));
+                continue;
+            }
+            if path_from_bytes(&folder).exists() {
+                continue;
+            }
+            let found = twins
+                .query_map(params![hash, id, name], |r| {
+                    Ok(path_from_bytes(&r.get::<_, Vec<u8>>(0)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if let Some(p) = found.into_iter().find(|p| p.is_file()) {
+                out.insert(id, p);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Forget every file in the library last found missing; how many
+    /// went.
+    pub fn prune_missing(&mut self) -> Result<usize> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM files WHERE missing_since IS NOT NULL", [])?)
+    }
+
+    /// Take every develop key out: what they were made under changed
+    /// (the lens database, a look, the recipe), so each edited row's
+    /// sidecar is read again on the next pass over its folder and the
+    /// key made anew. How many rows had one.
+    pub fn clear_develop_keys(&mut self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE files SET develop_key = NULL WHERE develop_key IS NOT NULL",
+            [],
+        )?)
+    }
+
+    /// The develop keys in the rows against what keys are made under
+    /// now ([`lumen_edit_io::key::keys_made_under`], with the lens
+    /// database as [`set_lens_database`] last named it): when the
+    /// index's were made under something else (the recipe raised, the
+    /// lens database fetched or its cache wiped, a look refitted while
+    /// the editor was away), every key is cleared for the next pass over
+    /// each folder to make anew, and what they will be made under is
+    /// kept. `Some` with how many were cleared when they were; `None`
+    /// when they stand.
+    pub fn settle_develop_keys(&mut self) -> Result<Option<usize>> {
+        let under = lumen_edit_io::key::keys_made_under(lens_database().as_deref());
+        self.settle_develop_keys_under(&under)
+    }
+
+    /// [`Library::settle_develop_keys`] against `under`, given.
+    pub fn settle_develop_keys_under(&mut self, under: &str) -> Result<Option<usize>> {
+        let tx = self.conn.transaction()?;
+        // A library made at this schema before the table was part of it.
+        tx.execute_batch(META_SCHEMA)?;
+        let was: Option<String> = tx
+            .query_row(
+                "SELECT value FROM meta WHERE name = 'develop_keys'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if was.as_deref() == Some(under) {
+            return Ok(None);
+        }
+        let cleared = tx.execute(
+            "UPDATE files SET develop_key = NULL WHERE develop_key IS NOT NULL",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO meta (name, value) VALUES ('develop_keys', ?) \
+             ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            params![under],
+        )?;
+        tx.commit()?;
+        Ok(Some(cleared))
+    }
+
+    /// Forget the rows of these files, whatever state they are in; how
+    /// many went. For a delete the editor made itself: the files are
+    /// gone on purpose, so their rows are not kept missing for a move
+    /// to find, as a pass over the folder would keep them. The paths
+    /// are keyed as the index keys them, the folder canonical, so a
+    /// path whose file is already gone still finds its row while its
+    /// folder is there. The keywords go with the rows.
+    pub fn forget(&mut self, paths: &[PathBuf]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut gone = 0;
+        {
+            let mut stmt = tx.prepare_cached("DELETE FROM files WHERE path = ?")?;
+            // A frame the editor deleted has no archive write owed any
+            // more (§233): its pending rows go with its row.
+            let mut pending = tx.prepare_cached("DELETE FROM pending WHERE frame = ?")?;
+            for p in paths {
+                let key = path_bytes(&canonical_file(p));
+                gone += stmt.execute(params![key])?;
+                pending.execute(params![key])?;
+            }
+        }
+        tx.commit()?;
+        // Keyed first: the map is not held across a look at the disk.
+        let keys: Vec<PathBuf> = paths.iter().map(|p| canonical_file(p)).collect();
+        let mut given_up = index::given_up_files();
+        for p in keys.iter().chain(paths) {
+            given_up.remove(p);
+        }
+        Ok(gone)
+    }
+
+    /// Drop the pending writes of frames under `root`, and those owed
+    /// to it as an archive: the root was taken out of the library, so
+    /// nothing is owed either way. How many rows went.
+    pub fn clear_pending_under(&mut self, root: &Path) -> Result<usize> {
+        let root = nearest_canonical(root);
+        let rows = self.pending_all()?;
+        let tx = self.conn.transaction()?;
+        let mut gone = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "DELETE FROM pending WHERE hash = ? AND archive = ? AND copy = ? AND frame = ?",
+            )?;
+            for r in rows
+                .iter()
+                .filter(|r| r.frame.starts_with(&root) || r.archive == root)
+            {
+                gone += stmt.execute(params![
+                    r.hash,
+                    path_bytes(&r.archive),
+                    path_bytes(&r.copy),
+                    path_bytes(&r.frame)
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(gone)
+    }
+
+    /// The row of a file the editor moved itself, taken from `from` to
+    /// `to`: its path, folder and name, and found again if it was
+    /// missing. Its size, time and hash stay, since the file is the
+    /// same file; its id stays, so whatever is keyed by it follows. The
+    /// editor knows both paths, which a pass does not always: a pass
+    /// over a folder the move emptied takes it for a drive that is
+    /// away and marks nothing missing, so the move is never seen. A
+    /// row already at `to` is a file that was there once and is not
+    /// now (the move never writes over one), and goes. Whether there
+    /// was a row at `from` to move.
+    pub fn file_moved(&mut self, from: &Path, to: &Path) -> Result<bool> {
+        let (from, to) = (canonical_file(from), canonical_file(to));
+        let folder = to.parent().unwrap_or(Path::new("."));
+        let name = to
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let tx = self.conn.transaction()?;
+        let moved = {
+            let id: Option<i64> = tx
+                .prepare_cached("SELECT id FROM files WHERE path = ?")?
+                .query_row(params![path_bytes(&from)], |r| r.get(0))
+                .optional()?;
+            match id {
+                Some(id) => {
+                    tx.prepare_cached("DELETE FROM files WHERE path = ? AND id != ?")?
+                        .execute(params![path_bytes(&to), id])?;
+                    tx.prepare_cached(
+                        "UPDATE files SET path = ?, folder = ?, folder_text = ?, name = ?, \
+                         missing_since = NULL WHERE id = ?",
+                    )?
+                    .execute(params![
+                        path_bytes(&to),
+                        path_bytes(folder),
+                        path_text(folder),
+                        name,
+                        id
+                    ])?;
+                    true
+                }
+                None => false,
+            }
+        };
+        tx.commit()?;
+        Ok(moved)
+    }
+
+    /// The database's size on disk, for the numbers.
+    pub fn size_on_disk(&self) -> Result<u64> {
+        if self.path.as_os_str() == ":memory:" {
+            return Ok(0);
+        }
+        Ok(std::fs::metadata(&self.path)?.len())
+    }
+
+    /// Fold the write-ahead log into the file, for a size that means
+    /// something. Passive: it does what it can without blocking
+    /// anyone, and never invokes the busy handler. A truncating
+    /// checkpoint, the first cut's, waits for every other connection
+    /// and then resets the log under them, and a pass on another
+    /// connection starting a read at that moment got "database is
+    /// locked" with no busy handler to wait it out.
+    pub fn checkpoint(&self) -> Result<()> {
+        self.conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);")?;
+        Ok(())
+    }
+
+    /// Fold the whole write-ahead log into the file and empty it,
+    /// waiting on the other connections as the busy handler allows:
+    /// for a process on its way out, where nothing else starts a read
+    /// that a truncating checkpoint could refuse (see `checkpoint`).
+    pub fn checkpoint_all(&self) -> Result<()> {
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(())
+    }
+
+    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
+
+/// A later build's library, told from the file's header before any
+/// connection is made: a connection, even one that only reads, leaves
+/// a `-wal` and a `-shm` beside a write-ahead file, and the later
+/// build's file is not this one's to touch. Whatever the header does
+/// not settle (no file, a short one, not SQLite, another program's
+/// id, a version this build takes) is left to [`State::judge`] under
+/// a connection, as is a header behind a log that holds a later
+/// version.
+fn refuse_newer(path: &Path) -> Result<()> {
+    use std::io::Read;
+    let mut head = [0u8; 100];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    if read.is_err() || &head[..16] != b"SQLite format 3\0" {
+        return Ok(());
+    }
+    // The header's user version and application id, big-endian.
+    let field =
+        |at: usize| i32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let found = field(60);
+    if field(68) == APPLICATION_ID && found > SCHEMA_VERSION {
+        return Err(Error::NewerSchema {
+            path: path.to_path_buf(),
+            found,
+            ours: SCHEMA_VERSION,
+        });
+    }
+    Ok(())
+}
+
+/// What a SQLite file says it is, read at one moment.
+struct State {
+    app_id: i32,
+    version: i32,
+    has_tables: bool,
+    /// A `files` table with this crate's `hash` and `folder` columns:
+    /// a table by that name alone is anybody's.
+    has_our_files: bool,
+}
+
+enum Judgement {
+    /// A library at this schema.
+    Ours,
+    /// Fresh, or an older library: to be made.
+    ToMake,
+    /// Somebody else's SQLite file.
+    NotOurs,
+    /// A later build's library.
+    Newer,
+}
+
+impl State {
+    fn read(conn: &Connection) -> rusqlite::Result<State> {
+        Ok(State {
+            app_id: conn.query_row("PRAGMA application_id", [], |r| r.get(0))?,
+            version: conn.query_row("PRAGMA user_version", [], |r| r.get(0))?,
+            has_tables: conn.query_row(
+                "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table'",
+                [],
+                |r| r.get(0),
+            )?,
+            has_our_files: conn.query_row(
+                "SELECT count(*) = 2 FROM pragma_table_info('files') \
+                 WHERE name IN ('hash', 'folder')",
+                [],
+                |r| r.get(0),
+            )?,
+        })
+    }
+
+    /// An older library of ours that [`MIGRATIONS`] brings up to this
+    /// schema in place: there is a step from its version and from
+    /// every one after it.
+    fn migrates(&self) -> bool {
+        self.app_id == APPLICATION_ID
+            && self.version < SCHEMA_VERSION
+            && (self.version..SCHEMA_VERSION).all(|v| MIGRATIONS.iter().any(|(from, _)| *from == v))
+    }
+
+    fn fresh(&self) -> bool {
+        self.app_id == 0 && self.version == 0 && !self.has_tables
+    }
+
+    fn judge(&self) -> Judgement {
+        // Schema 1 was written before the application id was: a
+        // `files` table with this crate's columns at that version
+        // with no id is an early library of ours, and is rebuilt like
+        // any older one.
+        let early = self.app_id == 0 && self.version == 1 && self.has_our_files;
+        if !self.fresh() && !early && self.app_id != APPLICATION_ID {
+            Judgement::NotOurs
+        } else if self.version > SCHEMA_VERSION {
+            Judgement::Newer
+        } else if self.version == SCHEMA_VERSION {
+            Judgement::Ours
+        } else {
+            Judgement::ToMake
+        }
+    }
+}
+
+/// The `WHERE` clause for "under one of these roots", over the folder
+/// column's bytes, and its parameters. A root is compared canonical,
+/// as the index stores folders. "Starts with the root and a
+/// separator" is asked as a range, from that prefix up to the prefix
+/// with its last byte one higher, which the folder's index answers
+/// without reading every row; BLOBs compare as `memcmp` does, so the
+/// range holds exactly the folders that start with the prefix. The
+/// separator's last byte is `/` or `\`'s low byte or the zero after
+/// it in UTF-16, never 0xFF, so it always has a next.
+fn under_roots(roots: &[PathBuf]) -> (String, Vec<rusqlite::types::Value>) {
+    under_roots_as(roots, true)
+}
+
+/// [`under_roots`], with the roots made canonical first or taken as
+/// they are.
+fn under_roots_as(roots: &[PathBuf], canonicalize: bool) -> (String, Vec<rusqlite::types::Value>) {
+    use rusqlite::types::Value;
+    let mut clauses = Vec::with_capacity(roots.len());
+    let mut params = Vec::with_capacity(roots.len() * 3);
+    for root in roots {
+        let bytes = if canonicalize {
+            path_bytes(&nearest_canonical(root))
+        } else {
+            path_bytes(root)
+        };
+        let prefix = index::under_prefix(&bytes);
+        let mut past = prefix.clone();
+        if let Some(last) = past.last_mut() {
+            *last = last.saturating_add(1);
+        }
+        clauses.push("folder = ? OR (folder >= ? AND folder < ?)");
+        params.push(Value::Blob(bytes));
+        params.push(Value::Blob(prefix));
+        params.push(Value::Blob(past));
+    }
+    (clauses.join(" OR "), params)
+}
+
+/// "The file's name has a raw's extension and is not hidden", as
+/// `lumen_core::decode::is_raw_path` and [`is_indexed_path`] have
+/// it, over the name column. `LIKE` folds ASCII case, which is all an
+/// extension has.
+fn raw_name_clause() -> String {
+    let each: Vec<String> = lumen_core::decode::RAW_EXTENSIONS
+        .iter()
+        .map(|e| format!("files.name LIKE '%.{e}'"))
+        .collect();
+    format!("(({}) AND files.name NOT LIKE '.%')", each.join(" OR "))
+}
+
+/// " AND under these roots" for a query that may be over the whole
+/// library (`None`), and its parameters; `None` back for no roots at
+/// all, which nothing is under.
+fn within_roots(roots: Option<&[PathBuf]>) -> Option<(String, Vec<rusqlite::types::Value>)> {
+    match roots {
+        None => Some((String::new(), Vec::new())),
+        Some([]) => None,
+        Some(roots) => {
+            let (clause, params) = under_roots(roots);
+            Some((format!(" AND ({clause})"), params))
+        }
+    }
+}
+
+/// Row ids as the JSON array `json_each` takes.
+fn ids_json(ids: &[i64]) -> String {
+    let mut s = String::with_capacity(ids.len() * 6 + 2);
+    s.push('[');
+    for (n, id) in ids.iter().enumerate() {
+        if n > 0 {
+            s.push(',');
+        }
+        s.push_str(&id.to_string());
+    }
+    s.push(']');
+    s
+}
+
+fn param(p: &filter::Param) -> rusqlite::types::Value {
+    match p {
+        filter::Param::Text(s) => rusqlite::types::Value::Text(s.clone()),
+        filter::Param::Int(i) => rusqlite::types::Value::Integer(*i),
+        filter::Param::Real(r) => rusqlite::types::Value::Real(*r),
+    }
+}
+
+/// An [`Entry`] from a row of [`COLUMNS`].
+fn entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
+    let keywords: String = row.get(19)?;
+    let mut meta = Meta {
+        rating: row.get::<_, i64>(16)?.clamp(0, 255) as u8,
+        flag: filter::flag_from_name(&row.get::<_, String>(17)?),
+        label: filter::label_from_name(&row.get::<_, String>(18)?),
+        ..Meta::default()
+    };
+    if !keywords.is_empty() && keywords != "[]" {
+        meta.set_keywords(serde_json::from_str(&keywords).unwrap_or_default());
+    }
+    meta.set_time_shift(row.get(30)?);
+    Ok(Entry {
+        taken_at: row.get(29)?,
+        id: row.get(0)?,
+        path: path_from_bytes(&row.get::<_, Vec<u8>>(1)?),
+        size: row.get::<_, i64>(2)? as u64,
+        mtime: row.get(3)?,
+        hash: row.get(4)?,
+        exif: Exif {
+            make: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+            model: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+            camera: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+            lens: row.get(8)?,
+            iso: row.get::<_, Option<i64>>(9)?.map(|i| i as u32),
+            focal: row.get(10)?,
+            aperture: row.get(11)?,
+            shutter: row.get(12)?,
+            taken: row.get(13)?,
+            style: StyleTags {
+                maker: row.get(21)?,
+                style: row.get(22)?,
+                fixed: row.get::<_, i64>(23)? != 0,
+                peripheral: row.get::<_, Option<i64>>(24)?.map(|v| v != 0),
+                camera_frame: camera_frame_of_column(row.get(32)?),
+            },
+            mosaic: row
+                .get::<_, Option<String>>(28)?
+                .as_deref()
+                .and_then(FileMosaic::from_text),
+            focus: focus_of_column(row.get(31)?),
+            start: FrameStart {
+                lift: lumen_edit::baseline::lift(row.get::<_, Option<f64>>(33)?.map(|v| v as f32)),
+                own_render: row.get::<_, i64>(34)? != 0,
+            },
+        },
+        meta,
+        sidecar: row
+            .get::<_, Option<Vec<u8>>>(14)?
+            .map(|b| path_from_bytes(&b)),
+        sidecar_mtime: row.get(15)?,
+        missing: row.get::<_, Option<i64>>(20)?.is_some(),
+        edited: row.get::<_, i64>(25)? != 0,
+        turns: (row.get::<_, i64>(26)?.clamp(0, 7)) as u8,
+        exported: row.get::<_, i64>(27)? != 0,
+    })
+}
+
+/// A [`RowMeta`] from a row of [`META_COLUMNS`] starting at `from`.
+fn row_meta(row: &rusqlite::Row<'_>, from: usize) -> rusqlite::Result<RowMeta> {
+    let keywords: String = row.get(from + 6)?;
+    let mut meta = Meta {
+        rating: row.get::<_, i64>(from + 3)?.clamp(0, 255) as u8,
+        flag: filter::flag_from_name(&row.get::<_, String>(from + 4)?),
+        label: filter::label_from_name(&row.get::<_, String>(from + 5)?),
+        ..Meta::default()
+    };
+    if !keywords.is_empty() && keywords != "[]" {
+        meta.set_keywords(serde_json::from_str(&keywords).unwrap_or_default());
+    }
+    meta.set_time_shift(row.get(from + 16)?);
+    Ok(RowMeta {
+        id: row.get(from)?,
+        hash: row.get(from + 1)?,
+        mtime: row.get(from + 2)?,
+        meta,
+        edited: row.get::<_, i64>(from + 7)? != 0,
+        turns: (row.get::<_, i64>(from + 8)?.clamp(0, 7)) as u8,
+        exported: row.get::<_, i64>(from + 9)? != 0,
+        iso: row.get::<_, Option<i64>>(from + 10)?.map(|v| v as u32),
+        sidecar_hash: row.get(from + 11)?,
+        develop_key: row.get::<_, Option<i64>>(from + 12)?.map(|v| v as u64),
+        versions: version_rows(row.get(from + 13)?),
+        taken: row.get(from + 14)?,
+        edited_at: row.get(from + 15)?,
+        focus: focus_of_column(row.get(from + 17)?),
+        camera_frame: row
+            .get::<_, Option<String>>(from + 18)?
+            .map(|t| camera_frame_of_column(Some(t))),
+        start: match row.get::<_, Option<f64>>(from + 19)? {
+            Some(v) => Some(FrameStart {
+                lift: lumen_edit::baseline::lift(Some(v as f32)),
+                own_render: row.get::<_, i64>(from + 21)? != 0,
+            }),
+            None => None,
+        },
+        camera_stars: row
+            .get::<_, Option<i64>>(from + 20)?
+            .map(|v| v.clamp(0, 5) as u8),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A phone's frame at its start, its own render on, is no develop;
+    /// with the own render turned off it is one, so the frame shows its
+    /// edited mark and a picture of ours, not the phone's JPEG.
+    #[test]
+    fn turning_a_phones_own_render_off_is_an_edit() {
+        let raw = Path::new("IMG_0001.DNG");
+        let start = FrameStart {
+            lift: None,
+            own_render: true,
+        }
+        .start(lumen_edit::Edit::default());
+        assert!(is_default_edit(&start, raw, None));
+        let mut off = start.clone();
+        off.own_render = Some(false);
+        assert!(!is_default_edit(&off, raw, None));
+    }
+
+    /// A frame an earlier build recorded at its start (an export of it,
+    /// a snapshot) holds that start at the sharpen's twenty iterations,
+    /// which it keeps: no develop, so no edited mark, and the Original
+    /// that Reset and a section's reset put back.
+    #[test]
+    fn a_start_at_the_old_sharpen_count_is_no_develop() {
+        use lumen_edit::Edit;
+        let raw = Path::new("IMG_0001.CR3");
+        for file in [
+            r#"{"version": 10, "process": 4}"#,
+            r#"{"version": 10, "process": 4, "lens": {"enabled": false}}"#,
+        ] {
+            let old = Edit::from_json(file).unwrap();
+            assert_eq!(old.sharpen.iterations, 20);
+            assert!(is_default_edit(&old, raw, None), "{file}");
+        }
+        let picture = Edit::for_picture().with_iterations_left_out();
+        assert!(is_default_edit(&picture, Path::new("a.tif"), None));
+        let mut set = Edit::default();
+        set.sharpen.iterations = 30;
+        assert!(!is_default_edit(&set, raw, None));
+    }
+
+    #[test]
+    fn the_date_is_normalized_for_lexical_order() {
+        assert_eq!(
+            normalize_taken("2024:08:24 15:32:39").as_deref(),
+            Some("2024-08-24 15:32:39")
+        );
+        assert_eq!(normalize_taken("2024-08-24").as_deref(), Some("2024-08-24"));
+        assert_eq!(
+            normalize_taken("  2024:08:24 ").as_deref(),
+            Some("2024-08-24")
+        );
+        assert_eq!(normalize_taken("    :  :     :  :  "), None);
+        assert_eq!(normalize_taken("0000:00:00 00:00:00"), None);
+        assert_eq!(normalize_taken(""), None);
+    }
+
+    /// A multibyte character where a digit should be — a tag edited
+    /// by hand, or rawler's replacement character for a byte it
+    /// could not decode — used to split the string inside the
+    /// character and take the process down.
+    #[test]
+    fn a_bad_date_is_no_date_and_not_a_panic() {
+        assert_eq!(normalize_taken("2024:01:0é 10:00:00"), None);
+        assert_eq!(normalize_taken("2024:01:0\u{fffd} 10:00:00"), None);
+        assert_eq!(normalize_taken("2024:0é"), None);
+        assert_eq!(normalize_taken("é024:01:01"), None);
+        // The shape, exactly: a date, or a date and a time.
+        assert_eq!(normalize_taken("2024:01:05 10:00"), None);
+        assert_eq!(normalize_taken("2024:01:05 10:00:0x"), None);
+        assert_eq!(normalize_taken("2024:1:5"), None);
+        // The shape with no real time in it: no date, so a shift and
+        // no shift sort the frame in the same place.
+        for unreal in [
+            "2024:00:05 10:00:00",
+            "2024:01:00 10:00:00",
+            "2026:02:30 10:00:00",
+            "2024:01:05 25:00:00",
+            "2024:01:05 10:60:00",
+            "2024:01:05 10:00:60",
+            "2024:13:05",
+        ] {
+            assert_eq!(normalize_taken(unreal), None, "{unreal}");
+        }
+        assert_eq!(
+            normalize_taken("2024:02:29 23:59:59").as_deref(),
+            Some("2024-02-29 23:59:59")
+        );
+        assert_eq!(normalize_taken("2024-01-05T10:00:00"), None);
+        assert_eq!(
+            normalize_taken("2024:01:05 10:00:00").as_deref(),
+            Some("2024-01-05 10:00:00")
+        );
+    }
+
+    #[test]
+    fn the_user_path_is_under_the_data_directory() {
+        assert_eq!(
+            Library::path_under(Path::new("/home/x/.local/share")),
+            PathBuf::from("/home/x/.local/share/lumen/library.sqlite")
+        );
+    }
+
+    #[test]
+    fn an_exif_becomes_a_shot_the_panel_can_say() {
+        let exif = Exif::from_probe(&Probe {
+            make: "Canon".into(),
+            model: "Canon EOS R5".into(),
+            other_names: Vec::new(),
+            lens_model: Some("RF35mm F1.4 L VCM".into()),
+            focal_length: Some(35.0),
+            iso: Some(100),
+            exposure_time: Some(1.0 / 2500.0),
+            fnumber: Some(2.0),
+            taken: Some("2024:08:24 15:32:39".into()),
+            ..Probe::default()
+        });
+        assert_eq!(exif.camera, "Canon EOS R5");
+        assert_eq!(exif.taken.as_deref(), Some("2024-08-24 15:32:39"));
+        let summary = exif.shot().summary(&exif.make, &exif.model);
+        assert_eq!(summary.camera, "Canon EOS R5 · RF35mm F1.4 L VCM");
+        assert_eq!(summary.exposure, "35 mm · f/2 · 1/2500 s · ISO 100");
+    }
+
+    #[test]
+    fn an_older_library_is_rebuilt_and_a_newer_one_refused() {
+        let dir = crate::index::tests::scratch("schema");
+        let path = dir.join("library.sqlite");
+        {
+            let lib = Library::open(&path).unwrap();
+            lib.conn
+                .execute(
+                    "INSERT INTO files (path, folder, folder_text, name, size, mtime, hash) \
+                     VALUES (x'2f61', x'2f', '/', 'a', 1, 1, 'h')",
+                    [],
+                )
+                .unwrap();
+            assert_eq!(lib.len().unwrap(), 1);
+            lib.conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        // Older: rebuilt, empty, at this version and still marked ours.
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(lib.len().unwrap(), 0);
+        let version: i32 = lib
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let app: i32 = lib
+            .conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(app, APPLICATION_ID);
+        // Older and read-only: cannot be rebuilt, says so.
+        lib.conn.pragma_update(None, "user_version", 1).unwrap();
+        drop(lib);
+        assert!(matches!(
+            Library::open_read_only(&path),
+            Err(Error::NeedsRebuild(_))
+        ));
+        // Newer: refused, and left as it was.
+        {
+            let lib = Library::open(&path).unwrap();
+            lib.conn
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+        }
+        match Library::open(&path) {
+            Err(Error::NewerSchema { found, ours, .. }) => {
+                assert_eq!((found, ours), (SCHEMA_VERSION + 1, SCHEMA_VERSION));
+            }
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+        assert!(matches!(
+            Library::open_read_only(&path),
+            Err(Error::NewerSchema { .. })
+        ));
+        let conn = Connection::open(&path).unwrap();
+        let version: i32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION + 1);
+        drop(conn);
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// A later build's library, refused by every way in: not a byte of
+    /// it moves, and no `-wal` or `-shm` is left beside it.
+    #[test]
+    fn a_newer_library_is_refused_without_a_byte_moved() {
+        let dir = crate::index::tests::scratch("newer-untouched");
+        let path = dir.join("library.sqlite");
+        {
+            let lib = Library::open(&path).unwrap();
+            lib.conn
+                .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+        }
+        let listing = || {
+            let mut names: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = (std::fs::read(&path).unwrap(), listing());
+        assert_eq!(before.1, ["library.sqlite"]);
+        type Open<'a> = &'a dyn Fn(&Path) -> Result<Library>;
+        let opens: [(&str, Open); 5] = [
+            ("open", &|p| Library::open(p)),
+            ("open_read_only", &|p| Library::open_read_only(p)),
+            ("open_with_busy", &|p| {
+                Library::open_with_busy(p, false, |_| false)
+            }),
+            ("open_with_busy read-only", &|p| {
+                Library::open_with_busy(p, true, |_| false)
+            }),
+            ("open_current", &|p| {
+                Library::open_current(p, std::time::Duration::ZERO)
+            }),
+        ];
+        for (how, open) in opens {
+            match open(&path) {
+                Err(Error::NewerSchema { found, ours, .. }) => {
+                    assert_eq!((found, ours), (SCHEMA_VERSION + 1, SCHEMA_VERSION), "{how}");
+                }
+                other => panic!("{how}: {:?}", other.map(|_| ())),
+            }
+            let after = (std::fs::read(&path).unwrap(), listing());
+            assert!(after.0 == before.0, "{how}: the file's bytes moved");
+            assert_eq!(after.1, before.1, "{how}");
+        }
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// A SQLite file that is somebody else's — no application id,
+    /// but tables — is not rebuilt over, whatever its user_version
+    /// says.
+    #[test]
+    fn a_sqlite_file_that_is_not_a_library_is_left_alone() {
+        let dir = crate::index::tests::scratch("notours");
+        let path = dir.join("other.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE files (id INTEGER PRIMARY KEY, note TEXT); \
+                 INSERT INTO files (note) VALUES ('mine');",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+                .unwrap();
+        }
+        assert!(matches!(Library::open(&path), Err(Error::NotALibrary(_))));
+        assert!(matches!(
+            Library::open_read_only(&path),
+            Err(Error::NotALibrary(_))
+        ));
+        let conn = Connection::open(&path).unwrap();
+        let note: String = conn
+            .query_row("SELECT note FROM files", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(note, "mine");
+        drop(conn);
+        // A library of another application id, likewise.
+        let path = dir.join("theirs.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "application_id", 0x1234).unwrap();
+            conn.execute_batch("CREATE TABLE t (x);").unwrap();
+        }
+        assert!(matches!(Library::open(&path), Err(Error::NotALibrary(_))));
+        // But schema 1 with a `files` table and no id is an early
+        // library of this crate's, and is rebuilt.
+        // Not on the name alone: somebody's `files` at version 1
+        // without this crate's columns is theirs, and keeps its rows.
+        let path = dir.join("theirs-v1.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE files (id INTEGER PRIMARY KEY, note TEXT); \
+                 INSERT INTO files (note) VALUES ('precious');",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        assert!(matches!(Library::open(&path), Err(Error::NotALibrary(_))));
+        let conn = Connection::open(&path).unwrap();
+        let note: String = conn
+            .query_row("SELECT note FROM files", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(note, "precious");
+        drop(conn);
+        let path = dir.join("early.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT, folder TEXT, hash TEXT);",
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(lib.len().unwrap(), 0);
+        let app: i32 = lib
+            .conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(app, APPLICATION_ID);
+        drop(lib);
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// Two processes opening a library that is not there yet both
+    /// make it, and both must come out with the one library. Four
+    /// threads at once, on five fresh paths.
+    #[test]
+    fn a_library_can_be_made_by_several_at_once() {
+        let dir = crate::index::tests::scratch("race");
+        for round in 0..5 {
+            let path = dir.join(format!("lib{round}")).join("library.sqlite");
+            let openers: Vec<_> = (0..4)
+                .map(|_| {
+                    let path = path.clone();
+                    std::thread::spawn(move || Library::open(&path).map(|l| l.len().unwrap()))
+                })
+                .collect();
+            for opener in openers {
+                let opened = opener.join().unwrap();
+                assert!(opened.is_ok(), "round {round}: {:?}", opened.err());
+                assert_eq!(opened.unwrap(), 0);
+            }
+            let lib = Library::open_read_only(&path).unwrap();
+            let version: i32 = lib
+                .conn
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, SCHEMA_VERSION);
+            let mode: String = lib
+                .conn
+                .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(mode, "wal");
+        }
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// A link to a file is listed by a folder pass under its own
+    /// name, so a lookup by the link's path must key the same way:
+    /// the folder canonical, the name kept.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_path_keeps_its_own_name_when_keyed() {
+        let dir = crate::index::tests::scratch("key");
+        std::fs::write(dir.join("target.tif"), b"x").unwrap();
+        std::os::unix::fs::symlink(dir.join("target.tif"), dir.join("link.tif")).unwrap();
+        let keyed = canonical_file(&dir.join("link.tif"));
+        assert_eq!(keyed.file_name().unwrap(), "link.tif");
+        assert_eq!(keyed.parent().unwrap(), canonical(&dir).unwrap());
+        // A file that is not there keys the same way, so a row for a
+        // file gone can still be found.
+        assert_eq!(
+            canonical_file(&dir.join("gone.tif")),
+            canonical(&dir).unwrap().join("gone.tif")
+        );
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_round_trips_through_its_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let odd = PathBuf::from(std::ffi::OsStr::from_bytes(b"/a/caf\xe9.tif"));
+        assert_eq!(path_from_bytes(&path_bytes(&odd)), odd);
+        assert_eq!(path_bytes(Path::new("/a/b")), b"/a/b");
+    }
+}

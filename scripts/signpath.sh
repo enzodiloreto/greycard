@@ -60,7 +60,7 @@ for f in packaging/signpath/windows-binaries.xml packaging/signpath/windows-setu
     fi
 done
 host=$(rustc -vV | sed -n 's/^host: //p')
-name="greycard-$version-${host%%-*}-windows"
+name="lumen-$version-${host%%-*}-windows"
 work=target/signpath
 
 uninstaller() {
@@ -86,7 +86,7 @@ request)
     rm -rf "$work"
     mkdir -p "$work/request" "$work/uninstaller"
     mv "target/dist/$name.zip" "$work/unsigned.zip"
-    cp "target/dist/$name/bin/greycard-ui.exe" "target/dist/$name/bin/greycard.exe" \
+    cp "target/dist/$name/bin/lumen-ui.exe" "target/dist/$name/bin/lumen.exe" \
         "$work/request/"
     # Stopping is this compile's whole job, so its failure is expected;
     # what has to be there afterwards is the uninstaller. Its output is
@@ -127,13 +127,13 @@ package)
         cmp -s "$work/unsigned-zip/$f" "$work/signed-zip/$f" || printf '%s\n' "$f"
     done < "$work/signed.list")
     # scripts/zip.ps1 names entries from inside the staging directory.
-    wanted=$(printf './bin/%s\n' greycard-ui.exe greycard.exe)
+    wanted=$(printf './bin/%s\n' lumen-ui.exe lumen.exe)
     if [ "$changed" != "$wanted" ]; then
         echo "signpath.sh: signing changed other files than the two executables:" >&2
         printf '%s\n' "$changed" >&2
         exit 1
     fi
-    for f in greycard-ui.exe greycard.exe; do
+    for f in lumen-ui.exe lumen.exe; do
         cmp "$work/signed/$f" "$work/signed-zip/bin/$f"
     done
     echo "the signed zip differs from the unsigned one in its two executables alone"

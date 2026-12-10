@@ -36,7 +36,7 @@ brightest frame and the highlights of the darkest.
   name and renamed when done. If a merge is cut short, its hidden part
   file is removed the next time you merge to that name.
 
-From the command line: `greycard merge hdr IMG_0001.CR3 IMG_0002.CR3
+From the command line: `lumen merge hdr IMG_0001.CR3 IMG_0002.CR3
 IMG_0003.CR3`, with `--reference` to pick the frame the others are put
 on (counting from 0), `--out` to name the file, and `--on-exists` for
 when that name is taken.
@@ -79,7 +79,7 @@ stitched into one wide frame.
   it is read. For Fujifilm X-Trans frames that is the tier's X-Trans
   network.
 
-From the command line: `greycard merge pano IMG_0001.CR3 IMG_0002.CR3
+From the command line: `lumen merge pano IMG_0001.CR3 IMG_0002.CR3
 IMG_0003.CR3`, with `--reference` to pick the frame the others are
 turned onto (counting from 0), `--out` to name the file, and
 `--on-exists` for when that name is taken. A second merge to a file
@@ -108,7 +108,7 @@ into one frame that is sharp everywhere.
 - A focus stack keeps its recipe, as a merge to HDR does, so it can be
   made again from the Noise section with the frames denoised.
 
-From the command line: `greycard stack IMG_0001.CR3 IMG_0002.CR3
+From the command line: `lumen stack IMG_0001.CR3 IMG_0002.CR3
 IMG_0003.CR3`, with `--reference` to pick the frame the others are put
 on (`middle`, `sharpest`, or a number counting from 0),
 `--selectivity` and `--max-residual` to tune the merge, `-o` to name
@@ -129,7 +129,7 @@ frames are beside it, unchanged, it can be made again from them.
   reloads when it is done. The row is not there when a frame is
   missing or changed, when a frame is neither Bayer nor X-Trans, or
   when sidecars are off, and it waits while another merge runs.
-- `greycard merge again IMG_0001-pano.dng --denoise balanced` merges
+- `lumen merge again IMG_0001-pano.dng --denoise balanced` merges
   the frames again with the learned denoiser on each (`fast`,
   `balanced`, `best`, or `none`). The frames land where they did, to
   the pixel, so the file's edit, crop, and masks still fit; only the

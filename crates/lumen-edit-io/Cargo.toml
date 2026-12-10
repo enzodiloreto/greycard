@@ -1,0 +1,32 @@
+[package]
+name = "lumen-edit-io"
+version.workspace = true
+description = "The edit's files on disk and from elsewhere: the sidecar as an open reads it, Lightroom presets and XMP, RawTherapee profiles, the XMP beside a frame, and the camera profile and look directories"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+log.workspace = true
+lumen-core = { path = "../lumen-core" }
+lumen-edit = { path = "../lumen-edit" }
+thiserror.workspace = true
+roxmltree.workspace = true
+# Where the profile and look directories are on each platform.
+dirs.workspace = true
+# The develop key's hash of the files an edit names.
+blake3.workspace = true
+# The kelvin and Duv of a chromaticity, for a RawTherapee profile's
+# white. Already in the tree through lumen-core.
+rawcolor.workspace = true
+
+[dev-dependencies]
+# The unchecked save beside a frame, a test's alone (`Sidecar::save`).
+lumen-edit = { path = "../lumen-edit", features = ["testing"] }
+# The scratch folder's removal the tests share.
+lumen-core = { path = "../lumen-core", features = ["testing"] }

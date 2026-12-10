@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a raw through greycard's display curve per channel and its AgX,
+"""Render a raw through lumen's display curve per channel and its AgX,
 and through ACES 2.0 and AgX, at matched exposure, for looking at side
 by side.
 
@@ -7,24 +7,24 @@ by side.
     target/venv-ocio/bin/pip install opencolorio numpy tifffile imagecodecs imageio
     git clone --depth 1 https://github.com/sobotka/AgX target/agx
     (Blender's config and luts copied to target/blender-agx, see tools/agx-oracle.py)
-    cargo build --release -p greycard-cli -p greycard-ui
+    cargo build --release -p lumen-cli -p lumen-ui
     target/venv-ocio/bin/python tools/compare-transforms.py OUT_DIR RAW...
 
-Writes, per raw, NAME-off.jpg (greycard, per channel), NAME-agx-
-port.jpg (greycard, AgX), NAME-aces2.jpg (ACES 2.0 SDR Rec.709 from
+Writes, per raw, NAME-off.jpg (lumen, per channel), NAME-agx-
+port.jpg (lumen, AgX), NAME-aces2.jpg (ACES 2.0 SDR Rec.709 from
 OpenColorIO's built-in studio config), NAME-agx.jpg and NAME-agx-
 punchy.jpg (Sobotka's AgX config, sRGB-only), NAME-agx-blender.jpg and
 NAME-agx-blender-punchy.jpg (Blender's wide-gamut AgX, the view "AgX"
 on the sRGB display without and with the look "AgX - Punchy", which is
-what greycard's AgX ports), all at a 1600 long edge and sRGB. The ACES
-and AgX renders start from greycard's own scene-linear Rec.2020
-develop (`greycard develop --output`) and are given the exposure that
-puts their median luminance at greycard's per-channel export's, so
+what lumen's AgX ports), all at a 1600 long edge and sRGB. The ACES
+and AgX renders start from lumen's own scene-linear Rec.2020
+develop (`lumen develop --output`) and are given the exposure that
+puts their median luminance at lumen's per-channel export's, so
 only the transform differs. NAME-agx-blender-punchy-same.jpg is
 Blender's AgX with Punchy as Blender ships it (white relative exposure
 6.5), at the export's own exposure (the finish's baseline of 0.8 stops
 and the AgX mode's own gain, AGX_GAIN below, that puts mid grey where
-per channel has it); greycard's port sets its white at the sensor clip
+per channel has it); lumen's port sets its white at the sensor clip
 instead, so the two differ there by design, and the comparison that
 follows measures the port against Blender's view as shipped: the
 script prints, per frame, the median and 99th percentile of the
@@ -42,16 +42,16 @@ are not one pipeline (the export applies the lens profile and the
 camera's crop and resizes with its output sharpen; the linear develop
 does none of that), so the crop figure is an upper bound that includes
 the misalignment and the quantile figure is blind to it. Nothing is
-written beside the raw: the greycard runs pass --no-sidecars and keep
+written beside the raw: the lumen runs pass --no-sidecars and keep
 their settings under OUT_DIR. A raw already rendered is skipped, and a
 failed or stuck render (ten minutes) is printed and skipped, as is a
-greycard export already there. The binaries are the release build;
-GREYCARD_PROFILE=debug picks the debug one. """ import os, subprocess,
+lumen export already there. The binaries are the release build;
+LUMEN_PROFILE=debug picks the debug one. """ import os, subprocess,
 sys import numpy as np, tifffile, imageio.v3 as iio, PyOpenColorIO as
 o
 
 out, raws = sys.argv[1], sys.argv[2:]
-profile = os.environ.get("GREYCARD_PROFILE", "release")
+profile = os.environ.get("LUMEN_PROFILE", "release")
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.makedirs(out, exist_ok=True)
 xdg = {k: f"{out}/xdg/{k[4:].lower()}" for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME")}
@@ -81,10 +81,10 @@ def through(cfg, src, display, view, img, look=None):
     p.applyRGB(img)
     return np.clip(img, 0, 1)
 # `finish::BASELINE_EXPOSURE`: the stops the export brightens a scene by
-# before its curve, with the sliders at rest; and the gain greycard's AgX
+# before its curve, with the sliders at rest; and the gain lumen's AgX
 # mode applies inside itself so that mid grey lands where the curve per
 # channel puts it, in stops, given to OCIO too. The gain and the white
-# are found at construction in `Agx::blender_punchy` (crates/greycard-render/
+# are found at construction in `Agx::blender_punchy` (crates/lumen-render/
 # src/agx.rs) and cannot be imported here; these are what the test
 # `mid_grey_through_agx_is_per_channels` printed at the commit that set
 # the white at the sensor clip (white relative exposure 3.8721 stops).
@@ -112,10 +112,10 @@ def render(raw):
     for mode, flag in (("off", []), ("agx-port", ["--agx"])):
         if os.path.exists(f"{out}/{name}-{mode}.jpg"):
             continue
-        subprocess.run([f"{root}/target/{profile}/greycard-ui", raw, "--no-sidecars", "--no-display-profile",
+        subprocess.run([f"{root}/target/{profile}/lumen-ui", raw, "--no-sidecars", "--no-display-profile",
                         *flag, "--long-edge", "1600", "--export", f"{out}/{name}-{mode}.jpg"],
                        env=env, check=True, capture_output=True, timeout=600)
-    subprocess.run([f"{root}/target/{profile}/greycard", "develop", raw, "--output", f"{out}/{name}-linear.tif"],
+    subprocess.run([f"{root}/target/{profile}/lumen", "develop", raw, "--output", f"{out}/{name}-linear.tif"],
                    check=True, capture_output=True, timeout=600)
     lin = tifffile.imread(f"{out}/{name}-linear.tif").astype(np.float32) / 65535.0
     os.remove(f"{out}/{name}-linear.tif")

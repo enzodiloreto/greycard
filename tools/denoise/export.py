@@ -7,7 +7,7 @@ The contract the Rust side relies on: input ``packed`` [1, 4, h, w]
 float32, the stabilized mosaic packed R, G1, G2, B at half resolution;
 output ``rgb`` [1, 3, 2h, 2w] float32, stabilized RGB at the mosaic's
 resolution. ``h`` and ``w`` are free. The metadata carries the name and
-version greycard shows.
+version lumen shows.
 """
 
 import argparse
@@ -35,7 +35,7 @@ def export(model, path, version):
         dynamo=False,
     )
     m = onnx.load(path)
-    for key, value in (("greycard.model", "denoise"), ("greycard.version", version)):
+    for key, value in (("lumen.model", "denoise"), ("lumen.version", version)):
         entry = m.metadata_props.add()
         entry.key, entry.value = key, value
     onnx.save(m, path)

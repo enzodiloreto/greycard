@@ -7,8 +7,8 @@
 //! does not read back where a float belongs, so a reader that lets one
 //! through writes a sidecar the editor then refuses.
 
-use greycard_edit::{Edit, Preset, Sidecar};
-use greycard_library::filter::{Cmp, Filter, NumberField, Term, TextField, TextOp};
+use lumen_edit::{Edit, Preset, Sidecar};
+use lumen_library::filter::{Cmp, Filter, NumberField, Term, TextField, TextOp};
 
 /// `edit` writes as JSON and reads back as it was. A mask shape this
 /// build does not know is read and, by design, not written back
@@ -142,12 +142,12 @@ fn term_text(term: &Term) -> Option<String> {
         Term::Flag { is: yes, flag } => format!(
             "flag{}{}",
             is(*yes),
-            greycard_library::filter::flag_name(*flag)
+            lumen_library::filter::flag_name(*flag)
         ),
         Term::Label { is: yes, label } => format!(
             "label{}{}",
             is(*yes),
-            greycard_library::filter::label_name(*label)
+            lumen_library::filter::label_name(*label)
         ),
         Term::Missing(yes) => format!("missing:{}", if *yes { "yes" } else { "no" }),
         Term::HasVersions(yes) => format!("has{}versions", is(*yes)),

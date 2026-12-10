@@ -1,4 +1,4 @@
-"""The variance-stabilizing transform, as greycard-core's ``Vst`` has it.
+"""The variance-stabilizing transform, as lumen-core's ``Vst`` has it.
 
 With the noise model ``var = a x + b`` per channel, the generalized
 Anscombe transform ``2 sqrt(x/a + 3/8 + b/a^2)`` gives every channel unit

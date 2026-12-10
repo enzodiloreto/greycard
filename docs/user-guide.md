@@ -1,6 +1,6 @@
-# greycard user guide
+# lumen user guide
 
-greycard is a raw photo editor for Linux, macOS and Windows. This page
+lumen is a raw photo editor for Linux, macOS and Windows. This page
 gets you installed and started; the chapters below cover each part of
 the editor.
 
@@ -18,12 +18,12 @@ Opening, culling, developing, and exporting.
 |---|---|---|
 | **Operating system** | Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Linux Mint 21, or later), and 2.38 for the AI features (Ubuntu 24.04, Fedora 39, Debian 13); macOS 13.4 or newer; Windows 10 or newer, 64-bit | The same |
 | **Processor** | Any 64-bit Intel or AMD processor; Apple silicon or an Intel Mac; Windows on ARM; ARM64 Linux | The same; for the AI features, see below |
-| **Graphics** | None: greycard draws in software and develops on the CPU, slowly | A GPU with Vulkan (Linux, Windows) or Metal (Mac) |
+| **Graphics** | None: lumen draws in software and develops on the CPU, slowly | A GPU with Vulkan (Linux, Windows) or Metal (Mac) |
 | **Memory** | 8 GB | 16 GB |
 | **Graphics memory** | 4 GB, with fallbacks | 8 GB |
 | **Disk** | 1 GB | 10 GB |
 
-- **Without a GPU** greycard still opens, and says so in the status
+- **Without a GPU** lumen still opens, and says so in the status
   line at the start, once more after the first develop, and in the
   log. A 24 MP frame takes about 14 s on a 2012 quad-core.
 - **On Linux**, the tarball and the AppImage both need glibc 2.35.
@@ -38,7 +38,7 @@ Opening, culling, developing, and exporting.
   `linux-aarch64` AppImage. The AI features run on the CPU alone, and
   the generative remove is greyed. It is a new build and not yet tried
   on a real machine.
-- **A 4 GB card** develops; when it runs short, greycard lets go of
+- **A 4 GB card** develops; when it runs short, lumen lets go of
   what it can make again.
 - **The disk** holds the program (under 200 MB unpacked) and its
   caches: thumbnails up to 300 MB, and previews of your library's
@@ -59,9 +59,9 @@ editor:
 | **Generative remove** | 6.3 GiB, and 16-bit floats in shaders: on NVIDIA, a GTX 16 or RTX 20 series card or newer | 5.5 GB, and 390 MB for **Fast** | Intel Macs, Windows on ARM, ARM64 Linux, machines without a GPU, and older NVIDIA cards |
 
 - **The processor.** The AI features run on ONNX Runtime. The copy
-  that comes with greycard needs AVX2: most Intel Core processors from
+  that comes with lumen needs AVX2: most Intel Core processors from
   2013 on, and AMD's from 2015 on. On an older one, and on Windows on
-  ARM, greycard offers Microsoft's runtime instead (about 9 MB on
+  ARM, lumen offers Microsoft's runtime instead (about 9 MB on
   Linux, 80 MB on Windows) and runs the models on the CPU alone,
   slower ([On an older processor](guide/masks.md#on-an-older-processor),
   [On Windows on ARM](guide/masks.md#on-windows-on-arm)).
@@ -81,53 +81,53 @@ editor:
   ([building.md](building.md)).
 - **Large pictures.** A JPEG, PNG, or TIFF of more than 500 megapixels
   is refused.
-- **Copies or a backup.** greycard never changes a raw file, but it is
+- **Copies or a backup.** lumen never changes a raw file, but it is
   a test build.
-- **On Linux, a file chooser.** greycard asks the desktop's file
+- **On Linux, a file chooser.** lumen asks the desktop's file
   chooser portal, which GNOME, KDE and most desktops run. On a window
   manager such as i3 started without one, install `zenity` (or
-  `kdialog`) and greycard uses it instead, or run the session under
+  `kdialog`) and lumen uses it instead, or run the session under
   `dbus-run-session` with `xdg-desktop-portal` and
   `xdg-desktop-portal-gtk` installed. A folder named on the command
-  line, `greycard-ui ~/Pictures/shoot`, opens without either.
+  line, `lumen-ui ~/Pictures/shoot`, opens without either.
 
 ## Installing
 
 Download the file for your system from the
-[releases page](https://github.com/jessolmstead/greycard/releases).
+[releases page](https://github.com/jessolmstead/lumen/releases).
 
 - **Linux:** unpack the `.tar.gz` and run `sh install.sh` in its
   folder. `sh uninstall.sh` removes it.
-- **Linux, without installing:** `greycard-<version>-linux-x86_64.AppImage`
+- **Linux, without installing:** `lumen-<version>-linux-x86_64.AppImage`
   (`-linux-aarch64` on ARM64) is the editor in one file, nothing to
   unpack. Make it executable (`chmod +x`) and run it, with a folder or
   a raw after it if you like;
-  `--cli` first runs the command line, `greycard`, instead. It needs
+  `--cli` first runs the command line, `lumen`, instead. It needs
   FUSE, which most desktops have; where it is missing, as in many
   containers, add `--appimage-extract-and-run`. It puts nothing in your
   menus or Open with unless your launcher takes in AppImages itself.
   Its settings, cache, and downloaded models are the same ones an
   installed copy uses, so the two can be swapped. It needs the same
   glibc as the tarball ([System requirements](#system-requirements)).
-- **macOS:** open `greycard-<version>-aarch64-macos.dmg`, or
-  `-x86_64-macos.dmg` on an Intel Mac, and drag greycard onto
+- **macOS:** open `lumen-<version>-aarch64-macos.dmg`, or
+  `-x86_64-macos.dmg` on an Intel Mac, and drag lumen onto
   Applications. The app is signed and notarized, so it
-  opens with one question the first time. For the `greycard` command
+  opens with one question the first time. For the `lumen` command
   too, take the `.tar.gz` instead and run `sh install.sh`;
   [testing-on-a-mac.md](testing-on-a-mac.md) has both step by step.
-  With [Homebrew](https://brew.sh), `brew install --cask greycard`
+  With [Homebrew](https://brew.sh), `brew install --cask lumen`
   installs the app and the command, and `brew upgrade` keeps it
   current; a new version reaches Homebrew a little after its release.
-- **Windows:** run `greycard-<version>-x86_64-windows-setup.exe`, or
+- **Windows:** run `lumen-<version>-x86_64-windows-setup.exe`, or
   `-aarch64-windows-setup.exe` on Windows on ARM. It installs for you
   alone, without asking for an administrator: the Start Menu entry,
-  `greycard` on your Path, and greycard in **Open with** for raws. If
+  `lumen` on your Path, and lumen in **Open with** for raws. If
   Windows warns about an unknown publisher, click **More info**, then
   **Run anyway**. Remove it from **Settings > Apps > Installed apps**.
   Your settings, presets, and downloaded models stay either way.
 - **Windows, without installing:** take
-  `greycard-<version>-x86_64-windows.zip` (or `-aarch64-windows.zip`),
-  unpack it anywhere, and run `bin\greycard-ui.exe`.
+  `lumen-<version>-x86_64-windows.zip` (or `-aarch64-windows.zip`),
+  unpack it anywhere, and run `bin\lumen-ui.exe`.
 
 To check a download, put the release's `SHA256SUMS` beside it and run
 `sha256sum -c SHA256SUMS --ignore-missing` there (`shasum -a 256 -c
@@ -141,7 +141,7 @@ SHA256SUMS` on a Mac).
    top of the left pane (or **G**) switch between the grid
    and one frame. The loupe has two modes, **Cull** and **Develop**,
    first in the right panel's tab row. You see the camera's own preview
-   first; greycard's develop replaces it a moment later.
+   first; lumen's develop replaces it a moment later.
 3. **Edit** in the right panel's tabs after **Cull**: **Develop**,
    **Crop**, **Masks** and **Retouch**.
 4. **Export** with **Export...** or **Ctrl+Shift+E**.
@@ -338,7 +338,7 @@ delete sheet.
   monitor's ICC profile by hand. On a wide-gamut screen, colors may
   look too saturated until you do.
 - On a Mac, double-clicking a raw or a `.gcd` in Finder launches
-  greycard but does not open that file.
+  lumen but does not open that file.
 
 ## Reporting a problem
 
@@ -349,8 +349,8 @@ filled in, and it shows the log file in your file manager so you can
 drag it into the form. In the report, include:
 
 1. What you did and what you expected, in a sentence each.
-2. The log. The three runs before are kept as `greycard-ui-1.log`
-   (the latest), `greycard-ui-2.log`, and `greycard-ui-3.log`.
+2. The log. The three runs before are kept as `lumen-ui-1.log`
+   (the latest), `lumen-ui-2.log`, and `lumen-ui-3.log`.
 3. The raw file and the camera model, if a picture renders wrong. This
    is the most useful report you can send.
 
@@ -358,7 +358,7 @@ If the form doesn't work, the logs are here:
 
 | System | Log folder |
 |---|---|
-| Linux | `~/.local/state/greycard` |
-| macOS | `~/Library/Logs/greycard` |
-| Windows | `%LOCALAPPDATA%\greycard\logs` |
+| Linux | `~/.local/state/lumen` |
+| macOS | `~/Library/Logs/lumen` |
+| Windows | `%LOCALAPPDATA%\lumen\logs` |
 

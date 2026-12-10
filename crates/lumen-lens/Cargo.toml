@@ -1,0 +1,31 @@
+[package]
+name = "lumen-lens"
+version.workspace = true
+description = "Lens profiles for lumen: the lensfun database read, fetched on first use, and matched to a file's lens"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+log.workspace = true
+lumen-core = { path = "../lumen-core" }
+roxmltree.workspace = true
+ureq.workspace = true
+bzip2 = "0.6"
+tar.workspace = true
+thiserror.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+# The scratch folder's removal the tests share.
+lumen-core = { path = "../lumen-core", features = ["testing"] }
+
+[features]
+# The count of body lookups, for a test that a caller looks its body
+# up once. Turned on by lumen-engine's dev-dependency only.
+testing = []

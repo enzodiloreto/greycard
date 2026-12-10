@@ -16,20 +16,20 @@ git fetch origin && git checkout origin/master
 ### 1. The GPU against the CPU
 
 Every GPU op and the window's shader are tested against their CPU
-reference. With `GREYCARD_REQUIRE_GPU=1` a test that finds no card
+reference. With `LUMEN_REQUIRE_GPU=1` a test that finds no card
 fails instead of passing empty.
 
 On a Mac (Metal):
 
 ```
-GREYCARD_REQUIRE_GPU=1 cargo test -p greycard-gpu -p greycard-viewport
+LUMEN_REQUIRE_GPU=1 cargo test -p lumen-gpu -p lumen-viewport
 ```
 
 On Windows, once on each backend (PowerShell):
 
 ```
-$env:GREYCARD_REQUIRE_GPU=1; $env:WGPU_BACKEND="dx12"; cargo test -p greycard-gpu -p greycard-viewport
-$env:WGPU_BACKEND="vulkan"; cargo test -p greycard-gpu -p greycard-viewport
+$env:LUMEN_REQUIRE_GPU=1; $env:WGPU_BACKEND="dx12"; cargo test -p lumen-gpu -p lumen-viewport
+$env:WGPU_BACKEND="vulkan"; cargo test -p lumen-gpu -p lumen-viewport
 ```
 
 Every line must end `test result: ok`. A failure is a release blocker
@@ -37,7 +37,7 @@ until it is understood: copy the failing test's output into an issue.
 
 ### 2. The app, by hand
 
-Start it with `cargo run --release -p greycard-ui` and, on a folder of
+Start it with `cargo run --release -p lumen-ui` and, on a folder of
 raws:
 
 - [ ] A raw opens and a slider follows the pointer without a wait.
@@ -52,8 +52,8 @@ raws:
 
 The log must hold no `ERROR` line from the session:
 
-- macOS: `~/Library/Logs/greycard/greycard-ui.log`
-- Windows: `%LOCALAPPDATA%\greycard\logs\greycard-ui.log`
+- macOS: `~/Library/Logs/lumen/lumen-ui.log`
+- Windows: `%LOCALAPPDATA%\lumen\logs\lumen-ui.log`
 
 ## When something fails
 

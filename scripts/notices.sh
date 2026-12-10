@@ -1,6 +1,6 @@
 #!/bin/sh
-# Write THIRD-PARTY-NOTICES, the notices of everything greycard's
-# packages carry that is not greycard's own.
+# Write THIRD-PARTY-NOTICES, the notices of everything lumen's
+# packages carry that is not lumen's own.
 #
 #     scripts/notices.sh [output]      (target/THIRD-PARTY-NOTICES if none)
 #
@@ -17,13 +17,13 @@
 #                                    binaries, Inno Setup's programs
 #                                    in the Windows installer, and the
 #                                    artwork compiled into them
-#   crates/greycard-slint/ui/icons/LICENSE
+#   crates/lumen-slint/ui/icons/LICENSE
 #                                    the interface icons' license, read
 #                                    where the icons are kept
 #   packaging/notices/ported.txt     hand-kept: code ported into
-#                                    greycard, and what is downloaded
+#                                    lumen, and what is downloaded
 #                                    rather than shipped
-#   cargo-about's output             the Rust crates in greycard-ui's
+#   cargo-about's output             the Rust crates in lumen-ui's
 #                                    tree (the command line's is a
 #                                    subset of it), from about.toml and
 #                                    packaging/notices/crates.hbs
@@ -125,7 +125,7 @@ fail() {
 esc=$(printf '\033')
 about() {
     if ! cargo about --color never generate --locked --offline --fail \
-        -m crates/greycard-ui/Cargo.toml -c about.toml \
+        -m crates/lumen-ui/Cargo.toml -c about.toml \
         -o "$2" "$1" 2>"$log"; then
         sed "s/$esc\[[0-9;]*m//g" "$log" >&2
         fail "notices.sh: cargo-about failed; see above"
@@ -226,7 +226,7 @@ done <"$list" >"$extra"
 
 {
     cat packaging/notices/bundled.txt
-    sed 's/^/    /; s/^ *$//' crates/greycard-slint/ui/icons/LICENSE
+    sed 's/^/    /; s/^ *$//' crates/lumen-slint/ui/icons/LICENSE
     cat packaging/notices/ported.txt
     cat "$crates"
     printf '\n================================================================================\n'

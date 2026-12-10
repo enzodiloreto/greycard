@@ -1,6 +1,6 @@
-# Translating greycard
+# Translating lumen
 
-greycard's window can be shown in any language there is a catalog
+lumen's window can be shown in any language there is a catalog
 for. A catalog is one file, in gettext's `.po` format, that every
 gettext editor opens (Poedit, Lokalize, GTranslator, or a text
 editor). The builds carry the catalogs, so a new language reaches
@@ -8,17 +8,17 @@ users with the next release.
 
 ## Adding a language
 
-1. Make `translations/<tag>/LC_MESSAGES/greycard.po`, where `<tag>`
+1. Make `translations/<tag>/LC_MESSAGES/lumen.po`, where `<tag>`
    is the language's code: `de`, `es`, `ja`, or a language and region
    such as `pt_BR` when the region's wording differs. Either let
    gettext make it,
 
    ```sh
-   msginit -l <tag> -i translations/greycard.pot \
-       -o translations/<tag>/LC_MESSAGES/greycard.po
+   msginit -l <tag> -i translations/lumen.pot \
+       -o translations/<tag>/LC_MESSAGES/lumen.po
    ```
 
-   or copy `translations/greycard.pot` there and delete the
+   or copy `translations/lumen.pot` there and delete the
    `#, fuzzy` line above its header.
 2. Fill in the header: `Language: <tag>`, your name in
    `Last-Translator`, and the language's `Plural-Forms` line
@@ -28,12 +28,12 @@ users with the next release.
 3. Translate. An entry left empty shows in English, so a catalog can
    be sent half done. An entry marked fuzzy also shows in English
    until the mark is cleared.
-4. Build and run greycard, pick the language under Settings >
+4. Build and run lumen, pick the language under Settings >
    Interface > Language, and start it again to see the window in it.
 5. Open a pull request with the one file. If your language's name in
    itself is not yet in the Language list, say so in the pull request.
 
-greycard bundles no font. Japanese, Chinese, and Korean take their
+lumen bundles no font. Japanese, Chinese, and Korean take their
 region's typeface from the system's fonts, so shared ideographs keep
 their own forms. Windows and macOS ship these fonts; Linux needs Noto
 Sans CJK installed, from your distribution's package for it

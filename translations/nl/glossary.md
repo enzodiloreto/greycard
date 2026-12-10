@@ -1,4 +1,4 @@
-# Dutch (nl) glossary for greycard's window
+# Dutch (nl) glossary for lumen's window
 
 This is the glossary of a translation a native speaker has read and
 corrected. Corrections to it and to the catalog are welcome.
@@ -21,7 +21,7 @@ Dutch photographers keep the English word, the table says so and why.
 - **Capitalization.** Sentence case, as the English. ALL CAPS section
   headings stay ALL CAPS. Status-line fragments that start lowercase in
   English start lowercase.
-- **Product and data words.** greycard, Lightroom, RawTherapee,
+- **Product and data words.** lumen, Lightroom, RawTherapee,
   darktable, lensfun, GitHub, JPEG, TIFF, PNG, DNG, ICC, EXIF, XMP,
   ONNX Runtime, file names, units (MB, KB, GiB, px, EV, K, s, mired),
   and the search's tokens (`camera:`, `iso>=`) stay as they are.
@@ -136,7 +136,7 @@ Dutch photographers keep the English word, the table says so and why.
 | Snapshot | Momentopname | LrC |
 | History | Historie | LrC |
 | Virtual copy / Version | Virtuele kopie / Versie | LrC |
-| Sidecar | sidecar | kept English: Dutch photographers say "sidecar(-bestand)"; alt. "XMP-bestand" is too narrow (greycard's are .gcd) |
+| Sidecar | sidecar | kept English: Dutch photographers say "sidecar(-bestand)"; alt. "XMP-bestand" is too narrow (lumen's are .gcd) |
 | Edits go (sidecar place row) | Opslaan in | |
 | Rating / stars | Waardering / sterren | LrC |
 | Flag / Pick / Reject / Unflag | Vlag / Markeren / Afwijzen / Vlag verwijderen | LrC "Markering"; "gemarkeerd" for picked |

@@ -27,7 +27,7 @@ for and not yet decided, and an item there is not a yes.
   Mesa's lavapipe, which finds what two vendors hide.
 - Every pipeline op has a CPU reference with a test. A GPU
   implementation is checked against it, never the other way.
-- `greycard-core` never depends on a UI toolkit, a display rendering
+- `lumen-core` never depends on a UI toolkit, a display rendering
   (the curve or look that turns its linear output into a picture), or
   the edit schema. Decoding is rawler's: a camera fix is written
   against upstream and sent there; our fork pin only carries it until

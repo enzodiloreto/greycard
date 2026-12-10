@@ -72,7 +72,7 @@ func draw(scale: CGFloat, to url: URL) {
     accent.setFill()
     tip.fill()
 
-    let words = "Drag greycard into Applications" as NSString
+    let words = "Drag lumen into Applications" as NSString
     let style = NSMutableParagraphStyle()
     style.alignment = .center
     let attributes: [NSAttributedString.Key: Any] = [

@@ -5,8 +5,8 @@
 For the fp16 denoisers against the fp32 ones (§481, §489, §508): each
 pair is the same raw developed by the CLI with the two files,
 
-    greycard -v develop RAW --ai-denoise /path/to/denoise-v20.onnx      -o a.tif
-    greycard -v develop RAW --ai-denoise /path/to/denoise-v20-fp16.onnx -o b.tif
+    lumen -v develop RAW --ai-denoise /path/to/denoise-v20.onnx      -o a.tif
+    lumen -v develop RAW --ai-denoise /path/to/denoise-v20-fp16.onnx -o b.tif
 
 the default output, a 16-bit linear Rec.2020 TIFF. Naming the files by
 path keeps the denoise cache out of it; a path is a file's path, not

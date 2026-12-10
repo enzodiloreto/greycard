@@ -1,8 +1,8 @@
-# Install greycard for one user. No elevation, nothing outside the
+# Install lumen for one user. No elevation, nothing outside the
 # user's own profile. install.cmd and uninstall.cmd are the two ways in;
 # this is the work they both do.
 #
-# Everything lands in %LOCALAPPDATA%\Programs\greycard, which is where
+# Everything lands in %LOCALAPPDATA%\Programs\lumen, which is where
 # a per-user application goes on Windows and is already excluded from
 # the places an administrator locks down. The binaries look for
 # onnxruntime.dll beside themselves and nowhere else, and it finds
@@ -10,7 +10,7 @@
 # bin\ moves as one directory rather than the executables going to one
 # place and the libraries to another.
 #
-# Set GREYCARD_PREFIX to install somewhere else.
+# Set LUMEN_PREFIX to install somewhere else.
 
 [CmdletBinding()]
 param([switch]$Remove)
@@ -18,13 +18,13 @@ param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$target = if ($env:GREYCARD_PREFIX) {
-    $env:GREYCARD_PREFIX
+$target = if ($env:LUMEN_PREFIX) {
+    $env:LUMEN_PREFIX
 } else {
-    Join-Path $env:LOCALAPPDATA 'Programs\greycard'
+    Join-Path $env:LOCALAPPDATA 'Programs\lumen'
 }
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-$shortcut = Join-Path $startMenu 'greycard.lnk'
+$shortcut = Join-Path $startMenu 'lumen.lnk'
 
 # The user's Path lives in the registry as a REG_EXPAND_SZ holding
 # things like %USERPROFILE%\bin. Reading it back through
@@ -77,22 +77,22 @@ public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwIte
 }
 
 if ($Remove) {
-    # A GREYCARD_PREFIX set wrong must not take another folder with it:
+    # A LUMEN_PREFIX set wrong must not take another folder with it:
     # only one holding a binary the install puts there (either, since a
     # removal stopped by the other running may have taken one), and
     # never a drive's root or the user's profile.
     $full = [IO.Path]::GetFullPath($target).TrimEnd('\')
     $root = [IO.Path]::GetPathRoot($full).TrimEnd('\')
-    $ours = (Test-Path (Join-Path $target 'greycard-ui.exe')) -or
-        (Test-Path (Join-Path $target 'greycard.exe'))
+    $ours = (Test-Path (Join-Path $target 'lumen-ui.exe')) -or
+        (Test-Path (Join-Path $target 'lumen.exe'))
     $notOurs = ($full -eq $root) -or ($full -eq "$env:USERPROFILE".TrimEnd('\')) -or
         ((Test-Path $target) -and -not $ours)
     if ($notOurs) {
-        Write-Host "  $target is not a greycard install; nothing removed" -ForegroundColor Yellow
+        Write-Host "  $target is not a lumen install; nothing removed" -ForegroundColor Yellow
         exit 1
     }
 
-    Write-Host "removing greycard from $target"
+    Write-Host "removing lumen from $target"
 
     # The installed copy first; the setup installs none, so over a
     # setup's install the one beside this script does the same work
@@ -125,19 +125,19 @@ if ($Remove) {
             Remove-Item $target -Recurse -Force
             Write-Host "  $target"
         } catch {
-            Write-Host "  $target is in use; close greycard and run this again" -ForegroundColor Yellow
+            Write-Host "  $target is in use; close lumen and run this again" -ForegroundColor Yellow
             exit 1
         }
     }
 
     Write-Host "done. Your settings, presets and cached models are untouched;"
-    Write-Host "they are under %APPDATA%\greycard and %LOCALAPPDATA%\greycard."
+    Write-Host "they are under %APPDATA%\lumen and %LOCALAPPDATA%\lumen."
     exit 0
 }
 
 $source = Join-Path $here 'bin'
-if (-not (Test-Path (Join-Path $source 'greycard-ui.exe'))) {
-    throw "install.ps1: run this from the unpacked greycard archive; there is no bin\greycard-ui.exe beside it."
+if (-not (Test-Path (Join-Path $source 'lumen-ui.exe'))) {
+    throw "install.ps1: run this from the unpacked lumen archive; there is no bin\lumen-ui.exe beside it."
 }
 
 Write-Host "installing into $target"
@@ -145,7 +145,7 @@ Write-Host "installing into $target"
 # Copying over a binary that is running fails partway and leaves the
 # directory half old and half new, so the running one is found first
 # and said so plainly.
-foreach ($name in 'greycard-ui', 'greycard') {
+foreach ($name in 'lumen-ui', 'lumen') {
     if (Get-Process -Name $name -ErrorAction SilentlyContinue) {
         throw "install.ps1: $name is running. Close it and run this again."
     }
@@ -159,12 +159,12 @@ foreach ($name in 'LICENSE', 'THIRD-PARTY-NOTICES', 'README.md', 'register.cmd',
 }
 Get-ChildItem $target -File | ForEach-Object { Write-Host "  $($_.Name)" }
 
-# The Start menu entry. greycard-ui carries its own icon as a resource,
+# The Start menu entry. lumen-ui carries its own icon as a resource,
 # so the shortcut needs no .ico pointed at it.
 New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
 $shell = New-Object -ComObject WScript.Shell
 $link = $shell.CreateShortcut($shortcut)
-$link.TargetPath = Join-Path $target 'greycard-ui.exe'
+$link.TargetPath = Join-Path $target 'lumen-ui.exe'
 $link.WorkingDirectory = $target
 $link.Description = 'A raw editor that gets the light right'
 $link.Save()
@@ -176,7 +176,7 @@ if ($path.Key) {
     $entries = @($path.Value -split ';' | Where-Object { $_ })
     if (-not ($entries | Where-Object { $_.TrimEnd('\') -eq $target.TrimEnd('\') })) {
         $path.Key.SetValue('Path', ((@($entries) + $target) -join ';'), $path.Kind)
-        Write-Host "  put on your Path; open a new terminal to get greycard by name"
+        Write-Host "  put on your Path; open a new terminal to get lumen by name"
         Send-SettingChange
     }
     $path.Key.Close()
@@ -186,5 +186,5 @@ if ($path.Key) {
 Send-AssocChanged
 
 Write-Host ""
-Write-Host "done. greycard is in the Start menu; greycard-ui is the editor and"
-Write-Host "greycard the command line."
+Write-Host "done. lumen is in the Start menu; lumen-ui is the editor and"
+Write-Host "lumen the command line."

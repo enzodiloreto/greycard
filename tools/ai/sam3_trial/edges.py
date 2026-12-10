@@ -1,6 +1,6 @@
 """The iris masks at the frame's own pixels, before and after the
 guided filter the editor puts every model mask through (He, Sun and
-Tang; greycard_core::guided, with the picture's luma as the guide).
+Tang; lumen_core::guided, with the picture's luma as the guide).
 
     python edges.py IRIS_OUT_DIR FULL_DIR OUT.jpg [PHRASE]
 

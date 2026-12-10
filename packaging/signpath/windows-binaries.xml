@@ -17,9 +17,9 @@
   SignPath Foundation's terms ask every signed file to carry the
   project's name and the build's version, checked here: the
   executables get theirs from their version resource
-  (crates/greycard-ui/build.rs and crates/greycard-cli/build.rs, the
+  (crates/lumen-ui/build.rs and crates/lumen-cli/build.rs, the
   version Cargo.toml's), the uninstaller from Inno Setup
-  (packaging/windows/greycard.iss: AppName, AppVersion). The workflow
+  (packaging/windows/lumen.iss: AppName, AppVersion). The workflow
   passes the version as the parameter.
 
   Inno Setup pads the uninstaller's name and version to a fixed width
@@ -36,14 +36,14 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file-set product-name="greycard" product-version="${version}">
-      <include path="greycard-ui.exe" />
-      <include path="greycard.exe" />
+    <pe-file-set product-name="lumen" product-version="${version}">
+      <include path="lumen-ui.exe" />
+      <include path="lumen.exe" />
       <for-each>
         <authenticode-sign />
       </for-each>
     </pe-file-set>
-    <pe-file path="uninstaller.exe" product-name="greycard                                                    " product-version="${version}                                            ">
+    <pe-file path="uninstaller.exe" product-name="lumen                                                    " product-version="${version}                                            ">
       <authenticode-sign />
     </pe-file>
   </zip-file>

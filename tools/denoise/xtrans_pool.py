@@ -10,14 +10,14 @@ compact float16, cut once.
 Frames are known by their index in the sorted list of RAFs under
 ``--raws`` and their EXIF (body, ISO, time), read with exiv2; nothing
 else of them is written. Each RAF is exported by the data tool
-(``greycard-bench``'s ``xtrans_data``) to a scratch directory, windows
+(``lumen-bench``'s ``xtrans_data``) to a scratch directory, windows
 are cut at the canonical phase, Markesteijn's three passes are run on
 them by the same tool, and the trimmed centers go into the pool:
 
 - native: a window's mosaic and Markesteijn of it, the target;
 - exact: Markesteijn of a window twice the side, box-averaged by 2 (the
   scored truth), its mosaic re-made in the trainer;
-- bayer: a ``greycard-denoise-data`` frame's x2 and x3 targets, the
+- bayer: a ``lumen-denoise-data`` frame's x2 and x3 targets, the
   mosaic re-made on X-Trans in the trainer.
 
 A scene is a run of one body's frames less than ten minutes apart. The
@@ -234,8 +234,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("what", choices=["split", "train", "val"])
     p.add_argument("--raws", required=True, help="the X-Trans RAFs, read only")
-    p.add_argument("--bayer", action="append", default=[], help="a greycard-denoise-data export directory")
-    p.add_argument("--tool", required=True, help="greycard-bench's xtrans_data example")
+    p.add_argument("--bayer", action="append", default=[], help="a lumen-denoise-data export directory")
+    p.add_argument("--tool", required=True, help="lumen-bench's xtrans_data example")
     p.add_argument("--wrap", help="a command to run the tool under, such as a nice wrapper")
     p.add_argument("--out", required=True, help="the pool's directory")
     p.add_argument("--scratch", required=True, help="where each frame's export goes for a moment: a disk with room, not a small tmpfs")

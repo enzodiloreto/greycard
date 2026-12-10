@@ -4,9 +4,9 @@
 #     scripts/bump.sh X.Y.Z
 #
 # The fuzz targets are a workspace of their own, and their lockfile
-# pins the greycard crates by version, so a bump of Cargo.toml alone
+# pins the lumen crates by version, so a bump of Cargo.toml alone
 # leaves it stale and CI's `cargo check --locked` on it refuses.
-# This edits the one line, then updates the greycard crates in both
+# This edits the one line, then updates the lumen crates in both
 # lockfiles and nothing else. Review and commit the four files
 # together: Cargo.toml, Cargo.lock, fuzz/Cargo.lock, and the
 # changelog's heading.

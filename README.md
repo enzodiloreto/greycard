@@ -1,20 +1,20 @@
-# greycard
+# lumen
 
 A professional raw photo editor with accurate color, for Linux, macOS
 and Windows. Fast, and open source.
 
-[![greycard editing a mountain landscape: presets and history on the left, the picture in the middle, the histogram and Develop sliders on the right, the filmstrip along the bottom.](docs/images/develop.webp)](https://greycard.org)
+[![lumen editing a mountain landscape: presets and history on the left, the picture in the middle, the histogram and Develop sliders on the right, the filmstrip along the bottom.](docs/images/develop.webp)](https://lumen.org)
 
 I took my favorite parts of every editor I know and built the one I
 wanted to use. I'm a software engineer and a
-[photographer](https://jessolmstead.com), and greycard is already the
+[photographer](https://jessolmstead.com), and lumen is already the
 editor I use for my own work. It's still early, and there's a lot more
 on the [roadmap](docs/roadmap.md). I'm not going to stop until it's a
 complete, battle-tested editor.
 
-**[Download](https://github.com/jessolmstead/greycard/releases/latest)** ·
+**[Download](https://github.com/jessolmstead/lumen/releases/latest)** ·
 [User guide](docs/user-guide.md) ·
-[greycard.org](https://greycard.org)
+[lumen.org](https://lumen.org)
 
 ## Highlights
 
@@ -46,7 +46,7 @@ complete, battle-tested editor.
 - **Merges in the editor.** A bracket to HDR, frames to a panorama, a
   stack to one focus, handheld or not, each a linear DNG that edits
   as a raw.
-- **Export from a script.** `greycard export IMG_0001.CR3 out.jpg`
+- **Export from a script.** `lumen export IMG_0001.CR3 out.jpg`
   writes a frame under its saved edit with no window, no GPU, and no
   desktop, so it runs over SSH; give several frames and a folder for a
   set, and a preset or a long edge as flags
@@ -55,7 +55,7 @@ complete, battle-tested editor.
   included, so frames open quickly and sliders update as you drag. The layout will feel at home if you're coming
   from Lightroom Classic. Lightroom presets load, and a Lightroom
   catalog comes across with its ratings, edits and collections.
-- **The best open source algorithms.** greycard is GPL, so parts of the
+- **The best open source algorithms.** lumen is GPL, so parts of the
   pipeline come straight from darktable and RawTherapee, credited in
   each file.
 
@@ -89,20 +89,20 @@ Hasselblad X2D 100C, and GoPro HERO9 Black raws.
 ## Install
 
 Download your system's file from the
-[releases page](https://github.com/jessolmstead/greycard/releases/latest).
+[releases page](https://github.com/jessolmstead/lumen/releases/latest).
 Unpack it, unless it's the Windows setup, which you just run.
 
 - **Linux:** `sh install.sh`, or take the `.AppImage` instead, make it
   executable and run it (it needs FUSE, or `--appimage-extract-and-run`).
   The `aarch64` files are for ARM64.
-- **macOS:** `brew install --cask greycard` with
-  [Homebrew](https://brew.sh), which adds the `greycard` command too.
-  Or open the `.dmg` and drag greycard to Applications (Apple silicon
+- **macOS:** `brew install --cask lumen` with
+  [Homebrew](https://brew.sh), which adds the `lumen` command too.
+  Or open the `.dmg` and drag lumen to Applications (Apple silicon
   or Intel, macOS 13.4 or newer); the `.tar.gz`'s `sh install.sh` also
   adds the command. [Step by step](docs/testing-on-a-mac.md).
 - **Windows:** run the `-setup.exe`, which needs no administrator.
   The `.zip` is the portable build: unpack it and run
-  `bin\greycard-ui.exe`. The `aarch64-windows` files are for Windows
+  `bin\lumen-ui.exe`. The `aarch64-windows` files are for Windows
   on ARM.
 
 You'll want a GPU with Vulkan, or Metal on a Mac. Without one it
@@ -124,7 +124,7 @@ Committer, reviewer, and approver:
 work comes in as a pull request, and I review each one before it's
 merged.
 
-Privacy: greycard has no accounts, telemetry, or analytics. On its
+Privacy: lumen has no accounts, telemetry, or analytics. On its
 own it does one thing over the network: once a day at launch it asks
 GitHub whether there's a newer release, and you can turn that off in
 Settings. Everything else it downloads (AI models, the lens database,
@@ -135,19 +135,19 @@ prefilled GitHub issue in your browser and sends nothing itself.
 
 Bugs, feature requests, things you love or hate: please tell me. Use
 **Report a problem...** at the bottom of the left panel, or
-[open an issue](https://github.com/jessolmstead/greycard/issues/new/choose).
+[open an issue](https://github.com/jessolmstead/lumen/issues/new/choose).
 A raw that renders wrong, with the camera model, is the most useful
 thing you can send.
 
 ## Support
 
-greycard is free and stays free. Donations are helpful but never
+lumen is free and stays free. Donations are helpful but never
 expected: [ko-fi.com/jessolmstead](https://ko-fi.com/jessolmstead).
 
 ## More
 
 - [User guide](docs/user-guide.md)
-- [Where greycard fits](docs/where-greycard-fits.md) next to Lightroom,
+- [Where lumen fits](docs/where-lumen-fits.md) next to Lightroom,
   Capture One, darktable, RawTherapee, and others
 - [Changelog](docs/changelog.md)
 - [Design notes](docs/notes.md)

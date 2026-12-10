@@ -26,10 +26,10 @@
 # ARM64 runner (Visual Studio 2022 with the ARM64 toolset, and Git
 # Bash). It builds the same two binaries natively and ships no ONNX
 # Runtime or Dawn: pyke's one ARM64 Windows build carries DirectML,
-# which greycard does not use, and none carries WebGPU, so there is
+# which lumen does not use, and none carries WebGPU, so there is
 # nothing to make our runtime from. The leg skips that step (its
 # matrix row says runtime: none), and the models run on Microsoft's
-# CPU-only runtime, which greycard offers to fetch on first use.
+# CPU-only runtime, which lumen offers to fetch on first use.
 # Package.sh takes the Visual C++ runtime from the arm64
 # redistributable there. The leg is new and nobody has run its
 # package on a Windows ARM machine yet, so it may fail without
@@ -71,7 +71,7 @@
 # branch.
 #
 # Each Windows leg also builds an installer from the zip's own staging
-# directory, greycard-<version>-<arch>-windows-setup.exe, with Inno
+# directory, lumen-<version>-<arch>-windows-setup.exe, with Inno
 # Setup 7 fetched pinned and checked (the images carry an Inno Setup 6
 # of whatever version they were built with), installs and uninstalls
 # it on the runner, and attaches it beside the zip, which stays.
@@ -96,8 +96,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # The build shows the plain version, no commit, even when the
-  # checkout cannot see the tag (crates/greycard-version).
-  GREYCARD_RELEASE: "1"
+  # checkout cannot see the tag (crates/lumen-version).
+  LUMEN_RELEASE: "1"
 
 jobs:
   version:
@@ -277,7 +277,7 @@ jobs:
       # fails fails the step, rather than giving grep nothing to find.
       - name: No JPEG XS decoder in the dependency tree
         run: |
-          tree=$(cargo tree --locked -p greycard-ui -p greycard-cli -e features -i rawler)
+          tree=$(cargo tree --locked -p lumen-ui -p lumen-cli -e features -i rawler)
           if grep -q jpegxs <<<"$tree"; then
             echo "rawler's jpegxs feature is on in the release build"
             exit 1
@@ -313,7 +313,7 @@ jobs:
       # --locked: the lockfile is committed, and one dependency is
       # pinned to a git revision. A release builds what it says it does.
       - name: Build
-        run: cargo build --locked --release -p greycard-ui -p greycard-cli
+        run: cargo build --locked --release -p lumen-ui -p lumen-cli
 
       # Checked on what was built: neither binary may name ONNX Runtime
       # or Dawn as a library to load at exec, or a processor without
@@ -328,7 +328,7 @@ jobs:
             sysroot=$(cygpath -u "$sysroot")
           fi
           readobj="$sysroot/lib/rustlib/$host/bin/llvm-readobj"
-          for bin in target/release/greycard target/release/greycard-ui; do
+          for bin in target/release/lumen target/release/lumen-ui; do
             if [ "$RUNNER_OS" = macOS ]; then
               needed=$(otool -L "$bin")
             elif [ "$RUNNER_OS" = Windows ]; then
@@ -371,7 +371,7 @@ jobs:
         env:
           RUNTIME: ${{ matrix.runtime }}
         run: |
-          sh scripts/glibc-floor.sh 2.35 target/release/greycard target/release/greycard-ui
+          sh scripts/glibc-floor.sh 2.35 target/release/lumen target/release/lumen-ui
           if [ "$RUNTIME" = cpu ]; then
             sh scripts/glibc-floor.sh 2.38 target/release/libonnxruntime.so
           else
@@ -390,7 +390,7 @@ jobs:
       # decoder in it carries the text and one without it does not.
       - name: No JPEG XS decoder in the binaries
         run: |
-          for bin in target/release/greycard target/release/greycard-ui; do
+          for bin in target/release/lumen target/release/lumen-ui; do
             if [ -f "$bin.exe" ]; then bin="$bin.exe"; fi
             test -f "$bin"
             if grep -qa 'JPEG XS' "$bin"; then
@@ -450,7 +450,7 @@ jobs:
           security list-keychains -d user -s "$keychain" \
             $(security list-keychains -d user | tr -d '"')
           printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
-          xcrun notarytool store-credentials greycard \
+          xcrun notarytool store-credentials lumen \
             --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" \
             --issuer "$NOTARY_ISSUER_ID" --keychain "$keychain"
           rm "$RUNNER_TEMP/notary.p8"
@@ -462,7 +462,7 @@ jobs:
           fi
           {
             echo "MACOS_SIGN_IDENTITY=$identity"
-            echo "MACOS_NOTARY_PROFILE=greycard"
+            echo "MACOS_NOTARY_PROFILE=lumen"
             echo "MACOS_NOTARY_KEYCHAIN=$keychain"
           } >> "$GITHUB_ENV"
 
@@ -556,7 +556,7 @@ jobs:
 
       - name: What is in the package
         env:
-          ARCHIVE: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}.${{ matrix.ext }}
+          ARCHIVE: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}.${{ matrix.ext }}
         # Git for Windows brings no unzip, so the zip is listed through
         # PowerShell, the same way scripts/zip.ps1 wrote it.
         run: |
@@ -574,11 +574,11 @@ jobs:
       - name: The package starts
         if: matrix.package == 'aarch64-linux'
         env:
-          STAGE: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}
+          STAGE: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}
         run: |
-          "$STAGE/bin/greycard" --version
-          "$STAGE/bin/greycard-ui" --version
-          XDG_DATA_HOME="$RUNNER_TEMP/data" "$STAGE/bin/greycard" models 2>"$RUNNER_TEMP/models.err"
+          "$STAGE/bin/lumen" --version
+          "$STAGE/bin/lumen-ui" --version
+          XDG_DATA_HOME="$RUNNER_TEMP/data" "$STAGE/bin/lumen" models 2>"$RUNNER_TEMP/models.err"
           cat "$RUNNER_TEMP/models.err" >&2
           if grep -q 'AI features are off' "$RUNNER_TEMP/models.err"; then
             exit 1
@@ -591,7 +591,7 @@ jobs:
         if: runner.os != 'Windows' && matrix.package != 'aarch64-linux'
         with:
           name: package-${{ matrix.package }}
-          path: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}.${{ matrix.ext }}
+          path: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}.${{ matrix.ext }}
           if-no-files-found: error
           # The release below is the copy that matters; this one only
           # has to outlive the workflow run.
@@ -621,13 +621,13 @@ jobs:
           artifact-configuration: windows-setup
           version: ${{ needs.version.outputs.version }}
           name: signpath-${{ matrix.package }}-setup
-          path: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
+          path: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
           output: target/signpath/setup
 
       - name: The installer, signed
         if: steps.signing.outputs.policy
         env:
-          SETUP: greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
+          SETUP: lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
         run: cp "target/signpath/setup/$SETUP" "target/dist/$SETUP"
 
       # Installed and uninstalled here, with every file, the Start menu
@@ -638,7 +638,7 @@ jobs:
       - name: The installer, installed and uninstalled
         if: runner.os == 'Windows'
         env:
-          SETUP: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
+          SETUP: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
           VERSION: ${{ needs.version.outputs.version }}
           SIGNING: ${{ steps.signing.outputs.policy }}
         run: |
@@ -653,7 +653,7 @@ jobs:
         if: runner.os == 'Windows'
         with:
           name: package-${{ matrix.package }}
-          path: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}.zip
+          path: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -661,7 +661,7 @@ jobs:
         if: runner.os == 'Windows'
         with:
           name: package-${{ matrix.package }}-setup
-          path: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
+          path: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}-setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -671,7 +671,7 @@ jobs:
       - name: What is in the disk image
         if: runner.os == 'macOS'
         env:
-          DMG: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}.dmg
+          DMG: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}.dmg
         run: |
           hdiutil verify "$DMG"
           mnt=$(mktemp -d)
@@ -681,16 +681,16 @@ jobs:
           # plain window, and nothing else would say so.
           test -f "$mnt/.DS_Store"
           test -f "$mnt/.background/background.tiff"
-          test -f "$mnt/greycard.app/Contents/Resources/THIRD-PARTY-NOTICES"
-          spctl --assess --type execute --verbose=2 "$mnt/greycard.app"
-          "$mnt/greycard.app/Contents/MacOS/greycard" --version
+          test -f "$mnt/lumen.app/Contents/Resources/THIRD-PARTY-NOTICES"
+          spctl --assess --type execute --verbose=2 "$mnt/lumen.app"
+          "$mnt/lumen.app/Contents/MacOS/lumen" --version
           hdiutil detach -quiet "$mnt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: runner.os == 'macOS'
         with:
           name: package-${{ matrix.package }}-dmg
-          path: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}.dmg
+          path: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}.dmg
           if-no-files-found: error
           retention-days: 7
 
@@ -698,7 +698,7 @@ jobs:
       # file to download, make executable and run, for a tester who
       # would rather not install anything. Built from the tarball's own
       # staging directory, so the two carry the same files. Its name,
-      # greycard-<version>-linux-<arch>, is the path appimage.sh prints
+      # lumen-<version>-linux-<arch>, is the path appimage.sh prints
       # last, so the steps below take it from there.
       - name: AppImage
         id: appimage
@@ -733,7 +733,7 @@ jobs:
         if: matrix.package == 'aarch64-linux'
         with:
           name: package-${{ matrix.package }}
-          path: target/dist/greycard-${{ needs.version.outputs.version }}-${{ matrix.package }}.${{ matrix.ext }}
+          path: target/dist/lumen-${{ needs.version.outputs.version }}-${{ matrix.package }}.${{ matrix.ext }}
           if-no-files-found: error
           retention-days: 7
 
@@ -793,7 +793,7 @@ jobs:
             exit 1
           fi
           cat target/dist/release-notes.md
-          ls -l target/dist/greycard-*
+          ls -l target/dist/lumen-*
 
       # SHA256SUMS over the files the next step uploads, by the same
       # globs, in sha256sum's own format so that `sha256sum -c
@@ -807,11 +807,11 @@ jobs:
         run: |
           shopt -s failglob
           sha256sum -- \
-            greycard-"$VERSION"-*.tar.gz \
-            greycard-"$VERSION"-*.zip \
-            greycard-"$VERSION"-*.AppImage \
-            greycard-"$VERSION"-*.dmg \
-            greycard-"$VERSION"-*-setup.exe > SHA256SUMS
+            lumen-"$VERSION"-*.tar.gz \
+            lumen-"$VERSION"-*.zip \
+            lumen-"$VERSION"-*.AppImage \
+            lumen-"$VERSION"-*.dmg \
+            lumen-"$VERSION"-*-setup.exe > SHA256SUMS
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
 
@@ -820,17 +820,17 @@ jobs:
         with:
           files: |
             target/dist/SHA256SUMS
-            target/dist/greycard-${{ needs.version.outputs.version }}-*.tar.gz
-            target/dist/greycard-${{ needs.version.outputs.version }}-*.zip
-            target/dist/greycard-${{ needs.version.outputs.version }}-*.AppImage
-            target/dist/greycard-${{ needs.version.outputs.version }}-*.dmg
-            target/dist/greycard-${{ needs.version.outputs.version }}-*-setup.exe
+            target/dist/lumen-${{ needs.version.outputs.version }}-*.tar.gz
+            target/dist/lumen-${{ needs.version.outputs.version }}-*.zip
+            target/dist/lumen-${{ needs.version.outputs.version }}-*.AppImage
+            target/dist/lumen-${{ needs.version.outputs.version }}-*.dmg
+            target/dist/lumen-${{ needs.version.outputs.version }}-*-setup.exe
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
           body_path: target/dist/release-notes.md
 
   site:
-    name: rebuild greycard.org
+    name: rebuild lumen.org
     needs: release
     runs-on: ubuntu-24.04
     steps:

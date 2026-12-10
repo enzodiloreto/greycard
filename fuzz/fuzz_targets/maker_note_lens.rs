@@ -9,7 +9,7 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    if let Ok(Some(name)) = greycard_core::decode::maker_note_lens_bytes(data) {
+    if let Ok(Some(name)) = lumen_core::decode::maker_note_lens_bytes(data) {
         assert_eq!(name.trim(), name);
         assert!(name.bytes().all(|b| b == b' ' || b.is_ascii_graphic()));
         assert!(name.bytes().any(|b| b.is_ascii_alphabetic()));

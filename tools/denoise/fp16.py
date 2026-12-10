@@ -3,11 +3,11 @@
     python fp16.py OUT_DIR MODEL.onnx [MODEL.onnx ...]
 
 Each input must be a denoiser file the registry
-(`crates/greycard-ai/src/registry.rs`) pins, byte for byte, so an fp16
-file is always made from what greycard ships. The weights and the
+(`crates/lumen-ai/src/registry.rs`) pins, byte for byte, so an fp16
+file is always made from what lumen ships. The weights and the
 arithmetic inside go to fp16; the input `packed` and the output `rgb`
 stay float32 (`keep_io_types`), so the Rust side feeds and reads them
-as it does the fp32 files, and the `greycard.*` metadata carries over.
+as it does the fp32 files, and the `lumen.*` metadata carries over.
 Each file is written to OUT_DIR as `denoise-vNN-fp16.onnx`, and its
 size and sha256 are printed for the registry.
 
@@ -28,7 +28,7 @@ import warnings
 import onnx
 from onnxconverter_common import float16
 
-REGISTRY = pathlib.Path(__file__).resolve().parents[2] / "crates/greycard-ai/src/registry.rs"
+REGISTRY = pathlib.Path(__file__).resolve().parents[2] / "crates/lumen-ai/src/registry.rs"
 FLOAT = onnx.TensorProto.FLOAT
 
 

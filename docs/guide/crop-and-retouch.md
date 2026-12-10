@@ -85,7 +85,7 @@ In **ROTATE**:
 
 - **Level** gives you a ruler. Drag along something in the picture
   that should be level or upright, such as a horizon or a wall. The
-  picture turns to straighten it. greycard takes whichever is nearer:
+  picture turns to straighten it. lumen takes whichever is nearer:
   level or upright.
 - **Auto level** does the same by itself: it finds the longest straight
   line near level or upright, a horizon or a wall, and turns the
@@ -124,7 +124,7 @@ The guide finds them for you:
    up (or straight across), such as the side of a building.
 3. Drag a second line along another such edge, away from the first.
 
-greycard sets the angle and the tilt so that both lines run true. If
+lumen sets the angle and the tilt so that both lines run true. If
 the two lines tell it nothing (the same line twice, for example), the
 status line says "the guide needs two different lines" and the tool
 stays in your hand. Escape puts **Level** or a guide down.
@@ -195,7 +195,7 @@ distance on a wheel. Ctrl with the wheel still zooms. To move the
 picture without putting the tool down, as when working over dust at
 200%, hold **Space** or **Shift** and drag.
 
-For **Heal** and **Clone**, greycard chooses where to copy from. To
+For **Heal** and **Clone**, lumen chooses where to copy from. To
 change it, choose the repair in the list with the tool in hand. Two
 pins show the repair and its source, joined by a line. Drag the source
 pin to copy from somewhere else, or the repair's pin to move the
@@ -237,7 +237,7 @@ area, and the status line says when it is working ("the fill model is
 at work on Fill 3").
 
 The model downloads the first time you choose **Fill**: about 210 MB,
-once. greycard shows you its license first. If a sidecar with a fill
+once. lumen shows you its license first. If a sidecar with a fill
 opens on a machine without the model, the area is left as it was until
 the model is downloaded, and the status line says so.
 
@@ -279,7 +279,7 @@ needs, 6.3 GiB: the tooltip says "Needs 6.3 GiB VRAM, 4.0 available.
 Use Patch." with your card's figure, a new Fill is **Patch**, and a
 Fill already marked Fast or Best is left as it was. A card big enough
 but busy right now (another program holding its memory) leaves the
-fill as it was too, once greycard has let go of what it can, and the
+fill as it was too, once lumen has let go of what it can, and the
 status line says the same sentence with the memory free. An export
 of the frame is not written on a card too small, and says the same; on
 a busy card it lets go and waits a little, and is written if the card

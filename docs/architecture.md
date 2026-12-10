@@ -9,12 +9,12 @@ crate or a stage moves, this page moves with it.
 
 Start here, in this order:
 
-1. `crates/greycard-engine/src/stages.rs`: what a develop runs.
-2. `crates/greycard-engine/src/walk.rs`: how it runs, and what it keeps.
-3. `crates/greycard-engine/src/worker/mod.rs`: the jobs and outcomes.
-4. `crates/greycard-ui/src/panel/startup.rs`: the window built, the
+1. `crates/lumen-engine/src/stages.rs`: what a develop runs.
+2. `crates/lumen-engine/src/walk.rs`: how it runs, and what it keeps.
+3. `crates/lumen-engine/src/worker/mod.rs`: the jobs and outcomes.
+4. `crates/lumen-ui/src/panel/startup.rs`: the window built, the
    worker with it.
-5. `crates/greycard-ui/src/panel/deliver.rs`: the window's answer to
+5. `crates/lumen-ui/src/panel/deliver.rs`: the window's answer to
    each outcome.
 
 ## 1. The crates and the layer rule
@@ -25,37 +25,37 @@ as its `Cargo.toml` has them; test-only dependencies are left out.
 
 | Crate | Owns | Depends on |
 |---|---|---|
-| `greycard-core` | Decode (rawler behind `decode::Decoder`), every develop op's CPU reference, color, DCP profiles, the linear DNG writer, EXIF, registration and stacking, and the HDR merge | none |
-| `greycard-edit` | The edit schema in physical units, its sections, migrations, the sidecar and its history, versions, sync, and the `Loader` trait for profiles and looks | core |
-| `greycard-edit-io` | Other tools' files read into the edit (Lightroom, RawTherapee, XMP), preset import, the profile and look stores (`Stores`), and a frame's sidecar as an open reads it (`on_disk`) | core, edit |
-| `greycard-lens` | The lensfun database and Adobe's `.lcp` files, fetched and matched to a frame | core |
-| `greycard-gpu` | The device versions of core's ops (CA, demosaic, lens, local contrast, dehaze, sharpen), each held to its reference, and the `Context` a device's owner lends the engine | core |
-| `greycard-ai` | ONNX Runtime, the model store and registry, the learned masks, the learned denoiser, and the fill | core |
-| `greycard-match` | The camera match's fit: the maker's look from the JPEG a raw carries | core |
-| `greycard-render` | A developed frame made into a picture or a file: the CPU finish the shader is held to, AgX, the profile tone curve, the output sharpen, the masks' detail bands, geometry, the border, the watermark, and the export (JPEG, PNG, 16-bit TIFF, and lossless WebP) | core, edit |
-| `greycard-library` | The SQLite index, the roots, the thumbnail cache, collections, stacks and their carried copies, the catalog import, and a sidecar held or noted from disk | core, edit, edit-io |
-| `greycard-viewport` | The viewport's shader and its renderer, the scopes' binning, the monitor's display table, and the device's loss flag; no Slint type | core, edit, gpu, render |
-| `greycard-engine` | The stage list and the walk, the worker and its jobs, the reduced develop, the thumbnail pool, the previews, the edit's pictures, the models' side, the export queue, sheet, and headless run, the settings subset, and the camera match's runner and the measurement runners over the export's develop | core, edit, edit-io, lens, gpu, render, ai, match, library |
-| `greycard-slint` | The `.slint` files compiled to Rust, a crate of its own so a change to the editor's code does not recompile them | none |
-| `greycard-version` | The build's version and its label, the commit stamped by the build script, a crate of its own so a new commit recompiles only the two binaries' crates | none |
-| `greycard-i18n-probe` | A test of the window's translation mechanism on a catalog of its own: one `.slint` component, one French `.po`, select and read; never shipped (`publish = false`) | none |
-| `greycard-ui` | The editor: the window, its `State`, the panels and sheets; a library target of its windowless modules beside the `greycard-ui` binary | core, edit, edit-io, lens, gpu, render, ai, library, match, engine, viewport, slint, version |
-| `greycard-cli` | The `greycard` binary: `develop`, `export`, `merge`, `library`, `models`, `lenses`, and the rest | core, edit, edit-io, lens, gpu, ai, library, engine, version |
-| `greycard-bench` | The demosaic benchmark and the denoiser's training data | core, ai |
+| `lumen-core` | Decode (rawler behind `decode::Decoder`), every develop op's CPU reference, color, DCP profiles, the linear DNG writer, EXIF, registration and stacking, and the HDR merge | none |
+| `lumen-edit` | The edit schema in physical units, its sections, migrations, the sidecar and its history, versions, sync, and the `Loader` trait for profiles and looks | core |
+| `lumen-edit-io` | Other tools' files read into the edit (Lightroom, RawTherapee, XMP), preset import, the profile and look stores (`Stores`), and a frame's sidecar as an open reads it (`on_disk`) | core, edit |
+| `lumen-lens` | The lensfun database and Adobe's `.lcp` files, fetched and matched to a frame | core |
+| `lumen-gpu` | The device versions of core's ops (CA, demosaic, lens, local contrast, dehaze, sharpen), each held to its reference, and the `Context` a device's owner lends the engine | core |
+| `lumen-ai` | ONNX Runtime, the model store and registry, the learned masks, the learned denoiser, and the fill | core |
+| `lumen-match` | The camera match's fit: the maker's look from the JPEG a raw carries | core |
+| `lumen-render` | A developed frame made into a picture or a file: the CPU finish the shader is held to, AgX, the profile tone curve, the output sharpen, the masks' detail bands, geometry, the border, the watermark, and the export (JPEG, PNG, 16-bit TIFF, and lossless WebP) | core, edit |
+| `lumen-library` | The SQLite index, the roots, the thumbnail cache, collections, stacks and their carried copies, the catalog import, and a sidecar held or noted from disk | core, edit, edit-io |
+| `lumen-viewport` | The viewport's shader and its renderer, the scopes' binning, the monitor's display table, and the device's loss flag; no Slint type | core, edit, gpu, render |
+| `lumen-engine` | The stage list and the walk, the worker and its jobs, the reduced develop, the thumbnail pool, the previews, the edit's pictures, the models' side, the export queue, sheet, and headless run, the settings subset, and the camera match's runner and the measurement runners over the export's develop | core, edit, edit-io, lens, gpu, render, ai, match, library |
+| `lumen-slint` | The `.slint` files compiled to Rust, a crate of its own so a change to the editor's code does not recompile them | none |
+| `lumen-version` | The build's version and its label, the commit stamped by the build script, a crate of its own so a new commit recompiles only the two binaries' crates | none |
+| `lumen-i18n-probe` | A test of the window's translation mechanism on a catalog of its own: one `.slint` component, one French `.po`, select and read; never shipped (`publish = false`) | none |
+| `lumen-ui` | The editor: the window, its `State`, the panels and sheets; a library target of its windowless modules beside the `lumen-ui` binary | core, edit, edit-io, lens, gpu, render, ai, library, match, engine, viewport, slint, version |
+| `lumen-cli` | The `lumen` binary: `develop`, `export`, `merge`, `library`, `models`, `lenses`, and the rest | core, edit, edit-io, lens, gpu, ai, library, engine, version |
+| `lumen-bench` | The demosaic benchmark and the denoiser's training data | core, ai |
 | `ort-dylib` | A build tool: makes the ONNX Runtime shared library `scripts/ort-dylib.sh` installs | none |
-| `greycard-fuzz` | The fuzz targets over every reader of outside text, a workspace of its own (`fuzz/`) | core, edit, edit-io, library |
+| `lumen-fuzz` | The fuzz targets over every reader of outside text, a workspace of its own (`fuzz/`) | core, edit, edit-io, library |
 
 The layers, each crate naming only crates on rows below its own:
 
 ```
-5   greycard-ui                               greycard-cli
-4   greycard-viewport                         greycard-engine
-3                       greycard-library
-2   greycard-render     greycard-edit-io
-1   greycard-edit   greycard-gpu   greycard-ai   greycard-lens   greycard-match
-0   greycard-core   (rawler, rawcolor)        greycard-slint (Slint)   greycard-version
+5   lumen-ui                               lumen-cli
+4   lumen-viewport                         lumen-engine
+3                       lumen-library
+2   lumen-render     lumen-edit-io
+1   lumen-edit   lumen-gpu   lumen-ai   lumen-lens   lumen-match
+0   lumen-core   (rawler, rawcolor)        lumen-slint (Slint)   lumen-version
 
-    tools: greycard-bench (core, ai), ort-dylib, greycard-i18n-probe,
+    tools: lumen-bench (core, ai), ort-dylib, lumen-i18n-probe,
            fuzz/ (core, edit, edit-io, library)
 ```
 
@@ -76,23 +76,23 @@ The rules, in prose:
   UI (§72).
 - **The engine is over render and lent a device, never makes one.**
   Whoever owns a wgpu device and queue hands them over
-  (`Worker::set_gpu`), and the worker builds its `greycard_gpu::Context`
+  (`Worker::set_gpu`), and the worker builds its `lumen_gpu::Context`
   on them on its own thread (`Context::from_device`); without one,
   every stage runs on the CPU (§454).
 - **The viewport is over gpu and render** and holds no Slint type:
   what the device gives back is a plain `Rgba8`, and the window makes
   Slint's picture of it (§509). Nothing outside it reads the WGSL.
 - **The window is on everything below it**, and the only crate that
-  names Slint besides `greycard-slint`.
+  names Slint besides `lumen-slint`.
 - **The command line is on the engine and has no window**: no
   viewport, no Slint.
 
-A test, `crates/greycard-core/tests/layering.rs`, holds the rule: it
+A test, `crates/lumen-core/tests/layering.rs`, holds the rule: it
 fails when `cargo metadata` and the table above part ways in either
 direction, and when the window names core's develop outside its tests.
 
 A crate the log lists do not name (`OURS` in
-`crates/greycard-ui/src/log.rs` and `crates/greycard-cli/src/log.rs`)
+`crates/lumen-ui/src/log.rs` and `crates/lumen-cli/src/log.rs`)
 logs at warn only; one whose info lines matter joins the lists.
 
 The root `Cargo.toml` patches three projects to forks of ours, rawler
@@ -111,9 +111,9 @@ runners' flags into their options (`runners.rs`).
 ## 2. The develop, stage by stage
 
 Every develop of an edit is one list of steps,
-`greycard_engine::stages::stages`, derived from the edit, the frame's
+`lumen_engine::stages::stages`, derived from the edit, the frame's
 facts, and the `Purpose` (the viewport, an export, the reduced
-picture, what the models see, a prefetch, a merge's frame). `greycard_engine::walk::walk`
+picture, what the models see, a prefetch, a merge's frame). `lumen_engine::walk::walk`
 runs it. `walk::plan` places a step on the device only for the
 viewport, the prefetch, and an export with a device lent: the CA, the
 lens, and a demosaic with a device version
@@ -123,37 +123,37 @@ An export's run of the Detail section, the dehaze, and the sharpen
 writes full floats and is read back for the CPU's finish. Everything
 else, and an export with no device, runs the CPU reference.
 
-The decode comes first and is not a step: `greycard_core::decode`
+The decode comes first and is not a step: `lumen_core::decode`
 reads a raw through `RawlerDecoder` into a `RawFrame`, or a picture
-through `greycard_core::picture`; `stages::needs` says what the decode
+through `lumen_core::picture`; `stages::needs` says what the decode
 must give, and the list is made from its `Facts`.
 
 | Step | What | Crate and code | Device twin and its test |
 |---|---|---|---|
 | `Prepare` | Levels, crop, the DNG's mosaic opcodes (gain maps, bad-pixel lists), hot pixels, the noise measured, white balance as gains in camera space, and highlight reconstruction | core, `develop::prepare_with` (`develop/gain_map.rs`, `develop/bad_pixels.rs`, `develop/hotpixels.rs`, `develop/highlights.rs`) | none |
-| `Ca` | Lateral chromatic aberration on the mosaic | core, `develop/ca.rs` | `ca.wgsl`; `crates/greycard-gpu/tests/ca.rs` |
-| `Demosaic` | Mosaic to camera RGB | core, `demosaic_prepared` (`rcd.rs`, `amaze.rs`, `vng4.rs`, `xtrans.rs`, `dual.rs`) | `amaze.wgsl`, `rcd.wgsl`, `vng4.wgsl`, `dual.wgsl` (Bayer; X-Trans stays on the CPU); `crates/greycard-gpu/tests/amaze.rs` and `demosaic.rs` |
+| `Ca` | Lateral chromatic aberration on the mosaic | core, `develop/ca.rs` | `ca.wgsl`; `crates/lumen-gpu/tests/ca.rs` |
+| `Demosaic` | Mosaic to camera RGB | core, `demosaic_prepared` (`rcd.rs`, `amaze.rs`, `vng4.rs`, `xtrans.rs`, `dual.rs`) | `amaze.wgsl`, `rcd.wgsl`, `vng4.wgsl`, `dual.wgsl` (Bayer; X-Trans stays on the CPU); `crates/lumen-gpu/tests/amaze.rs` and `demosaic.rs` |
 | `Bin` | In place of the demosaic, for the reduced develop | core, `develop/reduced.rs` | none |
 | `Learned` | In place of the demosaic: the learned denoiser's network and a plain demosaic beside it | ai, through the walk's `Models` (`worker/base.rs`) | ONNX Runtime's own providers |
-| `Denoise` | The profiled denoise on camera RGB | core, `develop/denoise.rs` and `nlm.rs`, from one `denoise::Plan` | `denoise.wgsl` (a monochrome plane stays on the CPU); `crates/greycard-gpu/tests/denoise.rs` |
+| `Denoise` | The profiled denoise on camera RGB | core, `develop/denoise.rs` and `nlm.rs`, from one `denoise::Plan` | `denoise.wgsl` (a monochrome plane stays on the CPU); `crates/lumen-gpu/tests/denoise.rs` |
 | `HighlightFill` | The learned highlight fill, where the edit names a version this build has, on a Bayer raw of the camera's own: fields made from the plain picture through the matrix, applied to it and a learned pair's other half, in the mosaic's frame; at a bin, look-scaled. The frame's range is carried to `Tap::Guide` as a shift from before the fill. The fields are kept (`KeptFill`, in `Kept`, counted in its bytes and shelved only with a filled picture) and applied again by a walk of the same steps in the same places; the walk asks its hold between the fill's parts whether to give way | core, `develop/highlight_fill/camera.rs`; weights from ai's `highlight`; the stage in the engine's `highlight_fill.rs` and `walk::fill_op` | none |
 | `HighlightStandIn` | The window's alone, never in a list an edit makes: the last fields applied through this walk's white balance, standing in for `HighlightFill` while a white balance or the profiled denoise's strength moves (`stages::stands_in_for`); walked on a copy of the frame's kept points, which keep none of it | engine, `highlight_fill::stand_in` over core's `CameraFill::through` | none |
 | `Warp` | A DNG's own lens warps, on the camera's geometry | core, `develop/warp.rs` | none |
 | `IntoWorking` | The matrix into linear Rec.2020, the camera profile's map, the orientation | core, `develop::finish` | none |
 | `Blend` | The learned pair blended by strength | engine, `walk::blend` | none |
 | `Orient`, `Reduce` | A picture input's turn and its reduction | core `develop::orient`, render `reduce.rs` | none |
-| `Lens` | Distortion, vignetting, and TCA, from greycard-lens's match | core, `develop/lens.rs`; matched in the engine's `lens.rs` | `lens.wgsl`; `crates/greycard-gpu/tests/lens.rs` |
+| `Lens` | Distortion, vignetting, and TCA, from lumen-lens's match | core, `develop/lens.rs`; matched in the engine's `lens.rs` | `lens.wgsl`; `crates/lumen-gpu/tests/lens.rs` |
 | `Defringe` | Purple and green fringes | core, `develop/defringe.rs` | none |
 | `Tap::Masks` | The learned masks' rasters, made, asked for, or read from the cache | ai, through the engine's `worker/masks.rs` | ONNX Runtime |
 | `Retouch` | Clone, heal, and fill | edit's `retouch.rs` over core's `develop/retouch.rs`; fills from ai through `Models` | none |
 | `Tap::Guide` | The tone equalizer's guide plane | render, `finish::guide_plane` | none; the shader reads it |
 | `Tap::Planes` | The masks' detail bands | render, `detail.rs` | none; the shader reads them |
 | `Tap::SharpenGuide` | The picture before the local contrast, dehazed with it, that the sharpen reads what is flat from; only where the local contrast runs and a sharpen follows | engine, `walk.rs` (`SharpenGuide`) | the device's dehaze and sharpen read it there |
-| `LocalContrast` | The Detail section's local contrast | core, `develop/local_contrast.rs` | `local_contrast.wgsl`; `crates/greycard-gpu/tests/local_contrast.rs` |
-| `Dehaze` | Dehaze; its fit stays on the CPU | core, `develop/dehaze.rs` | `dehaze.wgsl`; `crates/greycard-gpu/tests/dehaze.rs` |
+| `LocalContrast` | The Detail section's local contrast | core, `develop/local_contrast.rs` | `local_contrast.wgsl`; `crates/lumen-gpu/tests/local_contrast.rs` |
+| `Dehaze` | Dehaze; its fit stays on the CPU | core, `develop/dehaze.rs` | `dehaze.wgsl`; `crates/lumen-gpu/tests/dehaze.rs` |
 | `Tap::MaskPicture` | The picture a refined mask's edge is made against | render, `refine.rs` | none |
-| `Sharpen` | Capture sharpen | core, `develop/sharpen.rs` | `sharpen_apply.wgsl` and two more; `crates/greycard-gpu/tests/sharpen.rs` |
-| `Finish` | Tone (or the camera profile's own tone curve in the display curve's place), color, the look, the masks' adjustments, the output sharpen on the display-referred luminance, and the output space: `Finish::Shader` for the viewport, `Finish::Cpu` then the border and the mark for a file | render, `finish.rs`, `profile_tone.rs`, `output_sharpen.rs`; the engine's `finish.rs` reads both ends off a walk | `viewport.wgsl`, and `osharp.wgsl` for the output sharpen, in greycard-viewport; `crates/greycard-viewport/src/render/tests.rs` (`the_shader_is_the_cpu_over_random_edits`, §221; `a_profile_tone_curve_on_the_gpu_is_the_cpus`; `the_output_sharpen_on_the_gpu_is_the_cpus`) |
+| `Sharpen` | Capture sharpen | core, `develop/sharpen.rs` | `sharpen_apply.wgsl` and two more; `crates/lumen-gpu/tests/sharpen.rs` |
+| `Finish` | Tone (or the camera profile's own tone curve in the display curve's place), color, the look, the masks' adjustments, the output sharpen on the display-referred luminance, and the output space: `Finish::Shader` for the viewport, `Finish::Cpu` then the border and the mark for a file | render, `finish.rs`, `profile_tone.rs`, `output_sharpen.rs`; the engine's `finish.rs` reads both ends off a walk | `viewport.wgsl`, and `osharp.wgsl` for the output sharpen, in lumen-viewport; `crates/lumen-viewport/src/render/tests.rs` (`the_shader_is_the_cpu_over_random_edits`, §221; `a_profile_tone_curve_on_the_gpu_is_the_cpus`; `the_output_sharpen_on_the_gpu_is_the_cpus`) |
 
 A DNG's mosaic opcodes run inside `Prepare`, on the cropped mosaic
 before the noise is measured (§513). Core's `develop::finish` keeps
@@ -204,24 +204,24 @@ ending after the dehaze. `Purpose::Prefetch` ends at `Base` (§454, §488).
 `Purpose::MergeInput` is a merge's frame: the prepare with nothing
 clipped after the gains, the CA, the demosaic (or the learned
 denoiser), and a DNG's warps, ending at camera RGB, all on the CPU (the engine's
-`merge.rs`, which `greycard merge hdr` and the window's Merge to HDR
+`merge.rs`, which `lumen merge hdr` and the window's Merge to HDR
 run). A
 camera thumbnail is not a develop: it is the file's embedded preview,
 or a picture file itself (`worker/thumbs.rs`).
 
-**One develop still outside the list.** `greycard develop`
-(`crates/greycard-cli/src/develop.rs`) calls core's ops from its own
+**One develop still outside the list.** `lumen develop`
+(`crates/lumen-cli/src/develop.rs`) calls core's ops from its own
 flags to write a linear DNG or TIFF for another editor, as it always
-has; `greycard export` walks the list (§514). §454 had the command
+has; `lumen export` walks the list (§514). §454 had the command
 line walk the list too; that holds for `export` alone.
 
 ## 3. The window
 
-`greycard-ui` is two targets. Its library
-(`crates/greycard-ui/src/lib.rs`) holds the modules that need no
+`lumen-ui` is two targets. Its library
+(`crates/lumen-ui/src/lib.rs`) holds the modules that need no
 window, no Slint type, no wgpu, and no `State` (§467, §471). Its
 binary (`main.rs`) holds the window: one `State` on the UI thread, its
-fields grouped by owner in `crates/greycard-ui/src/owners/`.
+fields grouped by owner in `crates/lumen-ui/src/owners/`.
 
 | Owner | Holds |
 |---|---|
@@ -270,24 +270,24 @@ socket (`instance/socket.rs`) or a Windows named pipe
 
 ## 4. On disk
 
-**The sidecar.** `<file>.gcd` beside the frame, or under `.greycard/`
+**The sidecar.** `<file>.gcd` beside the frame, or under `.lumen/`
 beside it as the placement setting says: JSON of the edit, its
 history, its versions, its meta, and its exports (`Sidecar` in
-`crates/greycard-edit/src/sidecar.rs`). The schema version is
-`VERSION` in `crates/greycard-edit/src/lib.rs`; every field has a
+`crates/lumen-edit/src/sidecar.rs`). The schema version is
+`VERSION` in `crates/lumen-edit/src/lib.rs`; every field has a
 default and is left out of a state at it, no default changes within
 a version, and a changed meaning bumps the version. A newer sidecar
 is refused only past its read floor; past its write floor it opens
-read-only (§734). The migrations are greycard-edit's (`migration.rs`); the step
+read-only (§734). The migrations are lumen-edit's (`migration.rs`); the step
 that waits on the frame's shape runs at an open, in edit-io's
 `on_disk.rs`, which also merges an `.xmp` beside the frame (§16,
 §463, §464). Revisions and the join of two machines' copies are §243,
 §244, and §734.
 
 **The index.** `library.sqlite` under the data folder, owned by
-greycard-library, a cache the files can rebuild (§72). Its version is
+lumen-library, a cache the files can rebuild (§72). Its version is
 SQLite's `user_version`, `SCHEMA_VERSION` in
-`crates/greycard-library/src/lib.rs`. An older index is brought up in
+`crates/lumen-library/src/lib.rs`. An older index is brought up in
 place when every step from its version is in `MIGRATIONS` (each adds
 columns or tables a pass can fill), else dropped and rebuilt; a newer
 one is refused. Its tables:
@@ -307,20 +307,20 @@ them.
 **Collections and stacks.** Each machine's own files are under
 `collections/` beside the index (`<id>.json`, `<id>.smart.json`), and
 `stacks/` within it. Every save also writes a copy into
-`.greycard/sets/` of each folder a set touches and into its backup;
+`.lumen/sets/` of each folder a set touches and into its backup;
 a deletion leaves `<id>.gone.json`. Lineages decide which copy wins
-(`crates/greycard-library/src/carry.rs`; §493, §511).
+(`crates/lumen-library/src/carry.rs`; §493, §511).
 
 **The model store.** Models under the cache folder's
-`greycard/models`, fetched after their license is shown and checked by
-hash (`crates/greycard-ai/src/store.rs`, `registry.rs`).
+`lumen/models`, fetched after their license is shown and checked by
+hash (`crates/lumen-ai/src/store.rs`, `registry.rs`).
 `providers.json` beside the store records each execution provider's
 outcome on this adapter and build, and the settled race between Core
 ML and WebGPU (§97, §466; `runtime/record.rs`).
 
 **settings.json.** Under the configuration folder (`XDG_CONFIG_HOME`
 first). One file, two readers that agree by construction:
-`greycard_engine::settings::Shared` reads what a run with no window
+`lumen_engine::settings::Shared` reads what a run with no window
 needs (the export sheet and presets, sidecar switches, the last file),
 and the window's `Settings` flattens `Shared` into itself, so every
 name is defined once (§514).
@@ -332,39 +332,39 @@ name is defined once (§514).
 ## 5. Testing
 
 - **Every op has a CPU reference with a test**, and a device version
-  is held to it: the ops in `crates/greycard-gpu/tests/`, the
-  shader in `crates/greycard-viewport/src/render/tests.rs`, the scopes
+  is held to it: the ops in `crates/lumen-gpu/tests/`, the
+  shader in `crates/lumen-viewport/src/render/tests.rs`, the scopes
   against `scope.rs`. An export is always the reference's.
 - **GPU tests on lavapipe** (§221). CI's Linux job installs Mesa's
-  Vulkan drivers and runs with `GREYCARD_REQUIRE_GPU=1` and
+  Vulkan drivers and runs with `LUMEN_REQUIRE_GPU=1` and
   `WGPU_BACKEND=vulkan`, so a test that finds no adapter fails rather
   than skips; the second because wgpu ranks a GL adapter above a CPU
   Vulkan one. Locally, the same three: `VK_DRIVER_FILES` naming
-  lavapipe's manifest alone, `GREYCARD_REQUIRE_GPU=1`, and
+  lavapipe's manifest alone, `LUMEN_REQUIRE_GPU=1`, and
   `WGPU_BACKEND=vulkan`.
 - **The gates.** CI's `check` job runs, on Linux, macOS, and Windows
   (`.github/workflows/ci.yml`), `cargo fmt --check`, `cargo clippy
   --all-targets -- -D warnings`, `scripts/ort-dylib.sh debug`, and
-  `cargo test` with `GREYCARD_REQUIRE_ORT=1`; its `fuzz-check` job, on
+  `cargo test` with `LUMEN_REQUIRE_ORT=1`; its `fuzz-check` job, on
   Linux alone, runs `cargo check --locked --manifest-path
   fuzz/Cargo.toml`. Locally: `scripts/ort-dylib.sh debug`, then `cargo
   fmt`, `cargo clippy --all-targets`, and `cargo test`, with `git
   config core.hooksPath hooks` once so `hooks/pre-push` checks the
   first two.
 - **No bare folder removal in a test** (§502). Tests remove scratch
-  through `greycard_core::testing::remove_dir_retry`, which on Linux
+  through `lumen_core::testing::remove_dir_retry`, which on Linux
   waits for and names any SQLite file or map still open under the
   folder, the failure Windows would give. A guard test,
-  `crates/greycard-core/tests/scratch_removal.rs`, scans every crate
+  `crates/lumen-core/tests/scratch_removal.rs`, scans every crate
   for a bare `remove_dir_all` in test code.
 - **Test hooks across crates** sit behind a `testing` feature (core,
   edit, render, engine, viewport) or `fixtures` (library), turned on
   by the consumer's dev-dependency; `cfg(test)` alone does not reach
   another crate's tests (§478).
 - **Ignored tests** want files the repo does not carry: run them with
-  `--ignored`. The common two are `GREYCARD_MODELS`, naming a model
-  store, and `GREYCARD_SAMPLES`, a folder of raws; some suites read
-  their own (`GREYCARD_TEST_RAWS`, `GREYCARD_RAW`, and more, named in
+  `--ignored`. The common two are `LUMEN_MODELS`, naming a model
+  store, and `LUMEN_SAMPLES`, a folder of raws; some suites read
+  their own (`LUMEN_TEST_RAWS`, `LUMEN_RAW`, and more, named in
   each test's comment). Without them they pass at once and prove
   nothing.
 
@@ -376,5 +376,5 @@ the notes are the why: §5 predates the ai, render, gpu, engine, and
 viewport crates. Its CLI as the first front end is superseded by
 §7's window, and its no learned features at first by §34. Its one
 render graph for everything holds in part: every develop of an edit
-is the stage list, but a camera thumbnail is no develop and `greycard
+is the stage list, but a camera thumbnail is no develop and `lumen
 develop` stays outside the list.

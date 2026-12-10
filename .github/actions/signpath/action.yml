@@ -63,7 +63,7 @@ runs:
       with:
         api-token: ${{ inputs.api-token }}
         organization-id: 4ec71759-6b98-4820-889a-b9fce12190a7
-        project-slug: greycard
+        project-slug: lumen
         signing-policy-slug: ${{ inputs.signing-policy }}
         artifact-configuration-slug: ${{ inputs.artifact-configuration }}
         github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}

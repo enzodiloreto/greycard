@@ -31,7 +31,7 @@ Usage (a venv with `onnx`, `onnxruntime`, `numpy` and `pillow`):
     python birefnet_webgpu.py rewrite model_fp16.onnx model_fp16_webgpu.onnx
 
 The output is byte for byte the same on every run with the versions in
-requirements.txt, so its sha256 can go in greycard's model registry.
+requirements.txt, so its sha256 can go in lumen's model registry.
 Other commands:
 
     python birefnet_webgpu.py check model_fp16_webgpu.onnx
@@ -52,7 +52,7 @@ run with verbose logging (`subject_bench` with `BENCH_VERBOSE=1`) and
 counts the nodes each provider took, by op type. `mattes` compares two
 raw f32 mattes written by `subject_bench`.
 
-Part of greycard, GPL-3.0-or-later.
+Part of lumen, GPL-3.0-or-later.
 """
 
 import argparse
@@ -498,13 +498,13 @@ def cmd_rewrite(args):
     chains = 0 if args.splits_only else float_indices(model)
     onnx.checker.check_model(model)
     # Deterministic bytes: the same input and script give the same hash.
-    model.producer_name = "greycard tools/ai/birefnet_webgpu.py"
+    model.producer_name = "lumen tools/ai/birefnet_webgpu.py"
     model.doc_string = (
         "BiRefNet lite (Zheng Peng et al., MIT, https://github.com/ZhengPeng7/BiRefNet), "
         "ONNX export by onnx-community (https://huggingface.co/onnx-community/BiRefNet_lite-ONNX), "
         f"rewritten so ONNX Runtime's WebGPU provider runs all of it: Splits of more than "
         f"{args.bound - 1} outputs as Slices, Sums as Adds, the deformable convolutions' int64 "
-        "coordinate math in fp16 (greycard, tools/ai/birefnet_webgpu.py)."
+        "coordinate math in fp16 (lumen, tools/ai/birefnet_webgpu.py)."
     )
     onnx.save(model, args.output)
     after = collections.Counter(len(n.output) for n in model.graph.node if n.op_type == "Split")

@@ -1,9 +1,9 @@
 # The editor's Report a problem... opens this form with `version`,
 # `os`, `gpu` and `log` filled in from the URL, by id
-# (crates/greycard-ui/src/report.rs). Renaming one of those ids breaks
+# (crates/lumen-ui/src/report.rs). Renaming one of those ids breaks
 # that; change both together.
 name: Bug report
-description: Something in greycard is wrong or crashes.
+description: Something in lumen is wrong or crashes.
 title: "[bug] "
 labels: ["bug"]
 body:
@@ -65,9 +65,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: greycard version
+      label: lumen version
       description: >
-        The output of `greycard --version` or `greycard-ui --version`;
+        The output of `lumen --version` or `lumen-ui --version`;
         the log's first line says it too.
     validations:
       required: true
@@ -76,11 +76,11 @@ body:
     attributes:
       label: The log
       description: >
-        The editor keeps `greycard-ui.log`: in `~/Library/Logs/greycard`
-        on a Mac, `~/.local/state/greycard` on Linux,
-        `%LOCALAPPDATA%\greycard\logs` on Windows. Drag it in here.
-        `greycard-ui-1.log` beside it is the run before, the one to send
-        if greycard closed on its own. For the command line, paste what
+        The editor keeps `lumen-ui.log`: in `~/Library/Logs/lumen`
+        on a Mac, `~/.local/state/lumen` on Linux,
+        `%LOCALAPPDATA%\lumen\logs` on Windows. Drag it in here.
+        `lumen-ui-1.log` beside it is the run before, the one to send
+        if lumen closed on its own. For the command line, paste what
         it printed.
     validations:
       required: false

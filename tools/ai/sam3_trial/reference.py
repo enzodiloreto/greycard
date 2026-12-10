@@ -17,8 +17,8 @@ decoders would not quite agree. OUT.1008.png is the picture squashed
 as the encoder sees it, for the test to check the editor's port of
 Pillow's filter by. None of these files belongs in the repo.
 
-    GREYCARD_MODELS=STORE GREYCARD_SAM3_REFERENCE=OUT.json \\
-        cargo test -p greycard-ai --test sam3 -- --ignored
+    LUMEN_MODELS=STORE LUMEN_SAM3_REFERENCE=OUT.json \\
+        cargo test -p lumen-ai --test sam3 -- --ignored
 """
 
 import json

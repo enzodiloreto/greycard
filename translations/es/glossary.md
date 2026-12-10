@@ -1,4 +1,4 @@
-# Spanish (es) glossary for greycard's window
+# Spanish (es) glossary for lumen's window
 
 This is the glossary of a draft translation that no native speaker has
 read yet. Corrections to it and to the catalog are welcome.

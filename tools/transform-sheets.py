@@ -62,7 +62,7 @@ for n in names:
 with open(f"{out}/index{suffix}.html", "w") as f:
     f.write("<html><body style='background:#181818;color:#eee;font-family:sans-serif;margin:0'>\n")
     f.write("<p style='padding:8px'>Columns: " + ", ".join(l for _, l in cols) + ". "
-            "Exposure matched by median luminance; framing differs slightly between greycard's export and the linear develop.</p>\n")
+            "Exposure matched by median luminance; framing differs slightly between lumen's export and the linear develop.</p>\n")
     for n in rows:
         f.write(f"<div style='padding:4px 0'><img src='{n}-sheet{suffix}.jpg' style='width:100%'></div>\n")
     f.write("</body></html>\n")

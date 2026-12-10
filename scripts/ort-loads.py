@@ -1,4 +1,4 @@
-"""Load an ONNX Runtime library as greycard does and ask it for the API.
+"""Load an ONNX Runtime library as lumen does and ask it for the API.
 
     python3 -I scripts/ort-loads.py target/release/libonnxruntime.so
 

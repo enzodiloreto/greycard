@@ -5,7 +5,7 @@
 #   McMaster 18 images, 500x500, TIF   https://www4.comp.polyu.edu.hk/~cslzhang/CDM_Dataset.htm
 #
 # Both are the standard sets demosaic papers report PSNR on. data/ is
-# gitignored; run this once, then `cargo run -p greycard-bench --release -- data/bench/kodak data/bench/mcm`.
+# gitignored; run this once, then `cargo run -p lumen-bench --release -- data/bench/kodak data/bench/mcm`.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p data/bench/kodak data/bench/mcm

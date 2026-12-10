@@ -280,7 +280,7 @@ you were on another tab, the outlines come back when you return to
 the status line says so. Nothing stops a paste or sync onto many
 pictures: each one asks when you open it. After a paste or sync onto
 several pictures, a person clicked on one of them brings up **Use this
-person on all N pictures** under the shapes: press it and greycard
+person on all N pictures** under the shapes: press it and lumen
 looks for that person on the other pictures that still have the mask
 as it came, by their clothes, hair and skin and by where they stood on
 the picture you clicked, and gives it to them where it finds them
@@ -454,12 +454,12 @@ can tint them if you pull exposure well down.
 
 ## Models download on first use
 
-Subject, Background, Sky, Landscape, Object, People, and Depth use learned models that greycard
+Subject, Background, Sky, Landscape, Object, People, and Depth use learned models that lumen
 downloads the first time you need one. A sheet names the model, its
 size, where it comes from and its license before anything downloads;
 choose **Download** or **Not now**.
 To get them all at once, use **Download all** in Settings, Models. The
-first time a picture opens, greycard asks once whether to fetch every
+first time a picture opens, lumen asks once whether to fetch every
 model now; **As needed**, the default, leaves each to come when it is
 first used.
 
@@ -482,9 +482,9 @@ Heal, a Clone, or a Fill elsewhere leaves it alone.
 
 ### On an older processor
 
-The models run on ONNX Runtime, and the copy that comes with greycard
+The models run on ONNX Runtime, and the copy that comes with lumen
 needs a processor with AVX2 (most Intel Core processors from 2013 on, and
-AMD's from 2015 on). On an older one, on Linux or Windows, greycard
+AMD's from 2015 on). On an older one, on Linux or Windows, lumen
 still starts and edits as usual, but the first time you ask for a
 learned mask, the eraser or the learned denoiser, the same sheet
 offers Microsoft's own ONNX Runtime instead: a 139 MB download from
@@ -493,23 +493,23 @@ beside the models, under the MIT license. It
 runs the models on the CPU alone, so they are slower than on a GPU,
 and the status line says so ("on CPU (slower)"). **Not now** leaves
 the AI features off for the session, and the status line says why.
-From the command line, `greycard models --fetch onnxruntime` fetches
-it; a `greycard export` on such a machine before it is fetched writes the
+From the command line, `lumen models --fetch onnxruntime` fetches
+it; a `lumen export` on such a machine before it is fetched writes the
 picture without the learned masks and exits 2, naming it.
 
 ### On Windows on ARM
 
-No copy of ONNX Runtime comes with greycard on Windows on ARM, so
+No copy of ONNX Runtime comes with lumen on Windows on ARM, so
 there it is the same on every processor: the first time you ask for
 a learned mask, the eraser, or the learned denoiser, the sheet offers
 Microsoft's ARM64 build, 139 MB from nuget.org and 16 MB kept, under
 the MIT license. The models run on the CPU alone, and the status line
-says so. **Not now** and `greycard models --fetch onnxruntime` work
+says so. **Not now** and `lumen models --fetch onnxruntime` work
 as above.
 
 ### On an Intel Mac
 
-The copy of ONNX Runtime that comes with greycard on an Intel Mac is
+The copy of ONNX Runtime that comes with lumen on an Intel Mac is
 built without the graphics path the other platforms use, and nothing
 is downloaded for it. The learned denoiser and the Sky and Landscape
 masks run through Core ML, on the Mac's GPU or its CPU; Subject,

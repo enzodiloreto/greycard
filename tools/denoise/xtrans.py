@@ -3,7 +3,7 @@ question of the roadmap's X-Trans item; §322).
 
 Every candidate takes the same thing at its door: the stabilized mosaic
 at full resolution, one plane, at the canonical phase (the layout of
-greycard-core's ``CfaPattern::xtrans()`` from its top left), and gives
+lumen-core's ``CfaPattern::xtrans()`` from its top left), and gives
 RGB at full resolution in the same space, as the Bayer network does.
 What differs is how the plane is packed for the trunk:
 

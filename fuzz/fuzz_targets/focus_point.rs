@@ -9,7 +9,7 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    if let Ok(Some((point, _))) = greycard_core::decode::focus_point_bytes(data) {
+    if let Ok(Some((point, _))) = lumen_core::decode::focus_point_bytes(data) {
         let [x, y, w, h] = point.area;
         assert!(point.area.iter().all(|v| v.is_finite()));
         // Within a rounding of the f64 the record is judged in.

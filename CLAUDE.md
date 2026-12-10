@@ -12,7 +12,7 @@
   2026-09-05 so RawTherapee and darktable algorithms can be ported with
   attribution). Ported code says where it came from and who wrote it, in the
   file header.
-- `crates/greycard-core` must never depend on a UI toolkit, a tone-mapping
+- `crates/lumen-core` must never depend on a UI toolkit, a tone-mapping
   choice, or an edit schema; those belong to consumers.
 - rawler is a decoder (behind `decode::Decoder`) and a DNG container writer
   (behind `dng`). Do not call its develop path. Contribute camera-support
@@ -47,8 +47,8 @@
   line; its notes section is the record. At the cut, write the
   version's opening paragraph and tidy the headings. The release
   workflow puts a version's changelog section into the GitHub release.
-- `docs/where-greycard-fits.md` is the positioning against the other
-  editors, and the website's Why greycard page. Its last section separates
+- `docs/where-lumen-fits.md` is the positioning against the other
+  editors, and the website's Why lumen page. Its last section separates
   built from planned; move an item across when it lands.
 - `README.md` is the front page, short and in the first person ("I"):
   a pitch, highlights, limits, install. Details go in the user guide

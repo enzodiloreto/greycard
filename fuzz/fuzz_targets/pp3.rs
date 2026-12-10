@@ -4,8 +4,8 @@
 //! each write as JSON and read back equal.
 #![no_main]
 
-use greycard_edit::Edit;
-use greycard_edit_io::pp3::{self, Carry, Dialect, Frame};
+use lumen_edit::Edit;
+use lumen_edit_io::pp3::{self, Carry, Dialect, Frame};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -25,9 +25,9 @@ fuzz_target!(|data: &[u8]| {
                 let Ok(imported) = pp3::read_as(text, frame, carry, dialect) else {
                     return;
                 };
-                greycard_fuzz::preset_round_trips(&imported.preset, "pp3");
+                lumen_fuzz::preset_round_trips(&imported.preset, "pp3");
                 let edit = imported.applied(&Edit::default());
-                greycard_fuzz::edit_round_trips(&edit, "pp3 applied");
+                lumen_fuzz::edit_round_trips(&edit, "pp3 applied");
                 let _ = imported.report();
             }
         }

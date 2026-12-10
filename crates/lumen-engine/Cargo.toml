@@ -1,0 +1,73 @@
+[package]
+name = "lumen-engine"
+version.workspace = true
+description = "The develop below the window: the list of stages an edit's develop walks, the walk, and the worker that runs it"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+lumen-edit = { path = "../lumen-edit" }
+lumen-edit-io = { path = "../lumen-edit-io" }
+lumen-ai = { path = "../lumen-ai" }
+lumen-lens = { path = "../lumen-lens" }
+lumen-gpu = { path = "../lumen-gpu" }
+lumen-render = { path = "../lumen-render" }
+# The thumbnail cache, keyed by the index's content hash, and the
+# sidecar helpers the reduced develop and the masks read.
+lumen-library = { path = "../lumen-library" }
+# The camera match's fit, which its runner drives over the export's
+# develop.
+lumen-match = { path = "../lumen-match" }
+anyhow.workspace = true
+# The camera match's records, keyed by a hash of the path and the
+# build. The library already brings it.
+blake3.workspace = true
+# A file's modification day in local time, for an export's name when
+# the EXIF has no date. rawler already brings it, clock and all.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# The editor's settings file, under the platform's configuration
+# folder.
+dirs.workspace = true
+bytemuck.workspace = true
+# The render crate's half, feature for feature.
+half = { workspace = true, features = ["bytemuck"] }
+image.workspace = true
+log.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The worker logs as the window did; tracing-log carries it to the
+# window's file.
+tracing.workspace = true
+# The scratch folder of the test helpers, in its canonical form.
+dunce = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The unchecked save beside a frame, a test's alone (`Sidecar::save`).
+lumen-edit = { path = "../lumen-edit", features = ["testing"] }
+dunce.workspace = true
+# The made-up brackets the merge's tests write.
+lumen-core = { path = "../lumen-core", features = ["testing"] }
+# For a device of our own in the worker's GPU fallback tests.
+pollster.workspace = true
+lumen-render = { path = "../lumen-render", features = ["testing"] }
+lumen-library = { path = "../lumen-library", features = ["fixtures"] }
+# The off-card record's seam: no test reads the user's store.
+lumen-ai = { path = "../lumen-ai", features = ["testing"] }
+# The count of body lookups: the picker's rows look the body up once.
+lumen-lens = { path = "../lumen-lens", features = ["testing"] }
+
+[features]
+# The test helpers and the test hooks the window's tests share with
+# these: the worker for a test, the camera picture's reads, the
+# prefetch's quiet. Turned on by lumen-ui's dev-dependency only.
+testing = ["dep:dunce", "lumen-render/testing", "lumen-ai/testing"]

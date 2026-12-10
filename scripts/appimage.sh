@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the Linux AppImage from the package scripts/package.sh rolled.
 #
-#     cargo build --release -p greycard-ui -p greycard-cli
+#     cargo build --release -p lumen-ui -p lumen-cli
 #     scripts/ort-dylib.sh release
 #     scripts/package.sh [version]
 #     scripts/appimage.sh [version]
@@ -10,15 +10,15 @@
 # takes that, so the AppImage carries exactly what the tarball does.
 # The version comes from cargo metadata as package.sh has it, and an
 # argument that disagrees is an error for the same reason. The result
-# is target/dist/greycard-<version>-linux-<arch>.AppImage, on an
+# is target/dist/lumen-<version>-linux-<arch>.AppImage, on an
 # x86_64 or aarch64 Linux host; its AppDir is left beside it.
 #
 # The AppDir:
 #
-#   AppRun               packaging/linux/AppRun: runs usr/bin/greycard-ui,
-#                        or usr/bin/greycard with --cli first
-#   greycard.desktop     the tarball's desktop entry, with the version
-#   greycard.svg         the icon the entry's Icon= names
+#   AppRun               packaging/linux/AppRun: runs usr/bin/lumen-ui,
+#                        or usr/bin/lumen with --cli first
+#   lumen.desktop     the tarball's desktop entry, with the version
+#   lumen.svg         the icon the entry's Icon= names
 #   usr/bin/             the two binaries, libonnxruntime.so and
 #                        libwebgpu_dawn.so side by side, as in the
 #                        tarball's bin/: both binaries look for ONNX
@@ -26,7 +26,7 @@
 #                        through $ORIGIN (no Dawn on aarch64)
 #   usr/share/           the tarball's share/, and the license, the
 #                        third-party notices and README under
-#                        doc/greycard
+#                        doc/lumen
 #
 # What is not bundled, and why. The binaries link, at exec, glibc
 # (libc, libm, and ld-linux), libgcc_s, and fontconfig (both of them:
@@ -95,14 +95,14 @@ runtime_url=https://github.com/AppImage/type2-runtime/releases/download/20251108
 meta=$(cargo metadata --format-version 1 --no-deps)
 if command -v jq >/dev/null 2>&1; then
     crate=$(printf '%s' "$meta" |
-        jq -r '.packages[] | select(.name == "greycard-ui") | .version')
+        jq -r '.packages[] | select(.name == "lumen-ui") | .version')
 else
     crate=$(printf '%s' "$meta" | tr '{' '\n' |
-        sed -n 's/.*"name":"greycard-ui","version":"\([^"]*\)".*/\1/p' |
+        sed -n 's/.*"name":"lumen-ui","version":"\([^"]*\)".*/\1/p' |
         head -n 1)
 fi
 if [ -z "$crate" ]; then
-    echo "appimage.sh: cargo metadata has no version for greycard-ui" >&2
+    echo "appimage.sh: cargo metadata has no version for lumen-ui" >&2
     exit 1
 fi
 version=${1:-$crate}
@@ -111,8 +111,8 @@ if [ "$version" != "$crate" ]; then
     exit 1
 fi
 
-stage="target/dist/greycard-$version-$arch-linux"
-name="greycard-$version-linux-$arch"
+stage="target/dist/lumen-$version-$arch-linux"
+name="lumen-$version-linux-$arch"
 appdir="target/dist/$name.AppDir"
 out="target/dist/$name.AppImage"
 tools=target/appimagetool
@@ -121,7 +121,7 @@ if ! command -v readelf >/dev/null 2>&1; then
     echo "appimage.sh: readelf is missing; it comes with binutils" >&2
     exit 1
 fi
-shipped="greycard-ui greycard $beside"
+shipped="lumen-ui lumen $beside"
 bins=
 for f in $shipped; do
     bins="$bins $stage/bin/$f"
@@ -129,8 +129,8 @@ done
 # Split on purpose: one word a file, and none has a space.
 # shellcheck disable=SC2086
 for f in $bins \
-    "$stage/share/applications/greycard.desktop" \
-    "$stage/share/icons/hicolor/scalable/apps/greycard.svg" \
+    "$stage/share/applications/lumen.desktop" \
+    "$stage/share/icons/hicolor/scalable/apps/lumen.svg" \
     "$stage/THIRD-PARTY-NOTICES"; do
     if [ ! -f "$f" ]; then
         echo "appimage.sh: $f is missing; run scripts/package.sh first" >&2
@@ -176,26 +176,26 @@ fi
 chmod 0755 "$appimagetool"
 
 rm -rf "$appdir" "$out"
-mkdir -p "$appdir/usr/bin" "$appdir/usr/share/doc/greycard"
+mkdir -p "$appdir/usr/bin" "$appdir/usr/share/doc/lumen"
 for f in $shipped; do
     cp "$stage/bin/$f" "$appdir/usr/bin/"
 done
 cp -R "$stage/share/." "$appdir/usr/share/"
 cp "$stage/LICENSE" "$stage/THIRD-PARTY-NOTICES" "$stage/README.md" \
-    "$appdir/usr/share/doc/greycard/"
+    "$appdir/usr/share/doc/lumen/"
 cp packaging/linux/AppRun "$appdir/AppRun"
-chmod 0755 "$appdir/AppRun" "$appdir/usr/bin/greycard-ui" "$appdir/usr/bin/greycard"
+chmod 0755 "$appdir/AppRun" "$appdir/usr/bin/lumen-ui" "$appdir/usr/bin/lumen"
 for l in $beside; do
     chmod 0644 "$appdir/usr/bin/$l"
 done
 
 # appimagetool wants the entry and the icon it names at the top. The
-# entry's Exec= stays greycard-ui, the binary's name, which is what a
+# entry's Exec= stays lumen-ui, the binary's name, which is what a
 # launcher that integrates AppImages rewrites to the AppImage's path.
 sed "/^\[Desktop Entry\]$/a X-AppImage-Version=$version" \
-    "$stage/share/applications/greycard.desktop" >"$appdir/greycard.desktop"
-cp "$stage/share/icons/hicolor/scalable/apps/greycard.svg" "$appdir/greycard.svg"
-ln -s greycard.svg "$appdir/.DirIcon"
+    "$stage/share/applications/lumen.desktop" >"$appdir/lumen.desktop"
+cp "$stage/share/icons/hicolor/scalable/apps/lumen.svg" "$appdir/lumen.svg"
+ln -s lumen.svg "$appdir/.DirIcon"
 
 # What each file loads at exec, against its share of the list above.
 # allowed <file> <library>: whether that file may ask the host for it.
@@ -204,7 +204,7 @@ allowed() {
     libc.so.6 | libm.so.6 | "$loader" | libgcc_s.so.1) return 0 ;;
     esac
     case "$1:$2" in
-    greycard-ui:libfontconfig.so.1 | greycard:libfontconfig.so.1) return 0 ;;
+    lumen-ui:libfontconfig.so.1 | lumen:libfontconfig.so.1) return 0 ;;
     libonnxruntime.so:libstdc++.so.6 | libwebgpu_dawn.so:libstdc++.so.6) return 0 ;;
     # Only where Dawn ships beside it.
     libonnxruntime.so:libwebgpu_dawn.so)

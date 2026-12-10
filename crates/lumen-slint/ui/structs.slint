@@ -1,0 +1,619 @@
+// The structs App's properties carry, which Rust reads and writes
+// as generated types; here so the panel's files can name them too.
+
+/// A line of the keys sheet (`keys.rs`): a group's heading, its title
+/// in `keys`, or a binding, its keys as the platform names them and
+/// what they do.
+export struct KeyRow {
+    heading: bool,
+    keys: string,
+    does: string,
+}
+
+/// A row of the Settings sheet's Keys section (`keys.rs`): a group's
+/// heading in `does`, or an action by its settings name, its chord as
+/// the platform names it, what it does, and what else has the chord,
+/// empty when nothing does; `warn` when anything does, the row's own
+/// pair among them, which has no words. A pair's second action (the
+/// turn's right) and its chord are `id2` and `keys2`, empty on a row
+/// of one. `wide` when `keys` holds more than one chord (Redo at its
+/// two defaults), whose chip then takes a pair's two chips' width.
+export struct BindRow {
+    heading: bool,
+    id: string,
+    keys: string,
+    id2: string,
+    keys2: string,
+    does: string,
+    also: string,
+    warn: bool,
+    wide: bool,
+}
+
+/// A line of the Settings sheet's cache section: what is kept, how
+/// much of it in words, and how full its cap is, 0 to 1.
+export struct CacheLine {
+    name: string,
+    words: string,
+    fill: float,
+}
+
+/// A line of the Settings sheet's Models category: the heading of its
+/// kind (the registry's `Kind`), the model as the registry names it (up to its first comma), what it is for, its
+/// license's name, its size, and where it stands: in the store,
+/// fetching, skipped and why.
+export struct ModelLine {
+    section: string,
+    name: string,
+    purpose: string,
+    license: string,
+    size: string,
+    status: string,
+}
+
+/// A row of the list of what a sheet carries (`carry.rs`): a
+/// section's heading, a part or a mask under it, or the line that
+/// says whether the masks replace the frames' or join them. Rust lays
+/// the list out: which of two columns, which line of it, and for a
+/// part which half of the line.
+export struct CarryRow {
+    label: string,
+    /// The name a screen reader and a test know it by: a part's says
+    /// its section too ("Detail: Dehaze"). Empty for the masks' line,
+    /// whose two choices are known by their words.
+    a11y: string,
+    /// What it is, for automation: a section's settings name
+    /// ("light"), a part's ("light.exposure"), a mask's id
+    /// ("mask.2"), or "join" for the masks' line.
+    key: string,
+    /// 0 a heading, 1 a part or a mask, 2 how the masks land.
+    kind: int,
+    /// 0 off, 1 some of a heading's parts, 2 on; for the masks' line,
+    /// 1 when they join.
+    state: int,
+    col: int,
+    line: int,
+    sub: int,
+}
+
+/// A row of the PRESETS list (`panel::preset_list`): a section's
+/// header, Favorites's or a group's, or a preset. The presets outside
+/// any group sit under no header. Rust lays the list out, leaving a
+/// folded section's presets out.
+export struct PresetRow {
+    header: bool,
+    /// A group's name, or a preset's; empty for Favorites's header,
+    /// whose word is `PresetWords.favorites`.
+    text: string,
+    /// The preset's place in the names the list is indexed by; -1
+    /// for a header.
+    index: int,
+    /// The group the preset or the header is; empty for none, and for
+    /// Favorites's header.
+    group: string,
+    /// The preset is a favorite: its star is filled.
+    favorite: bool,
+    /// The header's section is folded.
+    folded: bool,
+    /// What the header's fold is kept under.
+    key: string,
+    /// The preset sits under a header, and is set in from it.
+    under: bool,
+}
+
+/// A root of a Lightroom catalog on the import sheet: its folder's
+/// name, the catalog's path to it, the line under the name (where it
+/// was taken, and the catalog's path when another root goes by the
+/// same name; empty for neither), where it stands in a few words, and
+/// whether its files were found.
+export struct LightroomRoot {
+    name: string,
+    catalog: string,
+    under: string,
+    state: string,
+    taken: bool,
+}
+
+/// A line of the Lightroom import's report: its word, empty for a line
+/// going on from the one before, and what it says.
+export struct ReportLine {
+    label: string,
+    text: string,
+}
+
+/// A point on the view, logical pixels.
+export struct Pt {
+    x: float,
+    y: float,
+}
+
+/// A point on a hue circle, 0 to 1 across and down.
+export struct WheelPoint {
+    x: float,
+    y: float,
+}
+
+/// The guide a wheel in a held drag shows (`panel::color::wheel_guide`):
+/// `kind` 0 none, 1 the held hue's line from `(x0, y0)` to `(x1, y1)`,
+/// 2 the held strength's circle of radius `r` about the center. All
+/// coordinates are 0 to 1 across and down. `WheelMarker` sits above the
+/// guide, so neither breaks for the marker.
+export struct WheelGuide {
+    kind: int,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    r: float,
+}
+
+/// The color under the pointer, one mark of it on the scope: where,
+/// as fractions of the scope's picture, and what it marks, 0 to 2 a
+/// channel and 3 the luma (`scope::Mark`).
+export struct ScopeMark {
+    x: float,
+    y: float,
+    channel: int,
+}
+
+export struct Thumb {
+    name: string,
+    image: image,
+    /// The lightbox's picture of the frame, the size of its tile: the
+    /// picture of its edit, or the camera's for a frame with none.
+    /// Empty but for the rows the lightbox has a tile for.
+    big: image,
+    /// The lightbox waits for the picture of the frame's edit: what
+    /// `big` holds (an edit since replaced) is drawn dimmed, and a tile
+    /// with nothing says Developing.
+    pending: bool,
+    /// The frame's meta, as the badges want it: stars, the flag (1 a
+    /// pick, 2 a reject) and the color label (1 to 5). Rust owns what
+    /// the numbers mean; see `lumen_edit::meta`.
+    rating: int,
+    flag: int,
+    label: int,
+    /// In the selection's set. The current frame, the one the
+    /// viewport shows, is `selected`'s row and is always in it.
+    chosen: bool,
+    /// No picture could be made of the file (damaged, truncated, a
+    /// format the decoder refuses): the cell says so rather than
+    /// staying empty as if one were on its way.
+    failed: bool,
+    /// The frame is under a root of the library that is offline (a
+    /// drive unplugged): listed from the index, drawn dimmed, its
+    /// picture from the cache if one is there.
+    offline: bool,
+    /// The frame's edit is not the default, and an export of it is
+    /// on record: the two marks in the corner of its picture. Rust
+    /// owns what they mean; see `lumen_library::develop_marks`.
+    edited: bool,
+    exported: bool,
+    /// The picture is in a collection: a third mark beside those two.
+    collected: bool,
+    /// The camera's JPEG of the frame is beside its raw, and goes where
+    /// it goes: a fourth mark. Only on the file's own cell.
+    paired: bool,
+    /// The picture is behind the frame's edit: from a change to the
+    /// edit until the picture made from it shows (`behind`), or its
+    /// making failed and the camera's stands in (`unmade`). Marks of
+    /// their own beside the others.
+    behind: bool,
+    unmade: bool,
+    /// Which picture the cell shows, for the marks' tip: 1 the camera
+    /// preview, 2 the frame's edit, 0 nothing to say (no picture yet,
+    /// or a picture file's own). Rust owns the numbers; see
+    /// `browser::picture_marks`.
+    shows: int,
+    /// The version of the file the cell is, by its name ("Warm"): a
+    /// tag on its picture, and the grid's label under it. Empty for
+    /// the file's own.
+    version: string,
+    /// The frame is in a stack the list shows: how many frames the
+    /// stack shows, 0 for none; its place in it from 1, the top's; and
+    /// whether the stack is open. A closed stack's top alone carries
+    /// it, and an open stack's every member.
+    stack: int,
+    stack-place: int,
+    stack-open: bool,
+    /// In the export queue's view while it runs: the frame's export is
+    /// written (the exported mark), or it is the one being written (the
+    /// status plate's running bar, on the tile).
+    queue-done: bool,
+    queue-busy: bool,
+}
+
+/// One of the strip's or the grid's cells: the browser's row it
+/// shows, and that row. A view has cells only for the rows on screen
+/// and a margin round them (`cells.rs`).
+export struct ThumbCell {
+    row: int,
+    thumb: Thumb,
+}
+
+/// A heading of the grid: a row of its own, full width, above the
+/// frames it heads. `row` is the first of them, by the list's number;
+/// `count` is said at its right, as a root's row says its count.
+export struct GridHead {
+    text: string,
+    count: int,
+    row: int,
+}
+
+/// Where a frame sits on the grid under its headings: its column, its
+/// row over the whole sheet, how many headings are above it, its row's
+/// top from the padding and the folder tiles, and its own picture's
+/// room, the cell's height above the name.
+export struct GridPlace {
+    col: int,
+    line: int,
+    heads: int,
+    y: length,
+    pic: length,
+}
+
+/// Where a frame's cell sits along the strip: its left edge from the
+/// row's start, and its width, its picture's shape at the row's height
+/// or the floor that shows its name whole; and its picture in it, how
+/// far the ring sits in from the cell's left edge and the picture's
+/// width inside the ring.
+export struct StripPlace {
+    x: length,
+    width: length,
+    inset: length,
+    photo: length,
+}
+
+/// The rows a scroll of the strip shows any of, first and last; -1 for
+/// none.
+export struct StripSpan {
+    first: int,
+    last: int,
+}
+
+/// A box drawn for an object, on the view, logical pixels.
+export struct MaskBox {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+/// A person a part may be of, outlined on the view while one is to
+/// be picked: their face's box, logical pixels, and whether it is the
+/// guess, drawn more strongly (a highlight, never a pick).
+export struct PersonBox {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    guess: bool,
+}
+
+/// A pick for an object on the view: on it, or not on it.
+export struct MaskPick {
+    x: float,
+    y: float,
+    positive: bool,
+}
+
+/// One frame of the culling loupe's compare view: its box on the
+/// view, logical pixels, its name, whether it is the selection, and
+/// its stars, flag and label as `Thumb` has them, for its badge.
+export struct CompareTile {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: string,
+    on: bool,
+    rating: int,
+    flag: int,
+    label: int,
+}
+
+/// The two side panes and the strip, a flag each: which are put away,
+/// or which Tab put away and will bring back (`panes.rs`).
+export struct Panes {
+    left: bool,
+    right: bool,
+    strip: bool,
+}
+
+/// What Tab leaves: the panes put away, and what it will bring back.
+export struct TabPanes {
+    hidden: Panes,
+    kept: Panes,
+}
+
+/// One chip of the browser's filter: what it asks, how many frames
+/// would be left if it were the only thing that changed, whether it
+/// is on, and which flag or color it stands for. Rust owns what the
+/// number means; see `lumen_ui::filter`.
+export struct FilterChip {
+    text: string,
+    count: int,
+    on: bool,
+    /// Held out: the frames it names are hidden.
+    out: bool,
+    code: int,
+}
+
+/// A keyword on the selection, in the METADATA section: the word, and
+/// whether every frame chosen carries it (one on only some is dimmed).
+export struct KeywordChip {
+    word: string,
+    all: bool,
+}
+
+/// The METADATA section's text fields, one text each, in the order of
+/// `meta::Text::ALL`: what the selection shares, or what is typed.
+export struct FrameTexts {
+    title: string,
+    caption: string,
+    sublocation: string,
+    city: string,
+    state: string,
+    country: string,
+}
+
+/// One mark for each of the METADATA section's text fields, as
+/// `FrameTexts` has them: whether it reads Mixed, or was typed in.
+export struct FrameMarks {
+    title: bool,
+    caption: bool,
+    sublocation: bool,
+    city: bool,
+    state: bool,
+    country: bool,
+}
+
+/// One chip of an EXIF facet: what it shows, the value it hands
+/// back when pressed, how many frames hold that value among the
+/// frames the other tests leave, and whether it is on. The count is
+/// the index's, one GROUP BY a facet; see `lumen_ui::library`.
+export struct FacetChip {
+    text: string,
+    key: string,
+    count: int,
+    on: bool,
+    /// Held out: the frames it names are hidden.
+    out: bool,
+}
+
+/// The filter bar's Sort menu, as the view's choice has it: Rust owns
+/// every word and which entry is checked.
+export struct SortMenu {
+    /// The order chosen, "Capture time", "Hand order".
+    words: string,
+    /// The same in the count's line, "7 of 7 · capture time": lowercase,
+    /// with no way up, which the button's arrows say.
+    label: string,
+    /// The button's tip and its accessible name: "Sort: Capture time,
+    /// oldest first".
+    tip: string,
+    /// The menu's entries: "Hand order" first in a collection's, then
+    /// each order.
+    entries: [string],
+    /// The entry checked.
+    checked: int,
+    /// The two ways up of the order chosen, "Oldest first" and "Newest
+    /// first"; none for a collection's hand order, which has no way up.
+    ways: [string],
+    descending: bool,
+}
+
+/// A collection's row in the left pane.
+export struct CollectionChip {
+    /// The id its file is named by.
+    id: string,
+    name: string,
+    /// The sets it sits in, slashed (`Clients/2026`); empty for none.
+    set: string,
+    /// Its frames, the missing among them; unused for a smart one.
+    count: int,
+    on: bool,
+    /// A saved filter, not a list.
+    smart: bool,
+    /// It is in an order chosen rather than its own: what the row's
+    /// "Capture order" checks, which takes it back to its own.
+    capture: bool,
+    /// That order, as the row says it while it is open ("capture
+    /// time"); empty for its own.
+    order: string,
+}
+
+/// A collection offered by Add to collection: its name, sets and all,
+/// and its id, which a pick hands back.
+export struct CollectionChoice {
+    name: string,
+    id: string,
+    // Listed and not taken.
+    greyed: bool,
+}
+
+/// A collection holding some of the frames the frame menu acts on, for
+/// its Remove from: its name, sets and all, its id, and how many of
+/// those frames it holds.
+export struct CollectionHeld {
+    name: string,
+    id: string,
+    count: int,
+}
+
+/// One of the library's roots, as the grid's left pane lists it: the
+/// folder's name, its path (what a press hands back), how many files
+/// the index holds under it, and whether the browser shows it.
+export struct RootChip {
+    name: string,
+    path: string,
+    count: int,
+    on: bool,
+    /// Not there now: a drive unplugged. Its files are left out of
+    /// the view and its rows as they were.
+    offline: bool,
+    /// Marked as an archive (§197): a mark on its row, and its menu's
+    /// toggle checked.
+    archive: bool,
+}
+
+/// A folder in Recently opened: how the list says it (its name, and
+/// the root it is under or the folder it is in), its path, and whether
+/// it is the one open.
+export struct RecentFolder {
+    title: string,
+    path: string,
+    open: bool,
+}
+
+/// A folder in the open root's tree, as the left pane shows it: its
+/// name and path, how deep under the root, its count (the frames
+/// directly in it, or folded, all those under it; -1 for none shown),
+/// whether it has folders under it and shows them, and whether it is
+/// the one open.
+export struct FolderRow {
+    name: string,
+    path: string,
+    depth: int,
+    count: int,
+    children: bool,
+    expanded: bool,
+    open: bool,
+}
+
+/// A folder under the one open, as a tile at the top of the grid: its
+/// name, the frames under it as the tree counts them, and whether its
+/// root is offline (dimmed, and no reveal).
+export struct FolderTile {
+    name: string,
+    count: int,
+    offline: bool,
+}
+
+/// A facet's row of chips: its caption, which facet it is (its place
+/// in `lumen_library::Facet::ALL`), the chips, and whether the row
+/// is shown disabled, there to be read but with nothing a press could
+/// narrow (a kind with one chip, off).
+export struct FacetRow {
+    name: string,
+    code: int,
+    chips: [FacetChip],
+    inert: bool,
+}
+
+/// A number facet as the CULLING section's range (ISO, the focal
+/// length): its caption and code as a `FacetRow`'s, the folder's
+/// values in order as shown ("24 mm") and as a term writes them
+/// ("24"), the longest of them as shown, for the width its numbers
+/// keep, the ends shown by their place among them, and whether a term
+/// on the field is typed. No values, no row.
+export struct FacetRange {
+    name: string,
+    code: int,
+    values: [string],
+    keys: [string],
+    widest: string,
+    low: int,
+    high: int,
+    on: bool,
+}
+
+/// One row of the history, newest first: a state, named for what it
+/// changed, or an export made from the state below it, marked as a
+/// record with when it was written. `undone` when its state is one
+/// undone and waiting to be redone. Rust owns the order; see
+/// `lumen_edit::Sidecar::rows`.
+export struct HistoryRow {
+    name: string,
+    exported: bool,
+    time: string,
+    undone: bool,
+}
+
+/// Which sections the header's reset has something to do in: true
+/// where the panel holds something other than what a new edit has for
+/// that section (the chosen mask's, on the Masks tab). One field a
+/// section, by the name its order keeps it under; Rust fills them
+/// (`panel::section_reset::show_section_resets`).
+export struct SectionResets {
+    look: bool,
+    white-balance: bool,
+    camera: bool,
+    light: bool,
+    color: bool,
+    curves: bool,
+    mixer: bool,
+    black-and-white: bool,
+    grading: bool,
+    tint: bool,
+    detail: bool,
+    noise: bool,
+    lens: bool,
+    sharpen: bool,
+    output-sharpen: bool,
+    vignette: bool,
+    grain: bool,
+    demosaic: bool,
+    crop: bool,
+    rotate: bool,
+    perspective: bool,
+}
+
+/// One group on the camera match sheet: its look's name, the line that
+/// says what the fit will do with it, and whether it is checked.
+export struct MatchGroup {
+    name: string,
+    text: string,
+    checked: bool,
+}
+
+/// One row of the LOOK section's list: a group's heading (a body, or
+/// the general looks) or a look. Rust builds them
+/// (`lumen_edit::look::grouped`).
+export struct LookRow {
+    heading: bool,
+    /// A look: what the edit stores. A heading: the group's key, which
+    /// a click toggles.
+    name: string,
+    label: string,
+    /// A look: the display curves it has a table for, "per channel ·
+    /// AgX", when it is made per curve. A heading: its count of looks.
+    note: string,
+    /// A look with no table for this picture's curve, drawn dimmed.
+    off: bool,
+    /// A heading folded.
+    folded: bool,
+    /// A heading for the open frame's own body.
+    own: bool,
+    /// How many headings the row is under: a look under one is set in
+    /// under its text, a folder's heading under its folder's.
+    depth: int,
+}
+
+/// A row of the CAMERA PROFILE list: a profile, or, with every camera
+/// shown, a camera's heading over its profiles.
+export struct ProfileRow {
+    heading: bool,
+    /// A profile: what the edit stores. A heading: the group's key,
+    /// which a click toggles.
+    name: string,
+    label: string,
+    /// A heading: its count of profiles.
+    note: string,
+    /// A heading folded.
+    folded: bool,
+    /// A heading for the open frame's own camera.
+    own: bool,
+    /// A profile under a heading, set in under its text.
+    indented: bool,
+}
+
+/// One set of the export queue as the export sheet lists it: the
+/// preset it was queued under (the format when none), its frames, and
+/// where it goes; `running` while it is the set the queue is on.
+export struct QueueRow {
+    name: string,
+    frames: string,
+    folder: string,
+    running: bool,
+}

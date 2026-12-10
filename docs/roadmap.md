@@ -10,7 +10,7 @@ are in `docs/backlog.md`: an item moves here when we say yes to it.
 
 ## Next
 
-0.14.1: a graphics card that hung or reset under greycard keeps
+0.14.1: a graphics card that hung or reset under lumen keeps
 working, and what testers report against 0.14.0 is fixed.
 
 - [ ] GPU work that runs past a driver's timeout: an Intel UHD hangs
@@ -20,7 +20,7 @@ working, and what testers report against 0.14.0 is fixed.
       twice, each time at the first frame after the viewport's
       `[OKLAB GAMUT]` shader variant was built (§806, new in 0.14.0;
       issues 343 and 472). Not reproduced here. The switch is in
-      (`GREYCARD_SHADER_VARIANTS=off`, or `at-once` to build them in
+      (`LUMEN_SHADER_VARIANTS=off`, or `at-once` to build them in
       the frame): the tester's word on it, then the default
 - [ ] The crop dragged under a Rotate angle (issue 439)
 - [ ] A card out of memory that loses no device steps down quietly:
@@ -32,7 +32,7 @@ working, and what testers report against 0.14.0 is fixed.
       {}", "Moving the models...", "some models could not be moved"
       (§833)
 - [ ] By hand on Windows, before the cut: the installer given a
-      folder on another drive installs there, greycard starts, an
+      folder on another drive installs there, lumen starts, an
       upgrade asks nothing, and the uninstall takes the folder and
       its Path entry away (issue 451)
 - [ ] `develop --dng` with `--ai-denoise` writes the learned
@@ -322,7 +322,7 @@ What we mean to build, in no order within a theme.
       Best), keeping its path, so a hard outline is not drawn again
 - [ ] A fill in hand stopped between UNet calls when a develop is
       asked for, up to 36 s saved at 1024 (§569)
-- [ ] The Fast fill's files uploaded to greycard-rorem-fast (the
+- [ ] The Fast fill's files uploaded to lumen-rorem-fast (the
       registry already names them, §429), then its time on an M5,
       where Best is 70 s a fill; and whether a choice made on a
       selected patch should also set the default for the next
@@ -633,7 +633,7 @@ What we mean to build, in no order within a theme.
       Clear landed (§409, §416, §430)
 - [ ] An export written to a temporary name and renamed: a quit
       during a slow write leaves a cut-off file under the final name
-- [ ] Check that Immich reads greycard's XMPs from an external library:
+- [ ] Check that Immich reads lumen's XMPs from an external library:
       which fields land (keywords above all) and whether it writes back
       into the sidecar; an Immich in a container over a copied shoot
       (§195)
@@ -656,7 +656,7 @@ What we mean to build, in no order within a theme.
 - [ ] A slow GPU, integrated or a 2 GB card, runs the learned models at
       a minute or more a frame and stalls the desktop, at any tile
       (§431): time the first tiles and finish on the CPU below a floor
-      (issue 181, discussion 168, issue 341). `GREYCARD_MODELS_CPU`
+      (issue 181, discussion 168, issue 341). `LUMEN_MODELS_CPU`
       keeps the learned models on the CPU meanwhile, for a tester's
       timing. One tester's: on a Zen 3's graphics a LaMa fill takes
       5.0 s on WebGPU after 5.6 s to open the model, against 1.0 to
@@ -748,7 +748,7 @@ What we mean to build, in no order within a theme.
       within a level. Find the stage on a Mac
 - [ ] CI's Mac leg requires no GPU, so the viewport's tests have
       never run on Metal there
-- [ ] Homebrew's cask (homebrew-cask, `greycard`) reads each release:
+- [ ] Homebrew's cask (homebrew-cask, `lumen`) reads each release:
       the DMGs' names, the app's name, and the minimum macOS are its
       contract, and a raised minimum needs the cask edited by hand.
       See that its bot bumps it at 0.14.0
@@ -765,7 +765,7 @@ What we mean to build, in no order within a theme.
       view, so what it finds depends on the window's height. One failed
       on CI alone at the 0.12.0 cut; the rest want an audit, and ids
       (2026-11-17)
-- [ ] `greycard.exe` beside the editor on Windows: double-clicked,
+- [ ] `lumen.exe` beside the editor on Windows: double-clicked,
       or run from Win+R, the command line is a console that opens and
       closes. A name or a place that keeps it out of the way (§684)
 - [ ] Slint built without its default features, so its OpenGL
@@ -779,7 +779,7 @@ What we mean to build, in no order within a theme.
       process outright still shows no window
 - [ ] A fuzz target for the camera style reader, every maker's (§656)
 - [ ] The editor's `--export` flag dropped, one release after §514
-      made it an alias of `greycard export`
+      made it an alias of `lumen export`
 - [ ] CI telling a pull request what it lacks: code changed with no
       test, and the changelog, roadmap, or notes index edited
 - [ ] A first review of every new pull request written before we
@@ -787,7 +787,7 @@ What we mean to build, in no order within a theme.
 - [ ] Replies in batches: drafts by kind approved in one sitting, a
       bot asking for the log and version a bug report lacks, and a
       stale request for information closed
-- [ ] A scope page, what greycard is not, written with the roadmap's
+- [ ] A scope page, what lumen is not, written with the roadmap's
       tidy; and the items a pull request is welcome for marked
 - [ ] The AppImage offering to install its desktop file and icon, as
       the tarball's `install.sh` does: without one GNOME has nothing
@@ -799,7 +799,7 @@ What we mean to build, in no order within a theme.
       tools at all. Fall back to the CPU-only runtime where the
       bundled one will not load. Reported on 20.04 (issue 294) and
       seen on Linux Mint 21.3, glibc 2.35 (issue 343's log)
-- [ ] The hardware greycard needs, said plainly on the install page:
+- [ ] The hardware lumen needs, said plainly on the install page:
       the GPU it wants, and what a machine without one gets (issue
       288)
 - [ ] A size report in CI: the files and functions over a line count,
@@ -817,7 +817,7 @@ What we mean to build, in no order within a theme.
       recovers a poisoned mutex, `?` with context where a Result
       already flows, and the count printed by the size report so it
       only falls (an outside review, 2026-11-02)
-- [ ] `greycard develop` through the stage list: the CLI's develop
+- [ ] `lumen develop` through the stage list: the CLI's develop
       calls core ops in its own order (architecture.md), the one path
       outside `walk`; a `Purpose` for it, so there is one pipeline
       (an outside review, 2026-11-02)
@@ -968,7 +968,7 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       match's fitted table are the two places to put the answer, not a
       skew of our own. Waits on AgX as the default
 - [ ] Reference frames for the feel: eight frames with a Lightroom edit
-      each and the greycard values that match, a check of the default
+      each and the lumen values that match, a check of the default
       develop's brightness against the embedded JPEG, a slider response
       weighted to the first third of the travel, an Auto from the
       histogram (§85). Seven frames in and measured (§143); the
@@ -1106,7 +1106,7 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       keeps neither the Software nor that the DNG is linear, so this
       takes a column and a library schema step; whether a cached
       thumbnail then goes stale is not settled
-- [ ] The learned highlight fill is hidden (`GREYCARD_HIGHLIGHT_FILL=1`
+- [ ] The learned highlight fill is hidden (`LUMEN_HIGHLIGHT_FILL=1`
       shows its switch). hl-2 keeps hl-1 to regions the training
       reached (§719 1f) and waits on a blind round by the owner. Left
       for model work: a small sun disc, a sky through branches, and a
@@ -1294,13 +1294,13 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       tool writes back (PR 323) in the guide; a DNG any app writes
       within the hour is taken, Lightroom's Enhance among them; a
       slow share starts the app late with nothing on the status
-      line; a hand-over is forgotten when greycard closes midway.
+      line; a hand-over is forgotten when lumen closes midway.
       Try the Mac launch on the machine
       first: nobody has run PR 322 there, and an app already running
       gets none of the arguments (issue 208)
-- [ ] A paragraph in `where-greycard-fits.md` on greycard as the raw
+- [ ] A paragraph in `where-lumen-fits.md` on lumen as the raw
       developer for an Immich library. Waits on the XMP check (§195)
-- [ ] `.greycard` off the name of an export written beside its raw
+- [ ] `.lumen` off the name of an export written beside its raw
       (issue 116, 2026-11-10). Today the tag is also what keeps
       `IMG_0001.jpg` from being paired with `IMG_0001.CR3` as the
       camera's JPEG, and from writing over the camera's own under
@@ -1362,7 +1362,7 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
 - [ ] A Mac's tagged window (§816), not yet run: System on an sRGB
       display, and a window moved to a second display
 - [ ] The text fix (§773, issue 271) seen on a Windows machine, then
-      `GREYCARD_TEXT_SNAP` removed; the fix reported to Slint, and the
+      `LUMEN_TEXT_SNAP` removed; the fix reported to Slint, and the
       copy under `vendor/` dropped when a release carries it
 - [ ] A second stall under the same patch: mutter 51 never applies a
       commit carrying `wp_commit_timer_v1.set_timestamp` until
@@ -1396,7 +1396,7 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       shows Remmina's icon and is grouped with it (issue 294, Ubuntu
       20.04 on Wayland); how it was installed and started not yet
       known
-- [ ] The Finder's reopen of a running greycard (a Dock click with
+- [ ] The Finder's reopen of a running lumen (a Dock click with
       the app open) brought to the running window; it comes as an
       Apple event winit does not deliver (§504)
 - [ ] The frame count a run's first two minutes log every ten
@@ -1432,7 +1432,7 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       the Slint version it needs; the server behind a cargo feature,
       off in a release, and only ever on a private session bus
 - [ ] ort rc.13 ignores every `ep::WebGPU` option (the key prefix is
-      applied twice); greycard sets them through a config entry
+      applied twice); lumen sets them through a config entry
       instead (§159). Fixed in ort rc.14; rc.15 builds and passes
       on our ONNX Runtime 1.28 with `api-27` kept (trial on the
       branch `worktree-agent-af1fe58eca13b72c8`, 2026-11-18), needs
@@ -1460,7 +1460,7 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       pointer (2026-10-31)
 - [ ] Words left in English in a translated window, each waiting on
       new strings: the scope tabs (Wave, Parade, Vector); the models'
-      descriptions under Settings, Models (greycard-ai's registry);
+      descriptions under Settings, Models (lumen-ai's registry);
       the noise model's choices; a new mask's default name. And the
       filter's flag chips share the frame menu's verbs ("Pick",
       "Reject"): a "flag" context of their own

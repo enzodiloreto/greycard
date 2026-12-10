@@ -1,12 +1,12 @@
 #!/bin/sh
-# Make the ONNX Runtime shared library greycard loads at first use, and
+# Make the ONNX Runtime shared library lumen loads at first use, and
 # put it with Dawn beside the binaries of each profile named.
 #
 #     scripts/ort-dylib.sh [profile ...]      (debug and release if none)
 #
 # The editor and the CLI no longer link ONNX Runtime: pyke's prebuilt
 # one is compiled for x86-64-v3 and its initializers ran before main,
-# so a processor without AVX2 or BMI2 died at exec. greycard-ai loads
+# so a processor without AVX2 or BMI2 died at exec. lumen-ai loads
 # it the first time a model is wanted, after asking the processor,
 # from target/<profile>/ in a build and from beside the executable in
 # a package. pyke publishes only a static archive, so this links one

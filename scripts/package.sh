@@ -1,13 +1,13 @@
 #!/bin/sh
 # Build the release package from an existing release build.
 #
-#     cargo build --release -p greycard-ui -p greycard-cli
+#     cargo build --release -p lumen-ui -p lumen-cli
 #     scripts/package.sh [version]
 #
 # The version comes from cargo metadata; the release workflow passes the
 # tag with its leading v stripped, and an argument that disagrees with
 # the workspace is an error rather than a mislabelled package. The
-# result is target/dist/greycard-<version>-<arch>-<os>.tar.gz, or
+# result is target/dist/lumen-<version>-<arch>-<os>.tar.gz, or
 # .zip on Windows, one per host it is rolled on, and each is laid
 # out so that unpacking it and running the installer beside it puts
 # everything where that desktop expects it:
@@ -18,7 +18,7 @@
 #            target, which carries the CPU's execution provider alone,
 #            so there is no Dawn beside it and the models run on the
 #            CPU.
-#   macOS    greycard.app, a bundle with both binaries and the library
+#   macOS    lumen.app, a bundle with both binaries and the library
 #            in Contents/MacOS and the icons in Contents/Resources, so
 #            it can go into Applications and be opened like any app.
 #            install.sh links the command line out of it. The sidecar
@@ -34,23 +34,23 @@
 #            by double-click and does not open a .tar.gz at all.
 #            On ARM64 (aarch64-windows) bin/ has no ONNX Runtime,
 #            Dawn, or DXC: pyke's only build for that target carries
-#            DirectML, which greycard does not use, and none carries
+#            DirectML, which lumen does not use, and none carries
 #            WebGPU, so there is nothing to make ours from. The models
-#            run on Microsoft's CPU-only runtime, which greycard offers
+#            run on Microsoft's CPU-only runtime, which lumen offers
 #            to fetch into the model store on first use, and the Visual
 #            C++ runtime comes from the arm64 redistributable rather
 #            than the x64 one, four DLLs rather than five.
 #            scripts/windows-setup.ps1 then compiles the installer,
-#            greycard-<version>-<arch>-windows-setup.exe, from the
+#            lumen-<version>-<arch>-windows-setup.exe, from the
 #            same staging directory.
 #
 # Each has LICENSE, THIRD-PARTY-NOTICES (scripts/notices.sh, which
-# needs cargo-about), and README.md at its top; greycard.app has the
+# needs cargo-about), and README.md at its top; lumen.app has the
 # first two in Contents/Resources as well.
 #
 # The libraries we ship are ONNX Runtime, Dawn and, on Windows, the
 # two DXC ones Dawn loads by name. The binaries link neither ONNX
-# Runtime nor Dawn: greycard-ai loads ONNX Runtime the first time a
+# Runtime nor Dawn: lumen-ai loads ONNX Runtime the first time a
 # model is asked for, from beside the executable, and it brings Dawn
 # in as its own dependency, so a processor the prebuilt runtime cannot
 # run on still starts the editor (the AI features off, and said).
@@ -75,14 +75,14 @@ cd "$(dirname "$0")/.."
 meta=$(cargo metadata --format-version 1 --no-deps)
 if command -v jq >/dev/null 2>&1; then
     crate=$(printf '%s' "$meta" |
-        jq -r '.packages[] | select(.name == "greycard-ui") | .version')
+        jq -r '.packages[] | select(.name == "lumen-ui") | .version')
 else
     crate=$(printf '%s' "$meta" | tr '{' '\n' |
-        sed -n 's/.*"name":"greycard-ui","version":"\([^"]*\)".*/\1/p' |
+        sed -n 's/.*"name":"lumen-ui","version":"\([^"]*\)".*/\1/p' |
         head -n 1)
 fi
 if [ -z "$crate" ]; then
-    echo "package.sh: cargo metadata has no version for greycard-ui" >&2
+    echo "package.sh: cargo metadata has no version for lumen-ui" >&2
     exit 1
 fi
 
@@ -118,14 +118,14 @@ aarch64-*-windows-*) os=windows; libs=; exe=.exe ;;
     ;;
 esac
 
-name="greycard-$version-$arch-$os"
+name="lumen-$version-$arch-$os"
 build=target/release
 stage="target/dist/$name"
 
 # -e follows the link, so a library symlink left pointing into a
 # target/ort-dylib that has since been cleared fails here rather than
 # silently shipping nothing.
-for f in "$build/greycard-ui$exe" "$build/greycard$exe"; do
+for f in "$build/lumen-ui$exe" "$build/lumen$exe"; do
     if [ ! -e "$f" ]; then
         echo "package.sh: $f is missing; run cargo build --release first" >&2
         exit 1
@@ -239,11 +239,11 @@ if [ "$os" = macos ]; then
     # copy of ONNX Runtime and Dawn (no Dawn on an Intel Mac), since
     # each looks for the runtime beside itself and the runtime finds
     # Dawn through @loader_path.
-    app="$stage/greycard.app/Contents"
+    app="$stage/lumen.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
-    cp "$build/greycard-ui" "$build/greycard" "$app/MacOS/"
+    cp "$build/lumen-ui" "$build/lumen" "$app/MacOS/"
     for l in $libs; do cp -L "$build/$l" "$app/MacOS/"; done
-    chmod 0755 "$app/MacOS/greycard-ui" "$app/MacOS/greycard"
+    chmod 0755 "$app/MacOS/lumen-ui" "$app/MacOS/lumen"
     for l in $libs; do chmod 0644 "$app/MacOS/$l"; done
     sed "s/@VERSION@/$version/g" packaging/Info.plist > "$app/Info.plist"
 
@@ -257,7 +257,7 @@ if [ "$os" = macos ]; then
     # document type has an icon of its own rather than the app's —
     # the same two-cards-on-a-document mark Linux and Windows use for
     # it.
-    for icon in greycard application-x-greycard-edit; do
+    for icon in lumen application-x-lumen-edit; do
         iconset="target/dist/$icon.iconset"
         rm -rf "$iconset"
         mkdir -p "$iconset"
@@ -282,15 +282,15 @@ if [ "$os" = macos ]; then
     # Info.plist and the resources with them, but a download of it is
     # stopped by Gatekeeper.
     if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
-        for f in $libs greycard; do
+        for f in $libs lumen; do
             tried codesign --force --options runtime --timestamp \
                 --sign "$MACOS_SIGN_IDENTITY" "$app/MacOS/$f"
         done
         tried codesign --force --options runtime --timestamp \
-            --sign "$MACOS_SIGN_IDENTITY" "$stage/greycard.app"
-        codesign --verify --strict --deep "$stage/greycard.app"
+            --sign "$MACOS_SIGN_IDENTITY" "$stage/lumen.app"
+        codesign --verify --strict --deep "$stage/lumen.app"
     else
-        codesign --force --deep --sign - "$stage/greycard.app"
+        codesign --force --deep --sign - "$stage/lumen.app"
     fi
 
     # Notarized, with the ticket stapled inside the bundle, where it
@@ -299,41 +299,41 @@ if [ "$os" = macos ]; then
     if [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
         zip="target/dist/$name-notarize.zip"
         rm -f "$zip"
-        ditto -c -k --keepParent "$stage/greycard.app" "$zip"
+        ditto -c -k --keepParent "$stage/lumen.app" "$zip"
         notarize "$zip"
         rm -f "$zip"
-        staple "$stage/greycard.app"
-        spctl --assess --type execute --verbose=2 "$stage/greycard.app"
+        staple "$stage/lumen.app"
+        spctl --assess --type execute --verbose=2 "$stage/lumen.app"
     fi
 else
     mkdir -p "$stage/bin"
-    cp "$build/greycard-ui$exe" "$build/greycard$exe" "$stage/bin/"
+    cp "$build/lumen-ui$exe" "$build/lumen$exe" "$stage/bin/"
     for l in $libs; do cp -L "$build/$l" "$stage/bin/"; done
-    chmod 0755 "$stage/bin/greycard-ui$exe" "$stage/bin/greycard$exe"
+    chmod 0755 "$stage/bin/lumen-ui$exe" "$stage/bin/lumen$exe"
     for l in $libs; do chmod 0644 "$stage/bin/$l"; done
     if [ "$os" = linux ]; then
         mkdir -p "$stage/share/applications" \
             "$stage/share/icons/hicolor/scalable/apps" \
             "$stage/share/icons/hicolor/scalable/mimetypes" \
             "$stage/share/mime/packages"
-        cp assets/greycard.desktop "$stage/share/applications/"
-        cp assets/icon/greycard.svg "$stage/share/icons/hicolor/scalable/apps/"
-        cp assets/icon/application-x-greycard-edit.svg "$stage/share/icons/hicolor/scalable/mimetypes/"
-        cp packaging/linux/greycard.xml "$stage/share/mime/packages/"
+        cp assets/lumen.desktop "$stage/share/applications/"
+        cp assets/icon/lumen.svg "$stage/share/icons/hicolor/scalable/apps/"
+        cp assets/icon/application-x-lumen-edit.svg "$stage/share/icons/hicolor/scalable/mimetypes/"
+        cp packaging/linux/lumen.xml "$stage/share/mime/packages/"
     fi
     if [ "$os" = windows ]; then
         # The sidecar's icon is the one .ico that has to be on disk:
         # register.cmd points the .gcd document type at it, while the
-        # app's own icon is read out of greycard-ui.exe, which carries
+        # app's own icon is read out of lumen-ui.exe, which carries
         # it as a resource. It sits in bin/ beside the binaries so the
         # installer moves one directory and register.cmd finds it
         # whether it is run from the unpacked archive or the installed
         # copy.
-        cp assets/icon/application-x-greycard-edit.ico "$stage/bin/"
+        cp assets/icon/application-x-lumen-edit.ico "$stage/bin/"
 
         # The Visual C++ runtime, beside the binaries. Windows ships
         # the UCRT but not this: a machine that has never had a Visual
-        # Studio redistributable on it answers greycard-ui.exe with a
+        # Studio redistributable on it answers lumen-ui.exe with a
         # "VCRUNTIME140.dll was not found" box and no other clue, and
         # the redistributable is common enough that the machine it was
         # built on will never show that. On x64 the five are what the
@@ -345,7 +345,7 @@ else
         # from the toolset's own Redist directory rather than from
         # System32, which is the installed copy and not ours to hand
         # on. Set VCREDIST_DIR to point somewhere else, or
-        # GREYCARD_SKIP_VCREDIST=1 to roll a package without them and
+        # LUMEN_SKIP_VCREDIST=1 to roll a package without them and
         # take the prerequisite back on. An ARM64 build takes four out
         # of the arm64 directory beside the x64 one: the same less
         # vcruntime140_1.dll, which holds the x64-only exception
@@ -363,7 +363,7 @@ else
             redist_dlls="msvcp140.dll msvcp140_1.dll msvcp140_atomic_wait.dll vcruntime140.dll vcruntime140_1.dll"
             ;;
         esac
-        if [ -z "${GREYCARD_SKIP_VCREDIST:-}" ]; then
+        if [ -z "${LUMEN_SKIP_VCREDIST:-}" ]; then
             vcredist=${VCREDIST_DIR:-}
             if [ -z "$vcredist" ]; then
                 vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
@@ -383,7 +383,7 @@ else
             if [ -z "$vcredist" ] || [ ! -d "$vcredist" ]; then
                 echo "package.sh: no $redist_arch Visual C++ redistributable directory found." >&2
                 echo "  Set VCREDIST_DIR to a Microsoft.VC*.CRT folder, or" >&2
-                echo "  GREYCARD_SKIP_VCREDIST=1 to ship without it." >&2
+                echo "  LUMEN_SKIP_VCREDIST=1 to ship without it." >&2
                 exit 1
             fi
             for l in $redist_dlls; do
@@ -391,7 +391,7 @@ else
                     echo "package.sh: $vcredist has no $l, one of the" \
                         "$redist_arch Visual C++ runtime DLLs the package ships." >&2
                     echo "  Point VCREDIST_DIR at a Microsoft.VC*.CRT folder that" \
-                        "has it, or set GREYCARD_SKIP_VCREDIST=1." >&2
+                        "has it, or set LUMEN_SKIP_VCREDIST=1." >&2
                     exit 1
                 fi
                 cp "$vcredist/$l" "$stage/bin/"
@@ -405,7 +405,7 @@ else
         # back to: scripts/signpath.sh rolls the package a second time
         # that way. Unset, they go out unsigned.
         if [ -n "${WINDOWS_SIGNED_DIR:-}" ]; then
-            cp "$WINDOWS_SIGNED_DIR/greycard-ui.exe" "$WINDOWS_SIGNED_DIR/greycard.exe" \
+            cp "$WINDOWS_SIGNED_DIR/lumen-ui.exe" "$WINDOWS_SIGNED_DIR/lumen.exe" \
                 "$stage/bin/"
         fi
     fi
@@ -426,14 +426,14 @@ cp LICENSE README.md "$stage/"
 # build log where it can be read after the fact.
 if [ "$os" = macos ]; then
     echo "shared libraries:"
-    otool -L "$app/MacOS/greycard-ui" | sed 's/^/  ui  /'
-    otool -L "$app/MacOS/greycard" | sed 's/^/  cli /'
+    otool -L "$app/MacOS/lumen-ui" | sed 's/^/  ui  /'
+    otool -L "$app/MacOS/lumen" | sed 's/^/  cli /'
     otool -L "$app/MacOS/libonnxruntime.dylib" | sed 's/^/  ort /'
     # A Mac has no package manager to fill in a missing library, so
     # anything outside the system and the bundle stops the package.
     # v0.1.0 went out linked to Homebrew's lcms2 and ran only on Macs
     # that happened to have it.
-    stray=$(for f in greycard-ui greycard $libs; do
+    stray=$(for f in lumen-ui lumen $libs; do
         otool -L "$app/MacOS/$f" | tail -n +2 | awk '{ print $1 }'
     done | grep -Ev '^(/usr/lib/|/System/Library/|@rpath/|@executable_path/)' |
         sort -u) || true
@@ -444,8 +444,8 @@ if [ "$os" = macos ]; then
     fi
 elif command -v ldd >/dev/null 2>&1; then
     echo "shared libraries:"
-    ldd "$stage/bin/greycard-ui$exe" | sed 's/^/  ui  /'
-    ldd "$stage/bin/greycard$exe" | sed 's/^/  cli /'
+    ldd "$stage/bin/lumen-ui$exe" | sed 's/^/  ui  /'
+    ldd "$stage/bin/lumen$exe" | sed 's/^/  cli /'
     if [ "$os" = linux ]; then
         ldd "$stage/bin/libonnxruntime.so" | sed 's/^/  ort /'
     fi
@@ -510,16 +510,16 @@ echo "target/dist/$name.tar.gz"
 # it holds the app already stapled. Its window, the arrow from the app
 # to Applications, is packaging/dmg's background and the layout
 # layout.sh made, which finds the background through the volume's
-# name: keep it "greycard" here and there.
+# name: keep it "lumen" here and there.
 if [ "$os" = macos ]; then
     dmgroot="target/dist/$name.dmgroot"
     rm -rf "$dmgroot"
     mkdir -p "$dmgroot/.background"
-    ditto "$stage/greycard.app" "$dmgroot/greycard.app"
+    ditto "$stage/lumen.app" "$dmgroot/lumen.app"
     ln -s /Applications "$dmgroot/Applications"
     cp packaging/dmg/background.tiff "$dmgroot/.background/background.tiff"
     cp packaging/dmg/DS_Store "$dmgroot/.DS_Store"
-    tried hdiutil create -ov -volname greycard -srcfolder "$dmgroot" \
+    tried hdiutil create -ov -volname lumen -srcfolder "$dmgroot" \
         -fs HFS+ -format UDZO -imagekey zlib-level=9 \
         "target/dist/$name.dmg"
     rm -rf "$dmgroot"

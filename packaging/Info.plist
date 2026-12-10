@@ -7,11 +7,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>greycard</string>
+	<string>lumen</string>
 	<key>CFBundleDisplayName</key>
-	<string>greycard</string>
+	<string>lumen</string>
 	<key>CFBundleIdentifier</key>
-	<string>org.greycard.greycard</string>
+	<string>org.lumen.lumen</string>
 	<key>CFBundleVersion</key>
 	<string>@VERSION@</string>
 	<key>CFBundleShortVersionString</key>
@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleExecutable</key>
-	<string>greycard-ui</string>
+	<string>lumen-ui</string>
 	<key>CFBundleIconFile</key>
-	<string>greycard</string>
+	<string>lumen</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>LSMinimumSystemVersion</key>
@@ -33,32 +33,32 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>GPL-3.0-or-later</string>
 
-	<!-- The .gcd sidecar (§120's type, org.greycard.gcd below) is ours
-	     to own: nothing else claims it, so Finder offers greycard first
+	<!-- The .gcd sidecar (§120's type, org.lumen.gcd below) is ours
+	     to own: nothing else claims it, so Finder offers lumen first
 	     and its own icon, the two-cards-on-a-document mark package.sh
-	     folds from assets/icon/application-x-greycard-edit.svg. The raw
+	     folds from assets/icon/application-x-lumen-edit.svg. The raw
 	     types are offered, not taken — Viewer role and Alternate rank,
-	     so greycard turns up in Open With without displacing whatever
+	     so lumen turns up in Open With without displacing whatever
 	     already opens a .cr3 — the same call register.cmd makes on
-	     Windows for greycard.photo. public.camera-raw-image is Apple's
+	     Windows for lumen.photo. public.camera-raw-image is Apple's
 	     catch-all; the maker-specific UTIs are named too, where Apple
-	     declares one, so a raw greycard cannot yet develop still opens
+	     declares one, so a raw lumen cannot yet develop still opens
 	     it (the browser reads more makes than Apple has UTIs for). -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>greycard edit sidecar</string>
+			<string>lumen edit sidecar</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>org.greycard.gcd</string>
+				<string>org.lumen.gcd</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>application-x-greycard-edit</string>
+			<string>application-x-lumen-edit</string>
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
@@ -83,7 +83,7 @@
 				<string>com.adobe.raw-image</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
-			<string>greycard</string>
+			<string>lumen</string>
 		</dict>
 	</array>
 
@@ -92,16 +92,16 @@
 	     JSON file (§120 declared it a JSON subclass on Linux by glob
 	     alone, for the same reason), but it is content someone opens
 	     and not a bare data blob, so both. The identifier sits beside
-	     the bundle id's org.greycard root rather than nested under it,
-	     matching application/x-greycard-edit on Linux and greycard.gcd
+	     the bundle id's org.lumen root rather than nested under it,
+	     matching application/x-lumen-edit on Linux and lumen.gcd
 	     on Windows: a name for the type, not a path into the app. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>org.greycard.gcd</string>
+			<string>org.lumen.gcd</string>
 			<key>UTTypeDescription</key>
-			<string>greycard edit sidecar</string>
+			<string>lumen edit sidecar</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -115,7 +115,7 @@
 				</array>
 			</dict>
 			<key>UTTypeIconFile</key>
-			<string>application-x-greycard-edit</string>
+			<string>application-x-lumen-edit</string>
 		</dict>
 	</array>
 </dict>

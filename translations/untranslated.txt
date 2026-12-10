@@ -5,7 +5,7 @@
 # A line in double quotes is a string let through wherever it is. A
 # bare name is a Rust function or setter (`set_aside`), or a Slint
 # property (`demosaic-stored`), whose strings are never shown.
-# The Slint scan's own list, crates/greycard-slint/ui/untranslated.txt,
+# The Slint scan's own list, crates/lumen-slint/ui/untranslated.txt,
 # is read too.
 
 # Ours, not the window's: a file set aside (logged), the program's

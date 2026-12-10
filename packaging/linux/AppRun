@@ -6,13 +6,13 @@
 # itself. Run straight out of an unpacked AppDir, with no runtime
 # around it, the directory this script sits in is the AppDir.
 #
-#     greycard-<version>-linux-<arch>.AppImage [folder or file]
-#         the editor, greycard-ui
-#     greycard-<version>-linux-<arch>.AppImage --cli [arguments]
-#         the command line, greycard
+#     lumen-<version>-linux-<arch>.AppImage [folder or file]
+#         the editor, lumen-ui
+#     lumen-<version>-linux-<arch>.AppImage --cli [arguments]
+#         the command line, lumen
 #
 # Only --cli picks the command line, never the name the AppImage was
-# started by: renaming the file to greycard-ui, or to greycard, is the
+# started by: renaming the file to lumen-ui, or to lumen, is the
 # usual way to put it on PATH, and either name has to open the editor.
 #
 # Both binaries sit in usr/bin beside ONNX Runtime (and Dawn), and look
@@ -24,6 +24,6 @@ here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
 
 if [ "${1:-}" = --cli ]; then
     shift
-    exec "$here/usr/bin/greycard" "$@"
+    exec "$here/usr/bin/lumen" "$@"
 fi
-exec "$here/usr/bin/greycard-ui" "$@"
+exec "$here/usr/bin/lumen-ui" "$@"

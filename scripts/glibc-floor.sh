@@ -4,7 +4,7 @@
 # the AI features need, and a toolchain or a runtime that starts
 # asking for a newer one would make them wrong without a word.
 #
-#     scripts/glibc-floor.sh 2.35 bin/greycard bin/greycard-ui
+#     scripts/glibc-floor.sh 2.35 bin/lumen bin/lumen-ui
 #     scripts/glibc-floor.sh 2.38 bin/libonnxruntime.so
 #
 # Only symbols the loader must find count: a weak one (std's pidfd

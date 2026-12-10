@@ -77,7 +77,7 @@ jobs:
       matrix:
         # The Linux tests run on the release's Ubuntu, not the label:
         # ubuntu-latest moved to 26.04 on 2026-11-07 and its Mesa 26.0.8
-        # lavapipe died with SIGSEGV in greycard-gpu's lens tests.
+        # lavapipe died with SIGSEGV in lumen-gpu's lens tests.
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     # Git Bash is on every Windows runner under this name and gives the
@@ -155,7 +155,7 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: ONNX Runtime library
-        # The runtime greycard-ai loads at first use, made from pyke's
+        # The runtime lumen-ai loads at first use, made from pyke's
         # static build into target/debug beside Dawn, so the tests that
         # open a model (a missing file on each provider, the record's
         # build fingerprint) run here as they did when it was linked in.
@@ -185,8 +185,8 @@ jobs:
         # (.config/nextest.toml), where cargo test ran the
         # binaries in turn.
         env:
-          GREYCARD_REQUIRE_ORT: '1'
-          GREYCARD_REQUIRE_GPU: ${{ runner.os == 'Linux' && '1' || '' }}
+          LUMEN_REQUIRE_ORT: '1'
+          LUMEN_REQUIRE_GPU: ${{ runner.os == 'Linux' && '1' || '' }}
           WGPU_BACKEND: ${{ runner.os == 'Linux' && 'vulkan' || '' }}
         run: cargo nextest run --locked --profile ci
 

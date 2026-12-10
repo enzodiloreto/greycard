@@ -1,0 +1,40 @@
+[package]
+name = "lumen-bench"
+version.workspace = true
+description = "Demosaic benchmark: score lumen-core's algorithms against reference images"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "lumen-bench"
+path = "src/main.rs"
+
+[[bin]]
+name = "lumen-denoise-data"
+path = "src/bin/denoise_data.rs"
+
+[[bin]]
+name = "lumen-highlight-bench"
+path = "src/bin/highlight_bench.rs"
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+lumen-ai = { path = "../lumen-ai" }
+image.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+half.workspace = true
+# Reading another developer's TIFF through its embedded profile.
+lcms2.workspace = true
+
+[dev-dependencies]
+# The scratch folder's removal the tests share.
+lumen-core = { path = "../lumen-core", features = ["testing"] }

@@ -1,4 +1,4 @@
-# Polish (pl) glossary for greycard's window
+# Polish (pl) glossary for lumen's window
 
 This is the glossary of a draft translation that no native speaker has
 read yet. Corrections to it and to the catalog are welcome.
@@ -43,7 +43,7 @@ none.
   headings stay ALL CAPS, diacritics included (BALANS BIELI, ŚWIATŁO,
   WYOSTRZANIE WYJŚCIOWE). Status fragments that start lowercase in
   English start lowercase.
-- **Product words.** greycard, Lightroom, RawTherapee, darktable,
+- **Product words.** lumen, Lightroom, RawTherapee, darktable,
   lensfun, GitHub, ONNX Runtime, JPEG, TIFF, PNG, DNG, DCP, ICC, EXIF,
   XMP, file names, units (MB, KB, GiB, px, EV, K, mired, s), and the
   search's tokens (`camera:`, `iso>=`) stay as they are. "Lightroom"
@@ -127,7 +127,7 @@ none.
 | Feather | Wtapianie | LrC |
 | Erase / Subtract / Intersect | Wymaż / Odejmij / Część wspólna | LrC |
 | Invert | Odwróć | LrC |
-| Subject / Object | Motyw / Obiekt | "Obiekt" is LrC's Subject; greycard has both, so Subject is "Motyw" (motyw główny) |
+| Subject / Object | Motyw / Obiekt | "Obiekt" is LrC's Subject; lumen has both, so Subject is "Motyw" (motyw główny) |
 | Sky / Background / People / Landscape | Niebo / Tło / Osoby / Krajobraz | LrC |
 | Color range / Luminance range | Zakres kolorów / Zakres luminancji | LrC |
 | fade (range edges) | Zanik (Zanik dołu, góry, barwy, koloru) | short for the sliders; alt. "Przejście", "Wygładzanie" |

@@ -1,4 +1,4 @@
-// Makes the ONNX Runtime shared library greycard loads the first time
+// Makes the ONNX Runtime shared library lumen loads the first time
 // a model is asked for, and puts it beside the binaries in
 // `target/<profile>/`, where `scripts/package.sh` takes it from.
 //
@@ -10,7 +10,7 @@
 // before `main`, so on an older x86 processor the editor died with
 // an illegal instruction before any of our code ran. Loaded at first
 // use instead (`ort`'s `load-dynamic`), nothing of it is in the
-// process until a model is wanted, and greycard-ai asks the
+// process until a model is wanted, and lumen-ai asks the
 // processor first. pyke publishes no shared library, only the static
 // archive and Dawn beside it, and Microsoft's own releases carry no
 // WebGPU; so we make the shared library from pyke's archive here.
@@ -74,15 +74,15 @@
 // On ARM64 Linux the archive is pyke's one build for that target,
 // which carries the CPU's execution provider alone: no WebGPU, so no
 // Dawn beside it, no `-lwebgpu_dawn` and no runtime path, and the
-// models run on the CPU there (greycard-ai's build script leaves the
+// models run on the CPU there (lumen-ai's build script leaves the
 // WebGPU provider out of that build).
 //
 // Anywhere else it refuses, and the fourth package, Windows on ARM,
 // is one of those places: pyke's one ARM64 Windows archive carries
-// DirectML, which greycard does not use, and none carries WebGPU, so
+// DirectML, which lumen does not use, and none carries WebGPU, so
 // the release skips this step there and the package ships no runtime;
-// greycard-ai offers to fetch Microsoft's CPU-only one on first use
-// instead (`greycard_ai::runtime::SHIPS` is false there). An Intel Mac
+// lumen-ai offers to fetch Microsoft's CPU-only one on first use
+// instead (`lumen_ai::runtime::SHIPS` is false there). An Intel Mac
 // is the other: pyke has no x86-64 macOS build, so the package carries
 // our own, built from Microsoft's source with Core ML and without
 // WebGPU, which `scripts/ort-intel-mac.sh` puts where this would.
@@ -104,7 +104,7 @@ struct Dist {
     archive: &'static str,
     /// The shared libraries that come with it and must sit beside ours.
     beside: &'static [&'static str],
-    /// The library made, under the name greycard-ai looks for.
+    /// The library made, under the name lumen-ai looks for.
     library: &'static str,
 }
 
@@ -178,12 +178,12 @@ fn main() -> Result<()> {
         if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
             bail!(
                 "pyke makes no ONNX Runtime for an Intel Mac; scripts/ort-intel-mac.sh fetches \
-                 greycard's own build"
+                 lumen's own build"
             );
         }
         bail!(
             "no prebuilt ONNX Runtime with WebGPU for this platform; the AI features need a \
-             library given by GREYCARD_ORT_DYLIB"
+             library given by LUMEN_ORT_DYLIB"
         );
     };
     std::fs::create_dir_all(&args.target_dir)?;
@@ -697,11 +697,11 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "greycard-ort-dylib-{name}-{}-{:?}",
+            "lumen-ort-dylib-{name}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
-        greycard_core::testing::remove_dir_retry(&dir);
+        lumen_core::testing::remove_dir_retry(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -748,7 +748,7 @@ mod tests {
         );
         assert!(!dir.join("lib").exists());
         assert!(!dir.join("pax").exists());
-        greycard_core::testing::remove_dir_retry(&dir);
+        lumen_core::testing::remove_dir_retry(&dir);
     }
 
     #[test]
@@ -765,7 +765,7 @@ mod tests {
         tar[0] = b'g';
         assert!(untar(&mut tar.as_slice(), &dir).is_err());
         assert!(!dir.join("fine").exists() && !dir.join("gine").exists());
-        greycard_core::testing::remove_dir_retry(&dir);
+        lumen_core::testing::remove_dir_retry(&dir);
     }
 
     #[test]
@@ -775,7 +775,7 @@ mod tests {
         entry(&mut tar, "libonnxruntime.a", &[1u8; 2000], b'0');
         tar.truncate(1200);
         assert!(untar(&mut tar.as_slice(), &dir).is_err());
-        greycard_core::testing::remove_dir_retry(&dir);
+        lumen_core::testing::remove_dir_retry(&dir);
     }
 
     #[test]
@@ -929,6 +929,6 @@ mod tests {
             put(&from, &dangling).unwrap();
             assert_eq!(std::fs::read(&dangling).unwrap(), b"new");
         }
-        greycard_core::testing::remove_dir_retry(&dir);
+        lumen_core::testing::remove_dir_retry(&dir);
     }
 }

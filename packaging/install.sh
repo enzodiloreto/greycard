@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install greycard into your home directory. No root, nothing outside
+# Install lumen into your home directory. No root, nothing outside
 # $HOME:
 #
 #     sh install.sh
@@ -9,7 +9,7 @@
 # libwebgpu_dawn.so are binaries as far as this is concerned: they
 # have to sit next to the executables, which look for ONNX Runtime
 # beside themselves and nowhere else (it finds Dawn beside itself).
-# On macOS the tarball holds greycard.app instead, which goes into
+# On macOS the tarball holds lumen.app instead, which goes into
 # ~/Applications, and the command line is linked out of it into
 # ~/.local/bin; it follows the link to find the libraries in the
 # bundle. Set PREFIX to install somewhere other than ~/.local, and on
@@ -23,12 +23,12 @@ bin_dir="$prefix/bin"
 data_dir="$prefix/share"
 
 # The tarball says which desktop it was rolled for.
-if [ -d "$here/greycard.app" ]; then
+if [ -d "$here/lumen.app" ]; then
     layout=app
 elif [ -d "$here/bin" ]; then
     layout=bin
 else
-    echo "install.sh: run this from the unpacked greycard tarball" >&2
+    echo "install.sh: run this from the unpacked lumen tarball" >&2
     exit 1
 fi
 
@@ -39,23 +39,23 @@ if [ "$layout" = app ]; then
     mkdir -p "$apps"
     echo "installing into $apps and $bin_dir"
 
-    rm -rf "$apps/greycard.app"
+    rm -rf "$apps/lumen.app"
     # The quarantine mark a download carries comes along, and is left
     # on: the app is notarized, with the ticket stapled inside it, so
     # Gatekeeper passes it at first open without a dialog.
-    cp -R "$here/greycard.app" "$apps/greycard.app"
-    echo "  $apps/greycard.app"
+    cp -R "$here/lumen.app" "$apps/lumen.app"
+    echo "  $apps/lumen.app"
 
     # Links rather than copies: each binary follows its link back into
     # the bundle and finds ONNX Runtime and Dawn beside it there.
-    for name in greycard greycard-ui; do
+    for name in lumen lumen-ui; do
         rm -f "$bin_dir/$name"
-        ln -s "$apps/greycard.app/Contents/MacOS/$name" "$bin_dir/$name"
-        echo "  $bin_dir/$name -> greycard.app"
+        ln -s "$apps/lumen.app/Contents/MacOS/$name" "$bin_dir/$name"
+        echo "  $bin_dir/$name -> lumen.app"
     done
 
-    echo "done. greycard is in Applications: open it from Launchpad or"
-    echo "Spotlight, or with \`open -a greycard\`. greycard is the command"
+    echo "done. lumen is in Applications: open it from Launchpad or"
+    echo "Spotlight, or with \`open -a lumen\`. lumen is the command"
     echo "line."
 else
     mkdir -p "$data_dir"
@@ -86,13 +86,13 @@ else
         # Quoted, as the spec wants a path with a space in it. A path
         # with a character that would need escaping inside the quotes
         # keeps the bare name, found on PATH as before.
-        entry="$data_dir/applications/greycard.desktop"
+        entry="$data_dir/applications/lumen.desktop"
         case "$bin_dir" in
         *[\"\`\$\\]*) ;;
         *)
             if [ -f "$entry" ]; then
-                exec_path=$(printf '%s' "$bin_dir/greycard-ui" | sed 's/[&|]/\\&/g')
-                sed "s|^Exec=greycard-ui |Exec=\"$exec_path\" |" "$entry" >"$entry.new"
+                exec_path=$(printf '%s' "$bin_dir/lumen-ui" | sed 's/[&|]/\\&/g')
+                sed "s|^Exec=lumen-ui |Exec=\"$exec_path\" |" "$entry" >"$entry.new"
                 mv "$entry.new" "$entry"
             fi
             ;;
@@ -120,14 +120,14 @@ else
         fi
     fi
 
-    echo "done. greycard-ui is the editor, greycard the command line."
+    echo "done. lumen-ui is the editor, lumen the command line."
 fi
 
 case ":${PATH-}:" in
 *":$bin_dir:"*) ;;
 *)
     echo
-    echo "note: $bin_dir is not on your PATH, so \`greycard\` will not be"
+    echo "note: $bin_dir is not on your PATH, so \`lumen\` will not be"
     echo "      found by name yet. Add it, for example:"
     if [ "$layout" = app ]; then
         echo "      echo 'export PATH=\"$bin_dir:\$PATH\"' >> ~/.zprofile"

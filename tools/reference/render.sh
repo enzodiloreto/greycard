@@ -11,13 +11,13 @@
 # Writes WORK/out_<stem>_<VARIANT>.jpg. FIELD is one of highlights,
 # shadows, whites, blacks, contrast; EXP is the exposure slider (0).
 # Lens corrections are on, as the Lightroom side has them. Build with
-# `cargo build --release -p greycard-ui` first: a debug build takes
+# `cargo build --release -p lumen-ui` first: a debug build takes
 # minutes a frame where the release one takes about twelve seconds.
 set -euo pipefail
 
 raw=$1 work=$2 variant=$3 field=${4:-} value=${5:-}
 here=$(cd "$(dirname "$0")/../.." && pwd)
-exe=$here/target/release/greycard-ui
+exe=$here/target/release/lumen-ui
 [ -x "$exe" ] || exe=$exe.exe
 
 mkdir -p "$work"

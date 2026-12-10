@@ -14,8 +14,8 @@ your frames.
 
 ## What a fitted look is
 
-greycard develops a sample of your frames, lays each camera JPEG over
-greycard's own version of the same frame, and learns the difference
+lumen develops a sample of your frames, lays each camera JPEG over
+lumen's own version of the same frame, and learns the difference
 in color and tone. The result is a look like any other in the
 **LOOK** section, with a **Strength** slider.
 
@@ -32,7 +32,7 @@ a slider, you get the camera's rendering of the changed picture.
 
 - **Canon `.CR3`, Fujifilm `.RAF`, Nikon `.NEF`, Sony `.ARW`,
   Panasonic `.RW2`, Olympus and OM System `.ORF` and `.ORI`,
-  Hasselblad `.3FR`, or Leica M11 `.DNG` raws.** greycard reads the
+  Hasselblad `.3FR`, or Leica M11 `.DNG` raws.** lumen reads the
   picture style, or a Leica's film style, from these. A Hasselblad has
   none, only the camera's own rendering, so its frames whose JPEG is
   sRGB group by the body alone. A Leica is read only from an M11's own
@@ -86,7 +86,7 @@ picture style. So does a style that adapts to the scene itself.
 | Panasonic | the scene modes and Intelligent Auto, the Auto photo style, HDR, a creative filter (Filter Settings) |
 | Olympus and OM System | the i-Enhance and e-Portrait picture modes, Color Creator, the Color and Monochrome Profiles, a scene mode, an Art Filter, a frame the camera merged from several (HDR, Live ND, Live Composite, focus stacking, High Res Shot) |
 
-A setting greycard cannot read or does not recognize takes the frame
+A setting lumen cannot read or does not recognize takes the frame
 out of every group too, so a frame is never taken as fixed on a guess.
 
 ## Fitting a look
@@ -105,7 +105,7 @@ out of every group too, so a frame is never taken as fixed on a guess.
    ("Fit 3 groups").
 6. Press **Fit**.
 
-The list fills in as greycard reads each frame's picture style, and
+The list fills in as lumen reads each frame's picture style, and
 the line under it counts the frames read ("Reading picture styles:
 120 of 800"). A folder outside your library is read from the files
 themselves, which on a network share takes a few seconds for a few
@@ -164,7 +164,7 @@ frames the look did not learn from.
 The line also says how many frames "did not register" (the JPEG would
 not line up with the raw) and, for each lens, how the corners differ
 from the camera's JPEG. That last figure is the camera's own
-vignetting correction against greycard's; the look does not change it.
+vignetting correction against lumen's; the look does not change it.
 
 ## Using a fitted look
 
@@ -179,7 +179,7 @@ A look fitted on frames whose camera JPEGs are black and white (a
 Monochrome or Monotone style) turns every color grey, saturated ones
 too. It keeps the camera's tones, and for the colors your frames show,
 the shade of grey the camera gives each; a color they never show takes
-greycard's own lightness for it. A sepia or other toned style is
+lumen's own lightness for it. A sepia or other toned style is
 fitted as a color look.
 
 At full **Strength** a black and white look renders grey whatever the
@@ -230,7 +230,7 @@ look back.
 
 ## Where looks are kept
 
-In a `greycard/looks` folder under your data folder: `~/.local/share`
+In a `lumen/looks` folder under your data folder: `~/.local/share`
 on Linux, `~/Library/Application Support` on a Mac, `%APPDATA%` on
 Windows. New fitted looks go in the folder `fitted` inside it, apart
 from the LUTs you put there yourself. A fitted look is a `.cube` file,
@@ -262,7 +262,7 @@ show it as missing.
 - Panasonic writes the same code for Standard and for its custom
   styles, so they share one group, "Standard or Custom", and a fit may
   mix them; a high held-out error on that group is the sign. Photo
-  styles the camera writes that greycard has no name for (some newer
+  styles the camera writes that lumen has no name for (some newer
   ones, such as the Leica looks and the cine styles) are not fitted.
 - Sony's Picture Profiles are not read, so a frame shot under one may
   still group under its Creative Style.
@@ -275,4 +275,4 @@ show it as missing.
 - While a run is going, the sheet stays open.
 
 For how the camera match was measured, see
-[camera-match.md](https://github.com/jessolmstead/greycard/blob/master/docs/camera-match.md).
+[camera-match.md](https://github.com/jessolmstead/lumen/blob/master/docs/camera-match.md).

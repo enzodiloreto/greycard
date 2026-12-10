@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 
-use greycard_core::develop::gain_map::MapPlacement;
-use greycard_core::develop::gain_table::{PlacedGainTable, apply};
-use greycard_core::gain_table::{GainTableMap, MAX_ENTRIES};
-use greycard_core::image::WorkingImage;
-use greycard_core::tone_curve::ToneCurve;
+use lumen_core::develop::gain_map::MapPlacement;
+use lumen_core::develop::gain_table::{PlacedGainTable, apply};
+use lumen_core::gain_table::{GainTableMap, MAX_ENTRIES};
+use lumen_core::image::WorkingImage;
+use lumen_core::tone_curve::ToneCurve;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

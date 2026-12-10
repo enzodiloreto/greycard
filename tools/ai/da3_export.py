@@ -1,5 +1,5 @@
 """Export Depth Anything 3 Metric Large to ONNX with a free height and
-width, for greycard's Depth mask.
+width, for lumen's Depth mask.
 
 The weights are `depth-anything/DA3METRIC-LARGE` (Depth Anything 3,
 ByteDance Seed, Apache-2.0, Copyright 2025 The Depth Anything 3 Team),
@@ -46,7 +46,7 @@ from the Hugging Face repository at revision 4010e39 in DIR:
 
 The registry's files (`DEPTH`) were made with torch 2.15.0, onnx
 1.23.2, onnxconverter-common 1.16.0 and onnxruntime 1.32.0. Part of
-greycard, GPL-3.0-or-later.
+lumen, GPL-3.0-or-later.
 """
 
 import argparse
@@ -144,7 +144,7 @@ def patch():
 
 
 class Wrapped(torch.nn.Module):
-    """Depth and sky for one image, the sky clamp left to greycard."""
+    """Depth and sky for one image, the sky clamp left to lumen."""
 
     def __init__(self, net):
         super().__init__()

@@ -1,4 +1,4 @@
-# Japanese (ja) glossary for greycard's window
+# Japanese (ja) glossary for lumen's window
 
 This is the glossary of a draft translation that no native speaker has
 read yet. Corrections to it and to the catalog are welcome.
@@ -48,7 +48,7 @@ Capture One (C1) and darktable (dt) where LrC has none or they differ.
   archive copy's report, the sync note, the camera match's replace
   warning): those read "; " in Japanese. Lists of names are joined with
   ", " in code the same way.
-- **Product words.** greycard, Lightroom, RawTherapee, darktable,
+- **Product words.** lumen, Lightroom, RawTherapee, darktable,
   lensfun, GitHub, JPEG, TIFF, PNG, DNG, ICC, EXIF, XMP, RGB, AgX, file
   names, units (MB, KB, GiB, px, EV, K, mired), and the search's tokens
   (`camera:`, `iso>=`) stay as they are. RAW is written in capitals,

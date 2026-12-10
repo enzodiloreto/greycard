@@ -10,7 +10,7 @@ picture, see [Masks](masks.md). For presets and undo, see
 ### Camera preview first
 
 When you open a frame, you first see the camera's own JPEG, marked
-"camera preview". greycard's develop replaces it a second or two
+"camera preview". lumen's develop replaces it a second or two
 later. Droppers and drawing tools wait for the develop, but you can
 pan and zoom straight away.
 
@@ -136,7 +136,7 @@ curve, the section says so and offers a button such as **Refit under
 AgX…**.
 
 To add your own, put `.cube` files or HaldCLUT `.png` files in the
-`greycard/looks` folder in your data directory, at the top or in
+`lumen/looks` folder in your data directory, at the top or in
 folders of your own, up to eight deep. The list shows the folders as a
 tree, folded until you open them; the folder of the chosen look is
 always open. If you have no looks yet, the section names the folder.
@@ -207,20 +207,20 @@ You do not need one. The default, **Embedded**, uses the color matrix
 the camera maker put in every raw file. That is what most people
 develop with.
 
-A DNG can carry more, and greycard applies some of it: the forward
+A DNG can carry more, and lumen applies some of it: the forward
 matrix made for the camera, and a phone's correction for its lens's
 dark corners. Not yet applied: a DNG's correction for lens
 distortion, and a phone's own color tables (a Pixel's look table),
-so the color is greycard's rather than the phone's. A phone's DNG
+so the color is lumen's rather than the phone's. A phone's DNG
 that carries its own tone rendering (its local tone mapping and tone
 curve, at its own exposure; a default curve where it brings none, as a
 Galaxy's does) opens with it on, under the switch
 **Profile tone curve** below **Embedded**; off, or in an edit made
-before greycard read it, the frame develops as any raw.
+before lumen read it, the frame develops as any raw.
 
 A DCP profile gives Adobe's rendering of your camera, or a profile
 made for your own copy of it. Put `.dcp` files in the folder the
-section names (`greycard/profiles` in your data directory), loose or in
+section names (`lumen/profiles` in your data directory), loose or in
 folders of their own: Adobe's whole `CameraProfiles` folder can be
 copied or linked in as it is. The list shows the profiles made for the
 open frame's camera, by the name inside each file. The same profile
@@ -248,7 +248,7 @@ Where to get profiles:
 
 If you choose a profile made for another camera, a warning says so.
 
-From a DCP file, greycard applies the profile's color: its matrices,
+From a DCP file, lumen applies the profile's color: its matrices,
 its color map, and its look table, which is where Adobe's Camera
 Standard, Vivid, Portrait, and the other Camera profiles differ from
 each other. (**Embedded** uses the raw file's own matrices only: a
@@ -272,7 +272,7 @@ you turn it off. The switch stays with the picture when you choose
 another profile with a curve (one without, or Embedded, turns it off),
 and travels with the profile in a preset, a paste, or a sync.
 
-A picture you developed with a DCP before greycard applied look tables
+A picture you developed with a DCP before lumen applied look tables
 keeps its colors. To give it the look table, choose another profile
 and then that one again, or lay a preset, a paste, or a sync with a
 camera profile on it: anything that puts a DCP on a picture that way
@@ -475,7 +475,7 @@ sensor, each a download of its own the first time.
 
 On a graphics card that was lost while the learned denoiser ran, the
 section says "learned: not on this graphics card" and the tiers rest
-there, so greycard keeps working. **Try again**, beside that line,
+there, so lumen keeps working. **Try again**, beside that line,
 gives the tiers back: use it after a driver update, or with other
 programs closed. A merge whose frames asked for a tier says "no
 learned denoise on this graphics card" after its finished line.
@@ -489,7 +489,7 @@ an Apple silicon Mac the model runs through Core ML, which is quicker
 than the graphics path it used before; the first run of each tier on
 a machine takes longer while Core ML prepares it.
 
-On a graphics card short of memory (a 4 GB card, say), greycard first
+On a graphics card short of memory (a 4 GB card, say), lumen first
 lets go of what it can make again, then runs the model in smaller
 pieces: the same picture, a little slower. If even the smallest piece
 does not fit, the engine's own denoise stands in on screen and the
@@ -537,7 +537,7 @@ profile, or says why none was:
   one like it, under **Lens**.
 
 A compact's file often names no lens, or names it only as a focal
-range, but its lens is part of the body: greycard finds it from the
+range, but its lens is part of the body: lumen finds it from the
 camera. When the database has
 several entries for that body, it takes the one that covers the focal
 length. A raw gets the entry made from CHDK's DNGs where there is
@@ -550,7 +550,7 @@ rather than a guess.
 **Lens** lists the database's lenses that fit the body's mount, then
 the Adobe lens profiles (`.lcp`) in the profile folder, by the lens
 name inside each. The profile folder is the one that holds your DCP
-camera profiles (see [Camera profile](#camera-profile)). greycard
+camera profiles (see [Camera profile](#camera-profile)). lumen
 reads an LCP's distortion, vignetting, and chromatic aberration,
 matched to the shot's focal length, aperture, and focus distance.
 A lens on another mount, on an adapter, appears when you type part of
@@ -563,7 +563,7 @@ Where to get LCPs:
   Windows from `C:\ProgramData\Adobe\CameraRaw\LensProfiles\1.0`, on
   a Mac from
   `/Library/Application Support/Adobe/CameraRaw/LensProfiles/1.0`.
-  They sit in one folder per maker, and greycard reads the profile
+  They sit in one folder per maker, and lumen reads the profile
   folder's subfolders, so copy in the folders you need as they are, or
   link in the whole `1.0` folder.
 - **Your own**, made with Adobe Lens Profile Creator for a lens no
@@ -772,7 +772,7 @@ Two repairs run on every raw. Neither has a setting:
   its neighbors. Only a site lit in one color counts, so stars, glints
   and catchlights stay. A stuck pixel on busy texture may be missed.
 - **Clipped highlights.** Where one or two color channels clipped,
-  greycard rebuilds them from the channels that did not. A blown
+  lumen rebuilds them from the channels that did not. A blown
   highlight then keeps a natural color instead of taking a cast.
 
 ## Downloads on first use
@@ -788,11 +788,11 @@ Each one is downloaded once.
 **Download all** in Settings, Models downloads the denoiser's tiers with
 every other model this computer runs.
 
-The first time a picture opens, greycard also asks once whether to
+The first time a picture opens, lumen also asks once whether to
 fetch every model now or as needed; that question comes first, and the
 lens offer at the next picture.
 
-greycard offers the lens database without being asked. The first
+lumen offers the lens database without being asked. The first
 time a picture opens and there are no lens profiles on the machine,
 it asks whether to download them, since without them no lens is
 corrected. If you answer **Not now**, it will not ask again. The **Get

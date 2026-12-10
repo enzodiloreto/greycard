@@ -1,17 +1,17 @@
 
 
 ================================================================================
-3. CODE PORTED INTO GREYCARD'S OWN SOURCE
+3. CODE PORTED INTO LUMEN'S OWN SOURCE
 ================================================================================
 
-These algorithms were ported into greycard's source from the projects
-named, and are part of greycard under its license. Each source file's
+These algorithms were ported into lumen's source from the projects
+named, and are part of lumen under its license. Each source file's
 header names what it took, from which file, and whose it is.
 
 From RawTherapee (https://rawtherapee.com), GPL-3.0-or-later:
   AMaZE demosaic (amaze_demosaic_RT.cc): Copyright (c) 2008-2010 Emil
     Martinec, optimized by Ingo Weyrich, with ideas of Luis Sanz
-    Rodríguez and Paul Lee. Also on the GPU (greycard-gpu).
+    Rodríguez and Paul Lee. Also on the GPU (lumen-gpu).
   Chromatic aberration correction (CA_correct_RT.cc), Bayer and
     X-Trans: Copyright (c) 2008-2010 Emil Martinec; copyright (c) 2018
     Ingo Weyrich. Also on the GPU.
@@ -51,7 +51,7 @@ From ExifTool (https://exiftool.org), under the same terms as Perl
 (GPL-1.0-or-later or the Artistic License), copyright Phil Harvey: the
 layouts of the makers' focus point, sensor area, and picture style
 tags (Canon.pm, FujiFilm.pm, Nikon.pm, Olympus.pm, Panasonic.pm, and
-Sony.pm). The reading code is greycard's own.
+Sony.pm). The reading code is lumen's own.
 
 From Pillow (https://python-pillow.org), Pillow's bilinear resampling
 (src/libImaging/Resample.c), used to size a picture for the people
@@ -173,7 +173,7 @@ wanted, into the user's cache or model store, with a note of its
 license written beside it there.
 
   The AI models (denoise, masks, people, generative remove), each
-    under its own license, which greycard shows before the download.
+    under its own license, which lumen shows before the download.
   The lensfun lens database (https://lensfun.github.io), CC BY-SA 3.0.
   Microsoft's CPU-only ONNX Runtime, on Windows ARM64 and on an x86-64
     processor the shipped runtime cannot run on: MIT License, its

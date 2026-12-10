@@ -3,7 +3,7 @@
 # the main build, its tests, and its clippy never see it; it builds on
 # nightly, through `cargo fuzz`. README.md has how to run it.
 [package]
-name = "greycard-fuzz"
+name = "lumen-fuzz"
 version = "0.0.0"
 publish = false
 license = "GPL-3.0-or-later"
@@ -16,12 +16,12 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 serde_json = "1"
 # `testing` for the checks the dcp target shares with the core's tests.
-greycard-core = { path = "../crates/greycard-core", features = ["testing"] }
+lumen-core = { path = "../crates/lumen-core", features = ["testing"] }
 # `testing` for the checks the join target shares with the edit
 # crate's tests.
-greycard-edit = { path = "../crates/greycard-edit", features = ["testing"] }
-greycard-edit-io = { path = "../crates/greycard-edit-io" }
-greycard-library = { path = "../crates/greycard-library" }
+lumen-edit = { path = "../crates/lumen-edit", features = ["testing"] }
+lumen-edit-io = { path = "../crates/lumen-edit-io" }
+lumen-library = { path = "../crates/lumen-library" }
 
 # The same rawler the main build takes: a [patch] applies only from the
 # root of the workspace it is in, and this is its own. Kept in step

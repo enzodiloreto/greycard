@@ -1,7 +1,7 @@
 # Folders and the library
 
 This chapter covers finding your frames: opening a folder, the ways
-of looking at it, the library of folders greycard keeps track of, the
+of looking at it, the library of folders lumen keeps track of, the
 filter, collections, and where your edits are saved.
 
 A folder you open with **Open folder...** is enough to start. The
@@ -23,12 +23,12 @@ opened, the open one checked. A folder that is no longer on the disk
 stays in the list. Choosing it says so, and if its drive is
 unplugged, "isn't reachable; is its drive connected?".
 
-greycard runs as one window. A file or folder you open from your file
-manager, by double-click or Open With, while greycard is running opens
-in that window, which comes to the front; starting greycard again with
+lumen runs as one window. A file or folder you open from your file
+manager, by double-click or Open With, while lumen is running opens
+in that window, which comes to the front; starting lumen again with
 nothing to open brings the window up too. On Wayland the compositor
 decides whether the window comes forward or is only marked. A
-`greycard export`, and any run of the editor with flags, works on its
+`lumen export`, and any run of the editor with flags, works on its
 own and leaves the window alone.
 
 ## Filmstrip, grid and loupe
@@ -51,7 +51,7 @@ The loupe has two modes, **Cull** and **Develop**, first in the right
 panel's tab row (Cull, then Develop's tabs): Cull for rating a shoot
 fast, Develop for editing (see
 [Culling mode](culling.md#culling-mode)). The loupe comes back in the
-mode you left it in, and greycard remembers it for the next session.
+mode you left it in, and lumen remembers it for the next session.
 The grid has no mode of its own: the rating, flag and label keys, and
 **Move on**, work there whichever mode the loupe is in.
 
@@ -77,11 +77,11 @@ In the grid:
   sets the cell size anywhere from 96 to 512 px. **Ctrl+wheel**, or
   **+** and **−**, step it through six sizes, and the slider follows.
   On a narrow window the largest size is held to two frames across.
-  greycard remembers the size. To type one, or to stop the wheel
+  lumen remembers the size. To type one, or to stop the wheel
   resizing, see [Settings](settings.md#cell-size).
 - A color label tints the whole cell in the grid. In the filmstrip it
   shows as a thin colored line under the thumbnail.
-- A frame greycard can't read says **Unreadable**.
+- A frame lumen can't read says **Unreadable**.
 - A version of a frame has a cell of its own right after the frame's,
   with its name on a tag at the top left. See
   [Versions of a frame](presets-and-history.md#versions-of-a-frame).
@@ -109,7 +109,7 @@ paste over a selection, an edit joined from another machine through an
 archive, or a folder opened with its edits already on disk. Their
 pictures are made in the background, for the frames on screen and
 near them, and until then they show the camera's. Scroll and the
-frames you scroll to are made next. greycard holds this work back
+frames you scroll to are made next. lumen holds this work back
 while you edit the frame on screen, so your own develop comes first.
 While pictures are being made, the status line says how many are
 left.
@@ -139,7 +139,7 @@ version wears its own pencil and exported mark, and its own bookmark.
 ### A raw and its camera JPEG
 
 A camera set to RAW+JPEG writes two files for each press, such as
-`IMG_0001.CR3` and `IMG_0001.JPG`. greycard lists them as one frame,
+`IMG_0001.CR3` and `IMG_0001.JPG`. lumen lists them as one frame,
 the raw, marked **+JPEG**; under the frame's name the panel says "With
 the camera's JPEG, IMG_0001.JPG". The pair has one rating, flag,
 label and set of keywords, kept in the raw's `.gcd`. Moving rejects,
@@ -160,7 +160,7 @@ on **Treat a JPEG beside its raw as a separate frame** under
 ## Roots: your library
 
 A **root** is a folder you add to the library, such as your Pictures
-folder or a share on a NAS. greycard keeps an index of every frame
+folder or a share on a NAS. lumen keeps an index of every frame
 under its roots, so it can list and filter them without reading each
 file again.
 
@@ -185,7 +185,7 @@ in place** does the same and opens the folder (see
 Right-click a root's row (Control+click on a Mac) for its menu. The
 first line is the root's full path.
 
-- **Rename...** gives it a shorter name in greycard. The folder on
+- **Rename...** gives it a shorter name in lumen. The folder on
   disk is not renamed. Leave the name empty to go back to the
   folder's own.
 - **Use as an archive** marks it as a backup copy of your shoots. See
@@ -206,7 +206,7 @@ open in the grid and folded in the loupe.
   everything under it when it is folded.
 - **With subfolders** off (the default) opens a folder's own frames
   only. Turn it on to open a folder with everything under it. The
-  frame on screen stays open when it is still in the list. greycard
+  frame on screen stays open when it is still in the list. lumen
   remembers the setting.
 
 A folder or root with no frames of its own opens empty, and the
@@ -236,11 +236,11 @@ away. See [Culling](culling.md).
 
 A local root is watched, so a frame added or changed there shows up
 right away. A share (NFS, SMB and the like) can't be watched, so
-greycard looks it over every 10 minutes instead. Change that under
+lumen looks it over every 10 minutes instead. Change that under
 **NETWORK FOLDERS**, **Rescan every**, in **Settings...**, or turn
 **Rescan network folders** off (0 minutes does the same) for never.
 
-If a share stops answering, greycard sets it aside after about three
+If a share stops answering, lumen sets it aside after about three
 seconds and carries on with your other roots. The status line says,
 for a root named Archive, "Archive isn't reachable; showing its last
 indexed frames".
@@ -263,7 +263,7 @@ When a root's drive is unplugged or its share is away, its row is
 dimmed and says "offline" in place of the count. You can still:
 
 - open it and browse its folder tree, its grid and its thumbnails,
-  an edited frame showing the last picture of its edit greycard made
+  an edited frame showing the last picture of its edit lumen made
 - filter it and read the ratings, flags and labels it had
 - cull it in the loupe and the compare view, from the local previews
   made while it was there (below)
@@ -290,7 +290,7 @@ add up (Red or Green); different groups narrow each other (Red and
 
 Under them are chips read from the cameras' data: **Camera**,
 **Lens**, **Style** (the camera's picture style), **Day**, and
-**Keyword**. They fill in once greycard has indexed the folder.
+**Keyword**. They fill in once lumen has indexed the folder.
 Beside them is **Kind**, from the file's name: **Raw**, **JPEG**,
 **PNG** or **TIFF**, shown when the frames shown hold more than one. Keywords are added in the **METADATA** section (see
 [Keywords and a title](culling.md#keywords-a-title-and-a-place)) or brought
@@ -364,11 +364,11 @@ The tests are:
 Put a value with a space in double quotes: `lens:"RF 24-105"`.
 `!=` leaves out frames that don't record the field at all.
 
-A test greycard can't read, such as `rating>=9`, is searched for as a
+A test lumen can't read, such as `rating>=9`, is searched for as a
 plain word, and the status line says what was wrong with it.
 
 **Esc** in the field clears the text and gives the keys back to the
-frames. greycard remembers the filter when you quit and restores it
+frames. lumen remembers the filter when you quit and restores it
 next time.
 
 ## Sort order
@@ -394,7 +394,7 @@ and under them which way up: **Oldest first** or **Newest first**
 (**A to Z** or **Z to A** for a name, **Lowest first** or **Highest
 first** for a rating or focus).
 
-Each kind of view keeps its own order, and greycard remembers them
+Each kind of view keeps its own order, and lumen remembers them
 when you quit:
 
 - **A folder** is by name until you choose otherwise, which is the
@@ -466,7 +466,7 @@ A collection opens in its own order, **Hand order** in the
 to move it; a bar marks where it will land.
 
 Any other order from the Sort menu shows the frames that way instead,
-without changing the order you made, and greycard remembers it for
+without changing the order you made, and lumen remembers it for
 that collection. While it is on, a drag does nothing. Choose **Hand
 order** to go back.
 
@@ -486,11 +486,11 @@ A collection knows a frame by what is in the file, not only by where
 it is. Move a shoot to another drive, rename it, or let another
 program rewrite its metadata, and the frame stays in the collection.
 
-A frame greycard can't find anywhere in the library is not shown, and
+A frame lumen can't find anywhere in the library is not shown, and
 the status line counts it when the collection opens, such as
 "Portfolio: 12 frames shown, 2 missing". It is kept, so it comes back
 when its shoot does. To let such frames go, right-click the open
-collection's row and choose **Forget 2 missing frames**. greycard
+collection's row and choose **Forget 2 missing frames**. lumen
 looks again before it forgets anything, and keeps a frame on a drive
 that is offline or not answering, or one in a folder the library has
 not finished reading. The item is not offered while the library is
@@ -504,7 +504,7 @@ version's cell adds that version, and the bookmark shows on that cell
 alone. The original and its versions can sit in one collection side
 by side, each in its own place in the order.
 
-A collection that holds a version can't be read by greycard 0.6 or
+A collection that holds a version can't be read by lumen 0.6 or
 earlier, which leaves it alone rather than change it.
 
 ### Smart collections
@@ -523,7 +523,7 @@ at the time, so it fills itself as you rate and label.
 ### Where collections are kept
 
 Each collection is a small file in a `collections` folder beside the
-library index (see [Settings](settings.md#where-greycard-keeps-its-files)).
+library index (see [Settings](settings.md#where-lumen-keeps-its-files)).
 A copy also goes into the shoot folders it touches, which is how it
 reaches another computer through an archive
 ([Working on two computers](archives.md#working-on-two-computers)).
@@ -534,13 +534,13 @@ Your edits are saved beside each raw in a `.gcd` file, so
 `IMG_0001.CR3` keeps its edit in `IMG_0001.CR3.gcd`. Ratings, flags,
 labels and keywords are in it too. To move a shoot to another folder
 or machine, copy the `.gcd` files along with the raws. Delete a
-`.gcd` file to start that frame's edit over. greycard never changes
+`.gcd` file to start that frame's edit over. lumen never changes
 a raw.
 
 A frame's versions live in the same `.gcd` (see
 [Versions of a frame](presets-and-history.md#versions-of-a-frame)).
 
-A newer greycard may write its `.gcd` files in a form an older one
+A newer lumen may write its `.gcd` files in a form an older one
 can't read: 0.13's are refused by 0.12, as 0.12's were by 0.11. An
 older version leaves such a frame alone rather than write over it:
 it won't open it or change its rating, its status line says why, and
@@ -552,7 +552,7 @@ move it aside or delete it, then open the folder again, to start the
 frame over. The library index is newer in 0.13 too: 0.12 can't use
 one that 0.13 has opened, and leaves it alone.
 
-If another window or computer changed a `.gcd` since greycard read
+If another window or computer changed a `.gcd` since lumen read
 it, and the two can't be joined, a save keeps the other copy beside
 it as `IMG_0001.CR3.gcd.other` and the status line says so. A save
 that fails, on a full or read-only disk, leaves a note counting the
@@ -563,10 +563,10 @@ edits not saved; click it to try again.
 If you would rather not see a `.gcd` beside every raw, open
 **Settings...** at the bottom of the left pane (or press **Ctrl+,**)
 and set **Edits go** to **Hidden folder**. Edits then go into a hidden
-`.greycard` folder inside the shoot's folder, which travels with the
+`.lumen` folder inside the shoot's folder, which travels with the
 shoot the same way.
 
-greycard reads a sidecar in either place. Changing the setting moves
+lumen reads a sidecar in either place. Changing the setting moves
 nothing by itself: each frame's sidecar moves the next time it is
 saved. To tidy the open frames at once, use **Move the open frames'
 sidecars** in the same sheet. It says how many are in the other place
@@ -575,7 +575,7 @@ and moves them when you confirm.
 ### XMP for other programs
 
 To share ratings, labels and keywords with Lightroom or darktable,
-turn on **Write XMP sidecars** in Settings. greycard then also writes
+turn on **Write XMP sidecars** in Settings. lumen then also writes
 a standard `.xmp` beside each raw. An `.xmp` that is already there is
 read either way. Picks and rejects have no XMP field, so they stay in
 the `.gcd`.
@@ -583,15 +583,15 @@ the `.gcd`.
 ### Lightroom edits in XMP sidecars
 
 When a raw has a Lightroom XMP beside it (`IMG_0001.xmp`) with develop
-settings in it and no edit of greycard's, the first time greycard opens
+settings in it and no edit of lumen's, the first time lumen opens
 or indexes the frame it brings the edit across as one step in its
 history, "Imported from Lightroom", just as a
 [catalog import](import.md#a-lightroom-classic-catalog) does.
 Lightroom's rating, label, keywords (with their full path), and title
-fill whatever greycard has left empty; one you set here stays, unless
-the XMP has changed since greycard last read it, when the XMP's wins
+fill whatever lumen has left empty; one you set here stays, unless
+the XMP has changed since lumen last read it, when the XMP's wins
 as it always has. It writes the frame's `.gcd` then, so it happens
-once. A frame with an edit of greycard's is left alone, and an XMP
+once. A frame with an edit of lumen's is left alone, and an XMP
 whose settings are where Lightroom starts a frame brings nothing.
 
 Lightroom Classic writes XMPs only when told to, so one beside a raw
@@ -611,7 +611,7 @@ counting the frames an import would change and would not hold back
 (below). It is offered once a folder: **Not now** puts it away
 for good, and so does importing any of the frames. Opening the sheet
 with **Import...** and canceling it leaves the offer for the next time
-you open the folder. Your answer is kept in greycard's settings, not
+you open the folder. Your answer is kept in lumen's settings, not
 in the folder. A run started with `--no-sidecars` offers nothing.
 
 A profile named after the raw with its extension replaced
@@ -633,11 +633,11 @@ manual distortion), and what has no place here, by RawTherapee's own
 name ("Local Contrast", "Exposure Curve"). The totals sit at the top.
 A folder of more than 200 profiles lists the first 200 frames and says
 how many more the totals count. The tone curves are never carried:
-they do the job greycard's base curve does.
+they do the job lumen's base curve does.
 
 A frame you have developed here is left alone, and so is one whose
 stars, label or flag set here the profile would change, so a cull you
-made in greycard is never wiped by RawTherapee's unrated profiles.
+made in lumen is never wiped by RawTherapee's unrated profiles.
 When there are some, a switch appears, **Write over the N frames
 developed or rated here already**. With it
 on, the report says what a forced import would set, RawTherapee's
@@ -653,20 +653,20 @@ The import doesn't touch the hand-set chromatic aberration of a frame
 unless the profile sets one: a lens profile's correction and the
 amounts set by hand are separate.
 
-The command line does the same: `greycard rawtherapee FOLDER` prints
+The command line does the same: `lumen rawtherapee FOLDER` prints
 the report, and `--write` writes it (`--force` for the frames
 developed or rated here).
 
 ### A raw moved by hand
 
 Under a library root, a raw you move or rename in your file manager
-keeps its edit, rating and flag: greycard recognizes the file and
+keeps its edit, rating and flag: lumen recognizes the file and
 moves its `.gcd` along with it. An `.xmp` is not moved; move it
 yourself.
 
 ## Thumbnails and local previews
 
-greycard keeps the thumbnails it makes on disk, so a folder you open
+lumen keeps the thumbnails it makes on disk, so a folder you open
 again, move or rename fills in at once. Frames under a root also get
 a **local preview**, a picture 2048 px on its long side, made in the
 background while the drive is there: for the frames you scroll past
@@ -686,5 +686,5 @@ Both have a size limit under **THUMBNAILS** in Settings:
 When the cache is full, the ones used longest ago go first. **Clear**
 empties it.
 
-The cache is under `~/.cache/greycard/thumbs` on Linux,
+The cache is under `~/.cache/lumen/thumbs` on Linux,
 `~/Library/Caches` on a Mac and `%LOCALAPPDATA%` on Windows.

@@ -1,7 +1,7 @@
 # Fuzzing
 
 libFuzzer targets, through cargo-fuzz, over the text (and two binary
-formats) greycard reads from files it did not write. Each target asserts
+formats) lumen reads from files it did not write. Each target asserts
 more than "never panics": whatever a reader accepts writes as JSON (or
 XMP, or filter text) and reads back the same, so a value the editor
 can read but not write again, such as a float that is not finite, is a
@@ -28,26 +28,26 @@ crash.
 
 The seeds in `corpus/<target>/seed-*` are taken from the crates' own
 tests and fixtures (`canon_modes`'s notes by the core's ignored
-`write_mode_seeds`, with `GREYCARD_MODES_SEEDS` naming the folder).
+`write_mode_seeds`, with `LUMEN_MODES_SEEDS` naming the folder).
 What a run adds to a corpus is ignored by git.
 `dcp` has none: a camera profile is not ours to commit, so the target
 lays each input over a small profile it builds itself
-(`greycard_core::testing::dcp`). Without cargo-fuzz, the same checks
+(`lumen_core::testing::dcp`). Without cargo-fuzz, the same checks
 run over mutated copies of that profile as an ignored test:
 
 ```sh
-GREYCARD_DCP_FUZZ_SECS=600 cargo test -p greycard-core --lib mutated_profiles -- --ignored
+LUMEN_DCP_FUZZ_SECS=600 cargo test -p lumen-core --lib mutated_profiles -- --ignored
 ```
 
-`GREYCARD_DCP_CORPUS` adds a folder of profiles to start from, and
-`GREYCARD_DCP_ARTIFACTS` is where a failing input is written.
+`LUMEN_DCP_CORPUS` adds a folder of profiles to start from, and
+`LUMEN_DCP_ARTIFACTS` is where a failing input is written.
 
-`join_json`'s checks (`greycard_edit::sync::join_check`) run in the edit
+`join_json`'s checks (`lumen_edit::sync::join_check`) run in the edit
 crate's tests too, over pairs made by hand and a few hundred mutated
-ones; `GREYCARD_JOIN_SWEEP` sets how many:
+ones; `LUMEN_JOIN_SWEEP` sets how many:
 
 ```sh
-GREYCARD_JOIN_SWEEP=20000 cargo test -p greycard-edit --lib mutated_copies
+LUMEN_JOIN_SWEEP=20000 cargo test -p lumen-edit --lib mutated_copies
 ```
 
 ## Running

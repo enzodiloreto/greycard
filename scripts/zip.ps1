@@ -39,8 +39,8 @@ $zip = [System.IO.Compression.ZipFile]::Open($Destination, 'Create')
 try {
     # Ordinal, not Sort-Object: the tarball's entry list is sorted
     # under LC_ALL=C, and PowerShell's sort is culture-aware even
-    # with -CaseSensitive, so it would order greycard-ui.exe against
-    # greycard.exe differently on a runner with another locale and
+    # with -CaseSensitive, so it would order lumen-ui.exe against
+    # lumen.exe differently on a runner with another locale and
     # the archive would stop being reproducible.
     $files = [string[]] @(Get-ChildItem $root -Recurse -File |
         ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })

@@ -5,9 +5,9 @@
 //! from, it reads back the same.
 #![no_main]
 
-use greycard_edit::Sidecar;
-use greycard_edit::meta::Meta;
-use greycard_edit_io::xmp;
+use lumen_edit::Sidecar;
+use lumen_edit::meta::Meta;
+use lumen_edit_io::xmp;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -23,8 +23,8 @@ fuzz_target!(|data: &[u8]| {
         meta: meta.clone(),
         ..Sidecar::default()
     };
-    greycard_fuzz::sidecar_round_trips(&sidecar, "xmp meta in a sidecar");
-    let back = Sidecar::from_json(&sidecar.to_json(), &greycard_edit::Edit::default())
+    lumen_fuzz::sidecar_round_trips(&sidecar, "xmp meta in a sidecar");
+    let back = Sidecar::from_json(&sidecar.to_json(), &lumen_edit::Edit::default())
         .expect("read back above");
     assert_eq!(
         back.meta, meta,

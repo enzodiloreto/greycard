@@ -1,0 +1,59 @@
+[package]
+name = "lumen-cli"
+version.workspace = true
+description = "Command-line RAW pre-processor built on lumen-core"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "lumen"
+path = "src/main.rs"
+
+[dependencies]
+lumen-core = { path = "../lumen-core" }
+lumen-version = { path = "../lumen-version" }
+lumen-ai = { path = "../lumen-ai" }
+lumen-lens = { path = "../lumen-lens" }
+lumen-edit = { path = "../lumen-edit" }
+lumen-edit-io = { path = "../lumen-edit-io" }
+lumen-library = { path = "../lumen-library" }
+# The editor's export with no window, and the settings it reads.
+lumen-engine = { path = "../lumen-engine" }
+# The export's own device, which the engine is lent and never makes.
+lumen-gpu = { path = "../lumen-gpu" }
+image.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+log.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-log.workspace = true
+
+[dev-dependencies]
+# The unchecked save beside a frame, a test's alone (`Sidecar::save`).
+lumen-edit = { path = "../lumen-edit", features = ["testing"] }
+# The scratch folder's removal the tests share.
+lumen-core = { path = "../lumen-core", features = ["testing"] }
+# Frames with real EXIF for the listing's tests.
+lumen-library = { path = "../lumen-library", features = ["fixtures"] }
+# The off-card record's seam: no test reads the user's store.
+lumen-ai = { path = "../lumen-ai", features = ["testing"] }
+# The scratch folder the tests make.
+lumen-engine = { path = "../lumen-engine", features = ["testing"] }
+
+[features]
+# Nikon High Efficiency raws; off by default, see lumen-core.
+nikon-he = ["lumen-core/nikon-he"]
+
+# The icon and the version fields Explorer and the file properties
+# sheet read out of the executable itself. Windows only: every other
+# desktop takes its icon from the .desktop entry or the bundle beside
+# the binary.
+[target."cfg(windows)".build-dependencies]
+winresource.workspace = true

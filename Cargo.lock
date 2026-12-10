@@ -1975,332 +1975,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "greycard-ai"
-version = "0.16.0"
-dependencies = [
- "ash",
- "dirs 7.0.0",
- "flate2",
- "greycard-core",
- "half",
- "image",
- "libc",
- "log",
- "memmap2",
- "ort",
- "pollster",
- "rayon",
- "same-file",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "ureq",
- "wgpu",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "greycard-bench"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "clap",
- "greycard-ai",
- "greycard-core",
- "half",
- "image",
- "lcms2",
- "rayon",
- "serde_json",
-]
-
-[[package]]
-name = "greycard-cli"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "clap",
- "greycard-ai",
- "greycard-core",
- "greycard-edit",
- "greycard-edit-io",
- "greycard-engine",
- "greycard-gpu",
- "greycard-lens",
- "greycard-library",
- "greycard-version",
- "image",
- "log",
- "tracing",
- "tracing-log",
- "tracing-subscriber",
- "winresource",
-]
-
-[[package]]
-name = "greycard-core"
-version = "0.16.0"
-dependencies = [
- "flate2",
- "image",
- "libloading 0.9.1",
- "libm",
- "log",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "rawcolor",
- "rawler",
- "rayon",
- "roxmltree",
- "serde_json",
- "thiserror 2.0.21",
- "tiff",
- "toml 0.8.23",
- "weezl",
-]
-
-[[package]]
-name = "greycard-edit"
-version = "0.16.0"
-dependencies = [
- "blake3",
- "dirs 7.0.0",
- "gethostname",
- "greycard-core",
- "libc",
- "log",
- "rawcolor",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "greycard-edit-io"
-version = "0.16.0"
-dependencies = [
- "blake3",
- "dirs 7.0.0",
- "greycard-core",
- "greycard-edit",
- "log",
- "rawcolor",
- "roxmltree",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "greycard-engine"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "blake3",
- "bytemuck",
- "chrono",
- "dirs 7.0.0",
- "dunce",
- "greycard-ai",
- "greycard-core",
- "greycard-edit",
- "greycard-edit-io",
- "greycard-gpu",
- "greycard-lens",
- "greycard-library",
- "greycard-match",
- "greycard-render",
- "half",
- "image",
- "log",
- "pollster",
- "rayon",
- "serde",
- "serde_json",
- "tracing",
-]
-
-[[package]]
-name = "greycard-gpu"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "greycard-core",
- "half",
- "log",
- "naga",
- "pollster",
- "rayon",
- "thiserror 2.0.21",
- "wgpu",
-]
-
-[[package]]
-name = "greycard-i18n-probe"
-version = "0.16.0"
-dependencies = [
- "i-slint-backend-testing",
- "slint",
- "slint-build",
-]
-
-[[package]]
-name = "greycard-lens"
-version = "0.16.0"
-dependencies = [
- "bzip2",
- "dirs 7.0.0",
- "greycard-core",
- "log",
- "roxmltree",
- "tar",
- "thiserror 2.0.21",
- "ureq",
-]
-
-[[package]]
-name = "greycard-library"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "blake3",
- "dirs 7.0.0",
- "dunce",
- "flate2",
- "greycard-core",
- "greycard-edit",
- "greycard-edit-io",
- "image",
- "log",
- "notify",
- "rawler",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "greycard-match"
-version = "0.16.0"
-dependencies = [
- "greycard-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "greycard-render"
-version = "0.16.0"
-dependencies = [
- "ab_glyph",
- "anyhow",
- "fontique",
- "greycard-core",
- "greycard-edit",
- "half",
- "image",
- "image-webp",
- "lcms2",
- "rawler",
- "rayon",
- "tracing",
- "unicode-script",
-]
-
-[[package]]
-name = "greycard-slint"
-version = "0.16.0"
-dependencies = [
- "slint",
- "slint-build",
-]
-
-[[package]]
-name = "greycard-ui"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "blake3",
- "bytemuck",
- "chrono",
- "clap",
- "dirs 7.0.0",
- "dunce",
- "greycard-ai",
- "greycard-core",
- "greycard-edit",
- "greycard-edit-io",
- "greycard-engine",
- "greycard-gpu",
- "greycard-lens",
- "greycard-library",
- "greycard-match",
- "greycard-render",
- "greycard-slint",
- "greycard-version",
- "greycard-viewport",
- "half",
- "i-slint-backend-testing",
- "i-slint-common",
- "i-slint-core",
- "i-slint-renderer-femtovg",
- "image",
- "lcms2",
- "libc",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "pollster",
- "rayon",
- "rfd",
- "rusqlite",
- "serde",
- "serde_json",
- "slint",
- "sys-locale",
- "tracing",
- "tracing-log",
- "tracing-subscriber",
- "trash",
- "ureq",
- "webbrowser",
- "windows-sys 0.59.0",
- "winresource",
- "x11rb",
- "zbus",
-]
-
-[[package]]
-name = "greycard-version"
-version = "0.16.0"
-
-[[package]]
-name = "greycard-viewport"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "greycard-core",
- "greycard-edit",
- "greycard-gpu",
- "greycard-render",
- "half",
- "image",
- "lcms2",
- "naga",
- "pollster",
- "rayon",
- "tracing",
-]
-
-[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3640,6 +3314,332 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lumen-ai"
+version = "0.17.0"
+dependencies = [
+ "ash",
+ "dirs 7.0.0",
+ "flate2",
+ "half",
+ "image",
+ "libc",
+ "log",
+ "lumen-core",
+ "memmap2",
+ "ort",
+ "pollster",
+ "rayon",
+ "same-file",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "ureq",
+ "wgpu",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "lumen-bench"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "half",
+ "image",
+ "lcms2",
+ "lumen-ai",
+ "lumen-core",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "lumen-cli"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "image",
+ "log",
+ "lumen-ai",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-edit-io",
+ "lumen-engine",
+ "lumen-gpu",
+ "lumen-lens",
+ "lumen-library",
+ "lumen-version",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
+ "winresource",
+]
+
+[[package]]
+name = "lumen-core"
+version = "0.17.0"
+dependencies = [
+ "flate2",
+ "image",
+ "libloading 0.9.1",
+ "libm",
+ "log",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "rawcolor",
+ "rawler",
+ "rayon",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tiff",
+ "toml 0.8.23",
+ "weezl",
+]
+
+[[package]]
+name = "lumen-edit"
+version = "0.17.0"
+dependencies = [
+ "blake3",
+ "dirs 7.0.0",
+ "gethostname",
+ "libc",
+ "log",
+ "lumen-core",
+ "rawcolor",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "lumen-edit-io"
+version = "0.17.0"
+dependencies = [
+ "blake3",
+ "dirs 7.0.0",
+ "log",
+ "lumen-core",
+ "lumen-edit",
+ "rawcolor",
+ "roxmltree",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lumen-engine"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "bytemuck",
+ "chrono",
+ "dirs 7.0.0",
+ "dunce",
+ "half",
+ "image",
+ "log",
+ "lumen-ai",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-edit-io",
+ "lumen-gpu",
+ "lumen-lens",
+ "lumen-library",
+ "lumen-match",
+ "lumen-render",
+ "pollster",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "lumen-gpu"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "half",
+ "log",
+ "lumen-core",
+ "naga",
+ "pollster",
+ "rayon",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
+name = "lumen-i18n-probe"
+version = "0.17.0"
+dependencies = [
+ "i-slint-backend-testing",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "lumen-lens"
+version = "0.17.0"
+dependencies = [
+ "bzip2",
+ "dirs 7.0.0",
+ "log",
+ "lumen-core",
+ "roxmltree",
+ "tar",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
+name = "lumen-library"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "dirs 7.0.0",
+ "dunce",
+ "flate2",
+ "image",
+ "log",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-edit-io",
+ "notify",
+ "rawler",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lumen-match"
+version = "0.17.0"
+dependencies = [
+ "lumen-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lumen-render"
+version = "0.17.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "fontique",
+ "half",
+ "image",
+ "image-webp",
+ "lcms2",
+ "lumen-core",
+ "lumen-edit",
+ "rawler",
+ "rayon",
+ "tracing",
+ "unicode-script",
+]
+
+[[package]]
+name = "lumen-slint"
+version = "0.17.0"
+dependencies = [
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "lumen-ui"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "bytemuck",
+ "chrono",
+ "clap",
+ "dirs 7.0.0",
+ "dunce",
+ "half",
+ "i-slint-backend-testing",
+ "i-slint-common",
+ "i-slint-core",
+ "i-slint-renderer-femtovg",
+ "image",
+ "lcms2",
+ "libc",
+ "log",
+ "lumen-ai",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-edit-io",
+ "lumen-engine",
+ "lumen-gpu",
+ "lumen-lens",
+ "lumen-library",
+ "lumen-match",
+ "lumen-render",
+ "lumen-slint",
+ "lumen-version",
+ "lumen-viewport",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "pollster",
+ "rayon",
+ "rfd",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "slint",
+ "sys-locale",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
+ "trash",
+ "ureq",
+ "webbrowser",
+ "windows-sys 0.59.0",
+ "winresource",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "lumen-version"
+version = "0.17.0"
+
+[[package]]
+name = "lumen-viewport"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "half",
+ "image",
+ "lcms2",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-gpu",
+ "lumen-render",
+ "naga",
+ "pollster",
+ "rayon",
+ "tracing",
+]
+
+[[package]]
 name = "lyon_algorithms"
 version = "1.0.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4474,11 +4474,11 @@ dependencies = [
 
 [[package]]
 name = "ort-dylib"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "find-msvc-tools",
- "greycard-core",
+ "lumen-core",
  "lzma-rust2",
  "sha2",
  "ureq",

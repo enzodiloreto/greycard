@@ -11,13 +11,13 @@
 # rather than making it.
 #
 # The .DS_Store finds the background through the volume's name, so the
-# volume here and in package.sh must both be "greycard". The icon
+# volume here and in package.sh must both be "lumen". The icon
 # positions match background.swift's arrow; change one and change the
 # other.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-volume=greycard
+volume=lumen
 if [ -d "/Volumes/$volume" ]; then
     echo "eject /Volumes/$volume first" >&2
     exit 1
@@ -36,7 +36,7 @@ tiffutil -cathidpicheck "$work/background.png" "$work/background@2x.png" \
 # enough, since the layout keeps names and positions, not contents),
 # the Applications link, and the background in a hidden folder.
 root="$work/root"
-mkdir -p "$root/greycard.app" "$root/.background"
+mkdir -p "$root/lumen.app" "$root/.background"
 ln -s /Applications "$root/Applications"
 cp "$here/background.tiff" "$root/.background/background.tiff"
 hdiutil create -quiet -volname "$volume" -srcfolder "$root" -fs HFS+ \
@@ -56,7 +56,7 @@ tell application "Finder"
         set icon size of opts to 128
         set text size of opts to 13
         set background picture of opts to file ".background:background.tiff"
-        set position of item "greycard.app" of container window to {170, 190}
+        set position of item "lumen.app" of container window to {170, 190}
         set position of item "Applications" of container window to {470, 190}
         update without registering applications
         delay 1

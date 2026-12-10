@@ -9,15 +9,15 @@
 # Turn it on once, from a copy kept outside the working tree, so a
 # branch you check out or pull cannot change what runs:
 #
-#     mkdir -p ~/.local/share/greycard-hooks
-#     cp hooks/pre-push ~/.local/share/greycard-hooks/
-#     git config core.hooksPath ~/.local/share/greycard-hooks
+#     mkdir -p ~/.local/share/lumen-hooks
+#     cp hooks/pre-push ~/.local/share/lumen-hooks/
+#     git config core.hooksPath ~/.local/share/lumen-hooks
 #
 # Copy it again when this file changes, after reading the change.
 #
-# To push past it the once: GREYCARD_NO_HOOK=1 git push
+# To push past it the once: LUMEN_NO_HOOK=1 git push
 
-if [ -n "$GREYCARD_NO_HOOK" ]; then
+if [ -n "$LUMEN_NO_HOOK" ]; then
     echo "pre-push: skipped"
     exit 0
 fi

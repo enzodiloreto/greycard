@@ -9,7 +9,7 @@ in capitals. The sheet opens at the category you left it at. It also
 lists the lasting choices you make elsewhere: the canvas, the monitor and
 soft proof profiles, and the export's format and color space. A
 change in either place shows in both. This chapter lists each choice
-in the order the sheet shows it, then where greycard keeps its files.
+in the order the sheet shows it, then where lumen keeps its files.
 
 Open it with **Settings...** at the bottom of the left panel, or press
 **Ctrl+,**. Close it with **Done**, Esc or a click outside. A number
@@ -20,18 +20,18 @@ but a whole number puts the field back as it was.
 
 ### Scale
 
-How large greycard draws its type and controls, as a percentage of
+How large lumen draws its type and controls, as a percentage of
 the scaling your system already applies: 100 (the default) is the
 size your system's own display scaling gives, 150 is half again as
 large, and 75 is smaller. Type a whole number from 50 to 300; it is
 taken on Enter or when the sheet closes, and anything else puts the
 field back.
 
-The change applies the next time greycard starts, and the sheet says
+The change applies the next time lumen starts, and the sheet says
 so until then. The whole window scales, panels, sheets, and menus alike;
 a picture at 1:1 still shows one pixel of the image on one pixel of the
 screen. With the `SLINT_SCALE_FACTOR` environment variable set,
-greycard draws at that factor instead, and the sheet says so. A
+lumen draws at that factor instead, and the sheet says so. A
 capture taken with `--snapshot` or `--screenshot` is drawn at the
 system's scale whatever the setting, so it looks the same on every
 machine; set `SLINT_SCALE_FACTOR` for one at another size.
@@ -66,7 +66,7 @@ frames.
 The window's language: **System** (default) follows your system's, or
 pick **English** or a translation, each shown in its own name, such
 as **Français**. An unknown saved language falls back to the system's language.
-The change takes effect the next time greycard starts. When the list
+The change takes effect the next time lumen starts. When the list
 has Japanese, Chinese, or Korean, Linux needs Noto Sans CJK to show
 them, from your distribution's package for it (`noto-fonts-cjk` on
 Arch, `fonts-noto-cjk` on Debian and Ubuntu,
@@ -123,7 +123,7 @@ on and off.
 
 ### Start in
 
-Where greycard opens when you start it without naming a folder.
+Where lumen opens when you start it without naming a folder.
 
 | Choice | Opens |
 |---|---|
@@ -131,14 +131,14 @@ Where greycard opens when you start it without naming a folder.
 | **Chosen folder** | The folder you pick in the chooser it opens, shown under the row |
 
 Click **Chosen folder** again to pick another. If that folder is gone,
-say on a drive that is unplugged, or empty, greycard opens the last
+say on a drive that is unplugged, or empty, lumen opens the last
 folder instead. A chosen folder that holds only folders opens as it
 does from the folder tree when it is a root or under one: its folders
 as tiles, or everything under it with **With subfolders** on. Under no
 root, the last folder opens.
 
 **Start view**, the row under it, picks the view: **Loupe** (default),
-one frame, or **Library**, the grid. A file you open greycard with
+one frame, or **Library**, the grid. A file you open lumen with
 opens in the Loupe whatever this says.
 
 ### Show the filter bar
@@ -173,11 +173,11 @@ Where a frame's edit file (its `.gcd`) is written.
 | Choice | Where |
 |---|---|
 | **Beside the raw** (default) | `IMG_0001.CR3.gcd` next to `IMG_0001.CR3` |
-| **Hidden folder** | a hidden `.greycard` folder inside the shoot's folder |
+| **Hidden folder** | a hidden `.lumen` folder inside the shoot's folder |
 
-Both travel with the shoot when you copy the folder. greycard reads an
+Both travel with the shoot when you copy the folder. lumen reads an
 edit from either place, so changing this loses nothing. An edit file
-saved by a newer greycard may not open in an older one (see
+saved by a newer lumen may not open in an older one (see
 [Where your edits live](library.md#where-your-edits-live)).
 
 Changing it moves nothing by itself. Each frame's edit moves to the
@@ -193,7 +193,7 @@ sidecars** to confirm, and they all move at once.
 #### Write XMP sidecars
 
 Off by default. Turn it on to share ratings, labels and keywords with
-Lightroom or darktable: greycard then also writes a standard `.xmp`
+Lightroom or darktable: lumen then also writes a standard `.xmp`
 beside each raw. An `.xmp` that is already there is read either way.
 
 Picks and rejects have no XMP field, so they stay in the `.gcd`.
@@ -231,9 +231,9 @@ move or rename it.
 #### Rescan network folders
 
 On by default, with **Rescan every** at 10 minutes. A library folder
-on a network share can't be watched for changes, so greycard looks it
+on a network share can't be watched for changes, so lumen looks it
 over this often instead. Turn the switch off, or type 0 minutes, and a
-share is looked over only when greycard starts. Folders on your own
+share is looked over only when lumen starts. Folders on your own
 drives are watched and need no rescan.
 
 ## Editing
@@ -277,7 +277,7 @@ choice as the buttons above the Retouch tab's list. See
 
 ### Presets
 
-Says whether any of the develop presets that come with greycard are
+Says whether any of the develop presets that come with lumen are
 missing from your list. **Restore** puts back the ones you removed.
 
 ## Export
@@ -316,31 +316,31 @@ line](export.md#from-the-command-line).
 
 **Folder** shows where the models are kept: the cache folder by
 default (see
-[Where greycard keeps its files](#where-greycard-keeps-its-files)),
+[Where lumen keeps its files](#where-lumen-keeps-its-files)),
 which is on the system drive. The models take several GB, so on a
 small system drive pick another with **Choose...**; **Use default**
 goes back to the cache folder. If the old folder holds models,
-greycard asks **Move the models there?** **Move** copies each model's
+lumen asks **Move the models there?** **Move** copies each model's
 files, checks them, and only once all of them are there deletes the
 old copies. A model file the new folder already has at the same size
 is kept, one of another size is replaced, and the two small records
-greycard keeps beside the models are merged. Nothing else in either folder is touched. If any file fails to
+lumen keeps beside the models are merged. Nothing else in either folder is touched. If any file fails to
 copy, nothing is deleted and the models stay where they were. On
 Windows an old copy still in use cannot be deleted: it stays in the
-old folder, to delete by hand once greycard is closed.
+old folder, to delete by hand once lumen is closed.
 **Leave them** uses the new folder and leaves the old one as it is.
 The change takes effect at once, and the command line uses the same
 folder. Neither button works while a download or a move runs. A
 folder that is the current one under another path, or inside it, or
 holding it, is not taken.
 
-greycard leaves a small `.greycard-models` file in a folder you
+lumen leaves a small `.lumen-models` file in a folder you
 choose. If the chosen folder cannot be found, say on a drive that is
 unplugged, the line says **Cannot find** it and every model shows as
-not downloaded until it is back. greycard never makes the folder
+not downloaded until it is back. lumen never makes the folder
 itself, and never falls back to the cache folder.
 
-Every model greycard knows, under what it is for (**MASKS**,
+Every model lumen knows, under what it is for (**MASKS**,
 **REMOVE**, **DENOISE**), with its license, its size, and where it
 stands: in the store, downloading, or skipped, with why. **Download all**
 downloads every model this computer can run that is not in the store
@@ -363,16 +363,16 @@ action's key, then press the new one. See
 
 ## About
 
-Under **UPDATES** the version you are running, **Support greycard**,
-and the check for a newer one, then the folders greycard keeps its
+Under **UPDATES** the version you are running, **Support lumen**,
+and the check for a newer one, then the folders lumen keeps its
 files in (see
-[Where greycard keeps its files](#where-greycard-keeps-its-files)).
+[Where lumen keeps its files](#where-lumen-keeps-its-files)).
 
 ### Updates
 
 #### Check for a new version at launch
 
-On by default. At most once a day, greycard asks GitHub whether a newer
+On by default. At most once a day, lumen asks GitHub whether a newer
 release is out, sending only its version number. If there is one, a
 button in the left pane says so and opens the release page. Nothing is
 downloaded or installed.
@@ -380,9 +380,9 @@ downloaded or installed.
 Turn the switch off to stop the check. **Check now** checks at once,
 whether the switch is on or off.
 
-#### Support greycard
+#### Support lumen
 
-Beside the version, **Support greycard** opens greycard's Ko-fi page
+Beside the version, **Support lumen** opens lumen's Ko-fi page
 in your browser, where you can leave a tip.
 
 ## Not on this sheet
@@ -401,31 +401,31 @@ session to the next:
 - the grid's sort order, for each kind of view
   ([Sort order](library.md#sort-order))
 
-## Where greycard keeps its files
+## Where lumen keeps its files
 
 Your edits are beside your raws (see [Edits go](#edits-go)). Everything
 else is in these folders. Deleting a cache folder costs only time:
-greycard makes it again, and downloads models again when needed.
+lumen makes it again, and downloads models again when needed.
 
 | What | Linux | macOS | Windows |
 |---|---|---|---|
-| Settings, export presets, the export queue | `~/.config/greycard` | `~/Library/Application Support/greycard` | `%APPDATA%\greycard` |
-| Develop presets | `~/.config/greycard/presets` | `~/Library/Application Support/greycard/presets` | `%APPDATA%\greycard\presets` |
-| Library index and its list of folders | `~/.local/share/greycard` | `~/Library/Application Support/greycard` | `%LOCALAPPDATA%\greycard` |
-| Collections | `~/.local/share/greycard/collections` | `~/Library/Application Support/greycard/collections` | `%LOCALAPPDATA%\greycard\collections` |
-| Looks (fitted ones in `fitted`) | `~/.local/share/greycard/looks` | `~/Library/Application Support/greycard/looks` | `%APPDATA%\greycard\looks` |
-| Camera profiles (`.dcp`) | `~/.local/share/greycard/profiles` | `~/Library/Application Support/greycard/profiles` | `%APPDATA%\greycard\profiles` |
-| Thumbnails and local previews (cache) | `~/.cache/greycard/thumbs` | `~/Library/Caches/greycard/thumbs` | `%LOCALAPPDATA%\greycard\thumbs` |
-| Downloaded models (cache, or the folder chosen under [Models](#models)) | `~/.cache/greycard/models` | `~/Library/Caches/greycard/models` | `%LOCALAPPDATA%\greycard\models` |
-| Saved masks and denoiser results (cache) | `~/.cache/greycard/masks`, `~/.cache/greycard/denoise` | `~/Library/Caches/greycard/masks`, `.../denoise` | `%LOCALAPPDATA%\greycard\masks`, `...\denoise` |
-| Lens database (cache) | `~/.cache/greycard/lensfun` | `~/Library/Caches/greycard/lensfun` | `%LOCALAPPDATA%\greycard\lensfun` |
-| Logs | `~/.local/state/greycard` | `~/Library/Logs/greycard` | `%LOCALAPPDATA%\greycard\logs` |
+| Settings, export presets, the export queue | `~/.config/lumen` | `~/Library/Application Support/lumen` | `%APPDATA%\lumen` |
+| Develop presets | `~/.config/lumen/presets` | `~/Library/Application Support/lumen/presets` | `%APPDATA%\lumen\presets` |
+| Library index and its list of folders | `~/.local/share/lumen` | `~/Library/Application Support/lumen` | `%LOCALAPPDATA%\lumen` |
+| Collections | `~/.local/share/lumen/collections` | `~/Library/Application Support/lumen/collections` | `%LOCALAPPDATA%\lumen\collections` |
+| Looks (fitted ones in `fitted`) | `~/.local/share/lumen/looks` | `~/Library/Application Support/lumen/looks` | `%APPDATA%\lumen\looks` |
+| Camera profiles (`.dcp`) | `~/.local/share/lumen/profiles` | `~/Library/Application Support/lumen/profiles` | `%APPDATA%\lumen\profiles` |
+| Thumbnails and local previews (cache) | `~/.cache/lumen/thumbs` | `~/Library/Caches/lumen/thumbs` | `%LOCALAPPDATA%\lumen\thumbs` |
+| Downloaded models (cache, or the folder chosen under [Models](#models)) | `~/.cache/lumen/models` | `~/Library/Caches/lumen/models` | `%LOCALAPPDATA%\lumen\models` |
+| Saved masks and denoiser results (cache) | `~/.cache/lumen/masks`, `~/.cache/lumen/denoise` | `~/Library/Caches/lumen/masks`, `.../denoise` | `%LOCALAPPDATA%\lumen\masks`, `...\denoise` |
+| Lens database (cache) | `~/.cache/lumen/lensfun` | `~/Library/Caches/lumen/lensfun` | `%LOCALAPPDATA%\lumen\lensfun` |
+| Logs | `~/.local/state/lumen` | `~/Library/Logs/lumen` | `%LOCALAPPDATA%\lumen\logs` |
 
 The settings file is `settings.json`, the export queue
 `export-queue.json` and the library index `library.sqlite`. The
-current log is `greycard-ui.log`, and the three runs before are kept as
-`greycard-ui-1.log` (the latest), `greycard-ui-2.log`, and
-`greycard-ui-3.log`.
+current log is `lumen-ui.log`, and the three runs before are kept as
+`lumen-ui-1.log` (the latest), `lumen-ui-2.log`, and
+`lumen-ui-3.log`.
 
 The window opens as it was closed: its size, whether it was
 maximized, and its place, unless its monitor is gone or the place is
@@ -446,12 +446,12 @@ On Linux, and on any system where they are set, the standard
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and
 `XDG_STATE_HOME` variables move these folders.
 
-`GREYCARD_MODELS_CPU=1` runs the learned models on the CPU alone,
+`LUMEN_MODELS_CPU=1` runs the learned models on the CPU alone,
 without the generative remove; the picture itself keeps the GPU. Set
-it when starting greycard, for a GPU too slow for the masks and the
+it when starting lumen, for a GPU too slow for the masks and the
 denoiser.
 
-`GREYCARD_SHADER_VARIANTS=off` draws the picture through one general
+`LUMEN_SHADER_VARIANTS=off` draws the picture through one general
 shader rather than the quicker ones built for each kind of edit. Set
 it to tell whether those are behind a freeze or a crash on your
 graphics driver.

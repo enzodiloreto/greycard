@@ -4,7 +4,7 @@
 //! `?` it holds.
 #![no_main]
 
-use greycard_library::Filter;
+use lumen_library::Filter;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -20,7 +20,7 @@ fuzz_target!(|data: &[u8]| {
         params.len(),
         "the SQL's places and its parameters differ: {sql}"
     );
-    let Some(printed) = greycard_fuzz::filter_text(&filter) else {
+    let Some(printed) = lumen_fuzz::filter_text(&filter) else {
         return;
     };
     let again = Filter::parse(&printed)

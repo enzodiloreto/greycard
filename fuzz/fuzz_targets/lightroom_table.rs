@@ -7,9 +7,9 @@
 //! equal.
 #![no_main]
 
-use greycard_core::raw::Orientation;
-use greycard_edit::Edit;
-use greycard_edit_io::lightroom::{self, crop, transform};
+use lumen_core::raw::Orientation;
+use lumen_edit::Edit;
+use lumen_edit_io::lightroom::{self, crop, transform};
 use libfuzzer_sys::fuzz_target;
 
 /// Frames the crop is placed on: as it is, turned in Lightroom and
@@ -59,17 +59,17 @@ fuzz_target!(|data: &[u8]| {
     };
     let _ = lightroom::parse_table(text);
     if let Ok(imported) = lightroom::read_table(text, "fuzz") {
-        greycard_fuzz::preset_round_trips(&imported.preset, "catalog table");
-        greycard_fuzz::applied_round_trips(&imported.preset, "catalog table applied");
+        lumen_fuzz::preset_round_trips(&imported.preset, "catalog table");
+        lumen_fuzz::applied_round_trips(&imported.preset, "catalog table applied");
     }
     let body = lightroom::BODY_OFFSETS[0].0;
     if let Ok(imported) = lightroom::read_table_for(text, "fuzz", Some(body)) {
-        greycard_fuzz::preset_round_trips(&imported.preset, "catalog table, a body");
+        lumen_fuzz::preset_round_trips(&imported.preset, "catalog table, a body");
     }
 
     // The crop and the Upright it may sit over, as
     // `lightroom_catalog::crop_and_transform_onto` lays them.
-    let words = greycard_library::lightroom_exports::words(text);
+    let words = lumen_library::lightroom_exports::words(text);
     if crop::Crop::unreadable(&words) {
         return;
     }
@@ -89,13 +89,13 @@ fuzz_target!(|data: &[u8]| {
             (Some(c), Some(m)) => {
                 if let Ok(placed) = crop::place_through(c, constrained, frame, m) {
                     edit.geometry = placed.applied(&edit.geometry);
-                    greycard_fuzz::edit_round_trips(&edit, "catalog crop over an Upright");
+                    lumen_fuzz::edit_round_trips(&edit, "catalog crop over an Upright");
                 }
             }
             (None, Some(m)) => {
                 if let Ok(placed) = crop::place_transform(frame, m) {
                     edit.geometry = placed.applied(&edit.geometry);
-                    greycard_fuzz::edit_round_trips(&edit, "catalog Upright");
+                    lumen_fuzz::edit_round_trips(&edit, "catalog Upright");
                 }
             }
             _ => {}
@@ -105,7 +105,7 @@ fuzz_target!(|data: &[u8]| {
         {
             let mut edit = Edit::default();
             edit.geometry = placed.applied(&edit.geometry);
-            greycard_fuzz::edit_round_trips(&edit, "catalog crop");
+            lumen_fuzz::edit_round_trips(&edit, "catalog crop");
         }
     }
 });

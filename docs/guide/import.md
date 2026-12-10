@@ -17,7 +17,7 @@ sidecars](library.md#lightroom-edits-in-xmp-sidecars). RawTherapee's `.pp3` prof
 open a folder that holds them; see
 [Profiles from RawTherapee](library.md#profiles-from-rawtherapee).
 
-greycard never writes to the card or deletes anything from it. When
+lumen never writes to the card or deletes anything from it. When
 the import is done, you format the card in the camera as usual.
 
 ## Opening the sheet
@@ -27,7 +27,7 @@ pane while the grid is up and choose **From a card or folder...**. You
 don't need a folder open first. The same menu has **A Lightroom
 catalog...**, described [below](#a-lightroom-classic-catalog).
 
-When the sheet opens, greycard looks for a card: the first mounted
+When the sheet opens, lumen looks for a card: the first mounted
 drive with a `DCIM` folder on it. If it finds none, the **From** line
 says "No card found" and you choose the folder yourself.
 
@@ -57,7 +57,7 @@ The sheet remembers **To**, **Folders**, **Name**, **Preset** and
 
 ### What gets copied
 
-- Every raw and picture greycard can open.
+- Every raw and picture lumen can open.
 - The camera's JPEG of a raw (`IMG_0001.JPG` beside `IMG_0001.CR3`)
   goes with the raw and takes the raw's new name. A JPEG with no raw
   beside it is a frame of its own.
@@ -65,7 +65,7 @@ The sheet remembers **To**, **Folders**, **Name**, **Preset** and
   becomes the frame's first step, under the preset if you chose one,
   and the line at the end says how many frames came "with a Lightroom
   edit".
-- Videos and other files greycard can't open stay on the card. The
+- Videos and other files lumen can't open stay on the card. The
   note under **From** counts them.
 
 ### Patterns
@@ -132,14 +132,14 @@ folder, and can't be inside each other.
 
 ## Verification
 
-Every copy is checked. greycard reads each copy back from the drive
+Every copy is checked. lumen reads each copy back from the drive
 and compares it with what it read from the card, and the file only
 appears under its name once the two match. So a stopped import, a full
 disk or a failing card never leaves a half-written frame behind. The
 backup copy is checked the same way.
 
 **Verify against the card** is about frames that are already in
-**To**, as when you import the same card twice. Normally greycard
+**To**, as when you import the same card twice. Normally lumen
 recognizes them by their size and the start and end of the file, which
 is quick. With **Verify** on, it compares every byte instead, which
 reads the whole card again. Turn it on if you suspect an earlier copy
@@ -148,7 +148,7 @@ was damaged.
 ## Frames already there, and names already taken
 
 - **A frame you imported before** is skipped and counted as "already
-  there". greycard recognizes it under any name inside **To**, and in
+  there". lumen recognizes it under any name inside **To**, and in
   any folder your library holds. Run an import again after it stops,
   and it picks up where it left off.
 - **A name another file already has** is never written over. The new
@@ -161,10 +161,10 @@ The import runs in the background. Its progress shows under
 **Import...** in the left pane (the button becomes **Stop import**),
 and on the status line in the loupe. **Stop import**, or **Esc** when
 nothing else is using it, finishes the frame in hand and stops. If you
-close the window during an import, greycard waits for the frame in
+close the window during an import, lumen waits for the frame in
 hand before it closes.
 
-When it finishes, greycard opens the folder that took the most frames.
+When it finishes, lumen opens the folder that took the most frames.
 If you moved to another folder while it ran, it leaves you there and
 says which folder to open instead. The status line sums it up, for
 example "imported 214 frames to ~/Pictures (5400 MB at 85 MB/s), 214
@@ -188,12 +188,12 @@ Nothing is copied or renamed, and its subfolders come with it.
 1. Click **Add in place**.
 2. Click **Choose...** beside **Folder** and pick the folder. The note
    under it counts its frames and its subfolders, such as "214 frames,
-   3 subfolders". A subfolder greycard can't read is passed over and
+   3 subfolders". A subfolder lumen can't read is passed over and
    counted: "1 folder could not be read".
 3. Click **Add 214 frames**. The sheet closes, the folder becomes a
    root, and the grid shows its frames as the library reads them.
 
-A folder already under a root is not added twice: greycard says which
+A folder already under a root is not added twice: lumen says which
 root holds it and opens the folder there. Nothing is written beside
 the frames until you edit, rate or label them, as with any folder you
 open.
@@ -204,7 +204,7 @@ open.
 card reader on a server:
 
 ```
-greycard-ui --import /media/me/EOS_DIGITAL/DCIM --to ~/Pictures/shoots --subfolder "{date}" --name "{date}-{seq}"
+lumen-ui --import /media/me/EOS_DIGITAL/DCIM --to ~/Pictures/shoots --subfolder "{date}" --name "{date}-{seq}"
 ```
 
 | Flag | What it does |
@@ -226,16 +226,16 @@ don't format it.
 
 ## A Lightroom Classic catalog
 
-greycard reads a Lightroom Classic catalog (a `.lrcat` file) and
+lumen reads a Lightroom Classic catalog (a `.lrcat` file) and
 brings its frames into your library with what you did to them in
 Lightroom. It only reads the catalog, and it never changes a raw:
-what it brings is written to greycard's own sidecars beside the
+what it brings is written to lumen's own sidecars beside the
 frames, to your collections and to your library's roots.
 
 Quit Lightroom first: a catalog Lightroom has open is refused. If you
 import a copy of a catalog, copy the `-wal` file beside it too when
 there is one, since Lightroom keeps its newest changes there until it
-quits. greycard reads catalogs from Lightroom Classic 15.2 to 16.0,
+quits. lumen reads catalogs from Lightroom Classic 15.2 to 16.0,
 and says so when a catalog is from another version.
 
 ### What comes across
@@ -252,7 +252,7 @@ and says so when a catalog is from another version.
   are, so they are a starting point rather than an exact match, and
   the report names what has no place here, such as masks, healed spots
   and color noise reduction. A camera Lightroom shows brighter than
-  greycard does, such as the Fujifilm GFX 100S II, has its exposure
+  lumen does, such as the Fujifilm GFX 100S II, has its exposure
   corrected on the way in.
 - Crops, with their angle, and a frame turned in Lightroom stands
   turned here too. A flipped frame keeps neither its flip nor its
@@ -264,13 +264,13 @@ and says so when a catalog is from another version.
 - Lightroom's Transform sliders, in the same way: Vertical,
   Horizontal, Rotate, Aspect, Scale, and the X and Y offsets. An
   offset that leaves blank in Lightroom with no crop moves nothing
-  here: greycard frames the largest picture it can.
+  here: lumen frames the largest picture it can.
 - Almost every Upright leaves a very small Stretch and Shear. One that
   would move no corner of the frame by half a pixel is left at zero,
-  so such a frame stays one an older greycard can edit.
+  so such a frame stays one an older lumen can edit.
 - A Transform does not come across when it mirrors the picture or
-  flattens it, since no slider of greycard's does that, or when it
-  needs more than one of greycard's sliders has. The second takes an
+  flattens it, since no slider of lumen's does that, or when it
+  needs more than one of lumen's sliders has. The second takes an
   extreme one: Lightroom stretches the picture as it tilts it, and
   with Vertical and Horizontal both far out that is more than Stretch
   reaches. Such a frame gets none of its Transform. The report lists the sliders left
@@ -279,18 +279,18 @@ and says so when a catalog is from another version.
 - Vertical and Horizontal are also left out on a raw that records its
   lens's focal length but nothing to work out the 35 mm equivalent
   from. Lightroom's tilt depends on that equivalent and it looks the
-  camera up in a table of its own, which greycard does not have.
+  camera up in a table of its own, which lumen does not have.
 - Virtual copies, each as a
   [version](presets-and-history.md#versions-of-a-frame) of its frame,
   named for the copy. A version shares its frame's rating, flag and
   label, so a copy rated apart from its master takes the master's.
-- Stacks, as greycard [stacks](culling.md#stacks), open or closed as
+- Stacks, as lumen [stacks](culling.md#stacks), open or closed as
   Lightroom had them.
 - Collections, in a set named for the catalog unless you change it
   (below), with the catalog's own sets inside it. The Quick Collection
   comes as "Quick Collection". Books, prints, slideshows, and web pages
   come as collections of their frames, unless you leave them out.
-- Smart collections, as greycard's
+- Smart collections, as lumen's
   [smart collections](library.md#smart-collections), when each of
   their rules has a filter term here (rating, flag, label, keywords,
   capture date, camera and lens) and they match all of their rules.
@@ -305,12 +305,12 @@ and says so when a catalog is from another version.
    Lightroom catalog...**, and pick the `.lrcat` file.
 2. The sheet lists the catalog's folders, one line each: the folder's
    name, whether its files were found, and **Choose...** to say where
-   it is now. Under the name is where greycard found it on this
+   it is now. Under the name is where lumen found it on this
    computer, and the catalog's own path for it when two of the
-   catalog's folders share a name. greycard looks where the catalog
+   catalog's folders share a name. lumen looks where the catalog
    says, then beside the catalog and under your library's roots, for
    a folder of the same name holding the same files.
-   - "found, 400 of 400 checked": greycard looked for the folder's 400
+   - "found, 400 of 400 checked": lumen looked for the folder's 400
      files and found them all.
    - "found, no files in the catalog": the folder is there, and the
      catalog lists nothing in it.
@@ -354,14 +354,14 @@ folders can take a while. The sheet says how far it has got, and
 started, it runs to the end.
 
 A frame's edit goes into the sidecar it has already, if any. A new
-sidecar goes into the folder's hidden `.greycard` folder when the
+sidecar goes into the folder's hidden `.lumen` folder when the
 folder has one, and otherwise where **Edits go** in
 [Settings](settings.md#edits-go) puts it.
 
 ### Frames you already worked on
 
 A frame that already has an edit, a version, or a rating, flag, label
-or keyword set in greycard is left alone, so an import never undoes
+or keyword set in lumen is left alone, so an import never undoes
 your work here, and the report counts those frames. When there are
 some, the sheet offers a switch to write over them too, with their
 count. With it on, Lightroom's edits, ratings and capture times
@@ -373,12 +373,12 @@ collections, stacks and roots already there stay as they are.
 
 ### The catalog from the command line
 
-`greycard library import-lightroom CATALOG` prints the whole report,
+`lumen library import-lightroom CATALOG` prints the whole report,
 which the sheet shows as its summary and **Details**, and `--write`
 writes it:
 
 ```
-greycard library import-lightroom ~/Lightroom/Shoot.lrcat --root "A:/Photos=/home/me/Photos" --write
+lumen library import-lightroom ~/Lightroom/Shoot.lrcat --root "A:/Photos=/home/me/Photos" --write
 ```
 
 | Flag | What it does |

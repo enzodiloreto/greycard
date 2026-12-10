@@ -1,4 +1,4 @@
-# greycard's own ONNX Runtime for Intel Macs, built from Microsoft's
+# lumen's own ONNX Runtime for Intel Macs, built from Microsoft's
 # source on request: Actions, "ONNX Runtime for Intel Macs", Run
 # workflow. Run once a version, not once a release.
 #
@@ -30,7 +30,7 @@
 #   2. Attach it to a release of this repository tagged
 #      onnxruntime-1.28.0-x86_64-macos, made as a pre-release so that
 #      releases/latest, which the update check and the site read,
-#      stays on greycard's own:
+#      stays on lumen's own:
 #        gh release create onnxruntime-1.28.0-x86_64-macos \
 #          --prerelease --latest=false --target master \
 #          --title "ONNX Runtime 1.28.0 for Intel Macs" \
@@ -109,7 +109,7 @@ jobs:
       # 13.4 target refuses them (first run, 2026-11-04). Microsoft's
       # own build never sees it, since it targets the runner's macOS.
       # The hints are set only when a strategy is asked for, which
-      # greycard never does, so on 13.4 the calls are never reached.
+      # lumen never does, so on 13.4 the calls are never reached.
       - name: Build
         run: |
           ort-src/build.sh \
@@ -134,7 +134,7 @@ jobs:
           path: ort-build
           key: ort-build-${{ env.ORT_TAG }}-x86_64-macos-coreml-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # The library as greycard will load it: x86-64 alone, for 13.4,
+      # The library as lumen will load it: x86-64 alone, for 13.4,
       # exporting OrtGetApiBase, carrying Core ML, and linking nothing
       # outside the system (no Homebrew, no Dawn).
       - name: Package

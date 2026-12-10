@@ -1,5 +1,5 @@
 """Fit the camera's picture style as a look, from the JPEG each raw
-carries, against greycard's own develop (docs/camera-match.md).
+carries, against lumen's own develop (docs/camera-match.md).
 
     python fit.py render FRAMES WORK            # develop each raw to a 16-bit TIFF
     python fit.py pairs WORK                    # register and sample block pairs
@@ -12,7 +12,7 @@ carries, against greycard's own develop (docs/camera-match.md).
 FRAMES is a text file of raw paths, one a line. WORK is a folder on
 disk (not tmpfs) that gets a copy of each raw, its sidecar, the
 render, the block pairs and the results. Needs a release build of
-greycard-ui at target/release and the venv at target/camera-match/venv
+lumen-ui at target/release and the venv at target/camera-match/venv
 (numpy, Pillow, scipy, tifffile, imagecodecs).
 
 Every picture is handled in display-referred sRGB at the export's
@@ -37,7 +37,7 @@ from scipy.interpolate import RBFInterpolator
 Image.MAX_IMAGE_PIXELS = None
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-EXE = ROOT / "target/release/greycard-ui"
+EXE = ROOT / "target/release/lumen-ui"
 CONFIG = ROOT / "target/camera-match/config"
 LONG_EDGE = 2048
 BLOCK = 24
@@ -153,8 +153,8 @@ def cmd_render(frames, work, *flags):
     work.mkdir(parents=True, exist_ok=True)
     if "--no-vignetting" in flags:
         (work / "no-vignetting").touch()
-    (CONFIG / "greycard").mkdir(parents=True, exist_ok=True)
-    (CONFIG / "greycard/settings.json").write_text('{"export_sharpen":"Off"}')
+    (CONFIG / "lumen").mkdir(parents=True, exist_ok=True)
+    (CONFIG / "lumen/settings.json").write_text('{"export_sharpen":"Off"}')
     for line in Path(frames).read_text().split():
         src = Path(line)
         dst = work / src.name

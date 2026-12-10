@@ -3,7 +3,7 @@
 //! edit that preset makes, each write as JSON and read back equal.
 #![no_main]
 
-use greycard_edit_io::lightroom;
+use lumen_edit_io::lightroom;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -11,7 +11,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     if let Ok(imported) = lightroom::read_template(text, "fuzz") {
-        greycard_fuzz::preset_round_trips(&imported.preset, "lrtemplate");
-        greycard_fuzz::applied_round_trips(&imported.preset, "lrtemplate applied");
+        lumen_fuzz::preset_round_trips(&imported.preset, "lrtemplate");
+        lumen_fuzz::applied_round_trips(&imported.preset, "lrtemplate applied");
     }
 });

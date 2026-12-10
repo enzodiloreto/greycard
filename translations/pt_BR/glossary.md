@@ -1,4 +1,4 @@
-# Brazilian Portuguese (pt_BR) glossary for greycard's window
+# Brazilian Portuguese (pt_BR) glossary for lumen's window
 
 This is the glossary of a draft translation that no native speaker has
 read yet. Corrections to it and to the catalog are welcome.
@@ -92,7 +92,7 @@ alternative is noted.
 | Soft proof | Prova de tela | LR; alt Prova eletrônica |
 | Gamut warning | Aviso de gama | LR |
 | Black & white | Preto e branco | LR |
-| Look | Visual | greycard's look (a fitted or chosen rendering); alt Look (loanword) or Estilo (taken by Style) |
+| Look | Visual | lumen's look (a fitted or chosen rendering); alt Look (loanword) or Estilo (taken by Style) |
 
 ## Detail and lens
 

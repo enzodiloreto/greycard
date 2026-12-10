@@ -1,4 +1,4 @@
-# Korean (ko) glossary for greycard's window
+# Korean (ko) glossary for lumen's window
 
 This is the glossary of a draft translation that no native speaker has
 read yet. Corrections to it and to the catalog are welcome.
@@ -56,7 +56,7 @@ is not the one in use.
   half-width. A few joins are built in code with an English "; " or
   ", " the catalog cannot reach (the delete's refusal, the archive
   copy's report, the sync note, lists of names): those read the same.
-- **Product words.** greycard, Lightroom, RawTherapee, darktable,
+- **Product words.** lumen, Lightroom, RawTherapee, darktable,
   lensfun, GitHub, ONNX Runtime, JPEG, TIFF, PNG, DNG, ICC, EXIF, XMP,
   RGB, HDR, GPU, CPU, AgX, file names, units (MB, KB, GiB, px, EV, K,
   mired), and the search's tokens (`camera:`, `iso>=`) stay as they

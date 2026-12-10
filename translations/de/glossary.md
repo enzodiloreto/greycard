@@ -1,4 +1,4 @@
-# German (de) glossary for greycard's window
+# German (de) glossary for lumen's window
 
 This is the glossary of a draft translation. A native speaker has
 corrected some of its terms; corrections to it and to the catalog are
@@ -18,7 +18,7 @@ One (C1) and darktable (dt) where LrC has none or they differ.
   ("WEISSABGLEICH": ß becomes SS in caps, the common convention).
   Status-line fragments that start lowercase in English start lowercase
   unless the first word is a German noun.
-- **Product words.** greycard, Lightroom, RawTherapee, darktable,
+- **Product words.** lumen, Lightroom, RawTherapee, darktable,
   lensfun, GitHub, JPEG, TIFF, PNG, DNG, ICC, EXIF, XMP, file names,
   units (MB, px, EV, K), and the search's tokens (`camera:`, `iso>=`)
   stay as they are.

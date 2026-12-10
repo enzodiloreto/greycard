@@ -73,7 +73,7 @@ jobs:
       # a tester, as out of a release; see release.yml.
       - name: No JPEG XS decoder in the dependency tree
         run: |
-          tree=$(cargo tree --locked -p greycard-ui -p greycard-cli -e features -i rawler)
+          tree=$(cargo tree --locked -p lumen-ui -p lumen-cli -e features -i rawler)
           if grep -q jpegxs <<<"$tree"; then
             echo "rawler's jpegxs feature is on in the build"
             exit 1
@@ -85,7 +85,7 @@ jobs:
         run: scripts/ort-dylib.sh release
 
       - name: Build
-        run: cargo build --locked --release -p greycard-ui -p greycard-cli
+        run: cargo build --locked --release -p lumen-ui -p lumen-cli
 
       # As in release.yml: neither binary names ONNX Runtime or Dawn
       # as a library to load at exec.
@@ -94,7 +94,7 @@ jobs:
           host=$(rustc -vV | sed -n 's/^host: //p')
           sysroot=$(cygpath -u "$(rustc --print sysroot)")
           readobj="$sysroot/lib/rustlib/$host/bin/llvm-readobj"
-          for bin in target/release/greycard target/release/greycard-ui; do
+          for bin in target/release/lumen target/release/lumen-ui; do
             needed=$("$readobj.exe" --coff-imports "$bin.exe")
             if ! grep -qi 'kernel32' <<<"$needed"; then
               echo "llvm-readobj listed no imports for $bin.exe:"
@@ -110,7 +110,7 @@ jobs:
 
       - name: No JPEG XS decoder in the binaries
         run: |
-          for bin in target/release/greycard.exe target/release/greycard-ui.exe; do
+          for bin in target/release/lumen.exe target/release/lumen-ui.exe; do
             test -f "$bin"
             if grep -qa 'JPEG XS' "$bin"; then
               echo "$bin carries the JPEG XS decoder"
@@ -186,13 +186,13 @@ jobs:
 
       - name: What is in the package
         run: |
-          zip=$(ls target/dist/greycard-*-x86_64-windows.zip)
+          zip=$(ls target/dist/lumen-*-x86_64-windows.zip)
           powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path '$zip')).Entries | Select-Object Length, FullName | Format-Table -AutoSize"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-x86_64-windows
-          path: target/dist/greycard-*-x86_64-windows.zip
+          path: target/dist/lumen-*-x86_64-windows.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -218,21 +218,21 @@ jobs:
           artifact-configuration: windows-setup
           version: ${{ steps.signing.outputs.version }}
           name: signpath-x86_64-windows-setup
-          path: target/dist/greycard-${{ steps.signing.outputs.version }}-x86_64-windows-setup.exe
+          path: target/dist/lumen-${{ steps.signing.outputs.version }}-x86_64-windows-setup.exe
           output: target/signpath/setup
 
       - name: The installer, signed
         if: steps.signing.outputs.policy
         env:
-          SETUP: greycard-${{ steps.signing.outputs.version }}-x86_64-windows-setup.exe
+          SETUP: lumen-${{ steps.signing.outputs.version }}-x86_64-windows-setup.exe
         run: cp "target/signpath/setup/$SETUP" "target/dist/$SETUP"
 
       - name: The installer, installed and uninstalled
         env:
           SIGNING: ${{ steps.signing.outputs.policy }}
         run: |
-          setup=$(ls target/dist/greycard-*-x86_64-windows-setup.exe)
-          version=${setup#target/dist/greycard-}
+          setup=$(ls target/dist/lumen-*-x86_64-windows-setup.exe)
+          version=${setup#target/dist/lumen-}
           version=${version%-x86_64-windows-setup.exe}
           signed=()
           if [ -n "$SIGNING" ]; then
@@ -244,6 +244,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-x86_64-windows-setup
-          path: target/dist/greycard-*-x86_64-windows-setup.exe
+          path: target/dist/lumen-*-x86_64-windows-setup.exe
           if-no-files-found: error
           retention-days: 7

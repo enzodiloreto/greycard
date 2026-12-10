@@ -1,4 +1,4 @@
-# Simplified Chinese (zh_CN) glossary for greycard's window
+# Simplified Chinese (zh_CN) glossary for lumen's window
 
 This is the glossary of a draft translation that no native speaker has
 read yet. Corrections to it and to the catalog are welcome.
@@ -41,7 +41,7 @@ the words mainland photographers use where the software has none.
   half-width mark.
 - **Headings.** The develop panel's ALL CAPS headings are plain Chinese
   (WHITE BALANCE → 白平衡); Chinese has no capitals.
-- **Product words.** greycard, Lightroom, RawTherapee, darktable,
+- **Product words.** lumen, Lightroom, RawTherapee, darktable,
   lensfun, GitHub, ONNX Runtime, JPEG, TIFF, PNG, DNG, ICC, EXIF, XMP,
   RGB, HDR, GPU, CPU, file names, units (MB, KB, GiB, px, EV, K, mired,
   s), and the search's tokens (`camera:`, `iso>=`) stay as they are.

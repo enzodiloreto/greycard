@@ -133,7 +133,7 @@ edited shows its edit instead, as it does in the grid. The right
 panel shows the **CULLING** section in place of the develop tools.
 
 Leave the loupe in Cull for the grid and come back (**Loupe**, **G**,
-**E** or **Enter**), and it is still in Cull; greycard remembers the
+**E** or **Enter**), and it is still in Cull; lumen remembers the
 mode, and the frame you were on, for the next session too. **D** goes straight to Develop, from
 the grid or the loupe.
 
@@ -145,11 +145,11 @@ CULLING section a key moves to the next frame in the grid too.
 
 **Picture** at the top of the CULLING section switches between
 **Camera JPEG** and **Developed**. Developed shows each frame as
-greycard develops it, still without the edit panel and with the same
+lumen develops it, still without the edit panel and with the same
 keys: **Move on**, the word over the picture and Ctrl+Z for your
 ratings. Use it to check your edits at full size, or for a second pass
 over a shoot you have edited. Each frame takes a moment to develop, as
-in Develop, and the camera's JPEG stands in until it does. greycard
+in Develop, and the camera's JPEG stands in until it does. lumen
 remembers the switch.
 
 Compare (**V**, and the **Compare** buttons) is the camera JPEG's
@@ -159,7 +159,7 @@ alone, and is not offered while Developed is on: switch back to
 Under the file name at the top of the panel, culling shows the body
 and lens, then the focal length, aperture, shutter and ISO, as
 editing does. In compare, they are the chosen frame's.
-They fill in once greycard has indexed the folder.
+They fill in once lumen has indexed the folder.
 
 - **← →** move between frames. A mouse's back and forward side
   buttons do the same, wherever the pointer is.
@@ -216,7 +216,7 @@ The status line says what you are looking at: "the camera JPEG",
 [raw and its JPEG](library.md#a-raw-and-its-camera-jpeg), or "the
 edit" for an edited frame.
 For a frame on a drive that is offline or on the network, culling
-shows "the local preview" greycard keeps of it, so you can cull frames
+shows "the local preview" lumen keeps of it, so you can cull frames
 that aren't reachable right now, or are slow to read.
 
 ### The CULLING section
@@ -267,7 +267,7 @@ In the lightbox:
 - The **Tile size** slider, **+** and **−**, or **Ctrl+wheel** while
   [Resize with the wheel](settings.md#resize-with-the-wheel) is on,
   set how many frames go across, from two to six: right is fewer and
-  larger. It starts at four, and greycard keeps your choice for the
+  larger. It starts at four, and lumen keeps your choice for the
   next session. The lightbox's count across is kept separately from
   the grid's cell size: changing one leaves the other as it was.
 - The arrow keys, **Home**, and **End** move through the frames. A ring
@@ -340,7 +340,7 @@ top, until you open it.
   one whose folder you rename under a root of the library, open or
   closed; a frame moved to another folder leaves its stack.
 
-`greycard library list` shows a closed stack's top alone, marked
+`lumen library list` shows a closed stack's top alone, marked
 "stack of 3"; `--stacks expanded` lists every frame.
 
 ## The rejects folder

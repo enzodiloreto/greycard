@@ -8,7 +8,7 @@
 #
 # 1. The template against the source. Every string the source marks
 #    (`@tr(...)` in the Slint files, `tr!` and `marked::tr!` in
-#    greycard-ui) has its entry in translations/greycard.pot, and every
+#    lumen-ui) has its entry in translations/lumen.pot, and every
 #    entry there is still marked somewhere. A difference is an error: an
 #    entry to add by hand, at its file's place, or one to take out.
 # 2. Each language against the template. Strings it lacks, leaves
@@ -18,8 +18,8 @@
 #    English's is an error: the value is lost or the braces shown.
 # 3. Words the window may show that nothing marks: a string with
 #    letters in the Slint files bound outside `@tr` to a property the
-#    scan in crates/greycard-slint/tests/untranslated.rs does not read
-#    (that test fails on the ones it reads), and one in greycard-ui's
+#    scan in crates/lumen-slint/tests/untranslated.rs does not read
+#    (that test fails on the ones it reads), and one in lumen-ui's
 #    Rust handed to a `set_` call or a `SharedString` outside `tr!`.
 #    Candidates, as a report; translations/untranslated.txt lists the
 #    ones that are data or keys.
@@ -32,11 +32,11 @@ import sys
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SLINT_DIR = "crates/greycard-slint/ui"
-RUST_DIR = "crates/greycard-ui/src"
-POT = "translations/greycard.pot"
+SLINT_DIR = "crates/lumen-slint/ui"
+RUST_DIR = "crates/lumen-ui/src"
+POT = "translations/lumen.pot"
 ALLOW = "translations/untranslated.txt"
-SLINT_ALLOW = "crates/greycard-slint/ui/untranslated.txt"
+SLINT_ALLOW = "crates/lumen-slint/ui/untranslated.txt"
 
 # The bindings tests/untranslated.rs reads, which it fails on.
 SCANNED = {
@@ -908,7 +908,7 @@ def main():
     # 2. Each language against the template.
     tdir = os.path.join(ROOT, "translations")
     for lang in sorted(os.listdir(tdir)):
-        path = os.path.join(tdir, lang, "LC_MESSAGES", "greycard.po")
+        path = os.path.join(tdir, lang, "LC_MESSAGES", "lumen.po")
         if not os.path.isfile(path):
             continue
         po = read_po(path)

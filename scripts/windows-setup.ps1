@@ -3,10 +3,10 @@
 #     powershell -File scripts/windows-setup.ps1 [-Version <version>] [-Iscc <path>] [-SignedUninstallerDir <dir>]
 #
 # Run after package.sh on Windows. It compiles
-# packaging/windows/greycard.iss over the staging directory
-# package.sh left beside the zip, target/dist/greycard-<version>-<arch>-windows,
+# packaging/windows/lumen.iss over the staging directory
+# package.sh left beside the zip, target/dist/lumen-<version>-<arch>-windows,
 # so the setup and the zip carry the same files, and writes
-# target/dist/greycard-<version>-<arch>-windows-setup.exe.
+# target/dist/lumen-<version>-<arch>-windows-setup.exe.
 #
 # The version is the workspace's, as package.sh reads it; an argument
 # has to agree with it, for the reason package.sh gives. The compiler
@@ -33,8 +33,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
 $crate = ((cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
-    Where-Object { $_.name -eq 'greycard-ui' }).version
-if (-not $crate) { throw 'windows-setup.ps1: cargo metadata has no version for greycard-ui' }
+    Where-Object { $_.name -eq 'lumen-ui' }).version
+if (-not $crate) { throw 'windows-setup.ps1: cargo metadata has no version for lumen-ui' }
 if (-not $Version) { $Version = $crate }
 if ($Version -ne $crate) {
     throw "windows-setup.ps1: asked for $Version, but the workspace is at $crate."
@@ -50,10 +50,10 @@ $allowed = switch ($arch) {
     default { throw "windows-setup.ps1: no installer for host $hostTriple" }
 }
 
-$name = "greycard-$Version-$arch-windows"
+$name = "lumen-$Version-$arch-windows"
 $stage = Join-Path (Get-Location).Path "target\dist\$name"
-if (-not (Test-Path (Join-Path $stage 'bin\greycard-ui.exe'))) {
-    throw "windows-setup.ps1: $stage has no bin\greycard-ui.exe; run scripts/package.sh first."
+if (-not (Test-Path (Join-Path $stage 'bin\lumen-ui.exe'))) {
+    throw "windows-setup.ps1: $stage has no bin\lumen-ui.exe; run scripts/package.sh first."
 }
 
 if (-not $Iscc) { $Iscc = $env:ISCC }
@@ -84,7 +84,7 @@ if ($SignedUninstallerDir) {
     $dir = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $SignedUninstallerDir))
     $arguments += "--define=SignedUninstallerDir=$dir"
 }
-$arguments += 'packaging/windows/greycard.iss'
+$arguments += 'packaging/windows/lumen.iss'
 
 & $Iscc --version
 & $Iscc @arguments

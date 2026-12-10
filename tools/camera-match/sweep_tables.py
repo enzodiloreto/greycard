@@ -1,8 +1,8 @@
 # The camera match's sample-size sweep, its tables: run the ignored
-# test `camera_match_sample_size_sweep` in greycard-ui first (its doc
+# test `camera_match_sample_size_sweep` in lumen-ui first (its doc
 # says what it reads), then this with the sweep's work folder:
 #
-#     python3 tools/camera-match/sweep_tables.py <GREYCARD_SWEEP>
+#     python3 tools/camera-match/sweep_tables.py <LUMEN_SWEEP>
 #
 # Per set, size and pick: the fitted error, the error on the held-out
 # pool, the sheet's (every frame held out of its own fit), the earlier

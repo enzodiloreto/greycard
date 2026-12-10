@@ -1,11 +1,11 @@
-# Building greycard from source
+# Building lumen from source
 
 From a machine with nothing on it to a running editor. Linux, a
 Mac, or Windows. Half an hour the first time, most
 of it the compiler working.
 
 If you only want to run it, there are tarballs on the [releases
-page](https://github.com/jessolmstead/greycard/releases) and
+page](https://github.com/jessolmstead/lumen/releases) and
 [testing-on-a-mac.md](testing-on-a-mac.md) walks a Mac through
 one. Build from source to change it, to run it on a distribution the
 tarball does not suit, or to get a fix before it is released.
@@ -101,7 +101,7 @@ linked; the loader looks beside the executable.
 
 ## 2. Rust
 
-greycard needs Rust 1.98 or newer, which is stable. Install
+lumen needs Rust 1.98 or newer, which is stable. Install
 [rustup](https://rustup.rs):
 
 ```sh
@@ -122,8 +122,8 @@ than fighting it. If you already have rustup and it is old,
 ## 3. The source
 
 ```sh
-git clone https://github.com/jessolmstead/greycard.git
-cd greycard
+git clone https://github.com/jessolmstead/lumen.git
+cd lumen
 ```
 
 Git is needed for the build too, not just the clone: three
@@ -158,10 +158,10 @@ into `target/debug/` and `target/release/` (name a profile to do just
 that one). Run it again after `cargo clean`; with nothing changed it
 does nothing. A build without it runs: the editor, the command line
 and the tests say "the AI features are off: no libonnxruntime.so
-beside greycard …" and go on without them. The x86-64 library needs
+beside lumen …" and go on without them. The x86-64 library needs
 AVX2, BMI2 and the rest of x86-64-v3 (Intel from Haswell, AMD from
 Zen); on an older processor the AI features are off the same way.
-`GREYCARD_ORT_DYLIB` names another ONNX Runtime library to load in its
+`LUMEN_ORT_DYLIB` names another ONNX Runtime library to load in its
 place, taken without that check.
 
 On ARM64 Linux the one prebuilt archive carries the CPU's execution
@@ -173,14 +173,14 @@ below, and its artifacts are `package-aarch64-linux` and
 `package-aarch64-linux-appimage`.
 
 On Windows on ARM the script refuses: the one prebuilt archive for
-that target carries DirectML, which greycard does not use, and none
+that target carries DirectML, which lumen does not use, and none
 carries WebGPU. The editor offers to download Microsoft's CPU-only
-runtime instead, and `greycard models --fetch onnxruntime` fetches
+runtime instead, and `lumen models --fetch onnxruntime` fetches
 it.
 
 On an Intel Mac `scripts/ort-dylib.sh` refuses too: there is no
 prebuilt archive for x86-64 macOS, and Microsoft's own Intel Mac
-releases stop at 1.23.2, older than the API `ort` binds. greycard
+releases stop at 1.23.2, older than the API `ort` binds. lumen
 ships its own instead, built from Microsoft's v1.28.0 source with
 Core ML and without WebGPU, so there is no Dawn beside it and the
 models run through Core ML or on the CPU. `scripts/ort-intel-mac.sh`
@@ -193,7 +193,7 @@ hour or more), take the tar.gz out of its artifact, attach it to a
 pre-release with that tag (`gh release create
 onnxruntime-1.28.0-x86_64-macos --prerelease --latest=false …`; a
 pre-release, so the update check's `releases/latest` stays on
-greycard's own), and put the SHA-256 the run printed into
+lumen's own), and put the SHA-256 the run printed into
 `scripts/ort-intel-mac.sh`. The workflow's head comment has the whole
 step. The "Intel Mac package" workflow (`intel-package.yml`) builds a
 tester's signed disk image from any branch, as the Windows on ARM one
@@ -211,7 +211,7 @@ GitHub wraps every artifact in.
 Nikon's High Efficiency raws (HE and HE*, written by newer Z bodies
 such as the Z9, Z8, Z6 III, Zf and Z50 II) are JPEG XS inside, and
 their decoder is a build feature:
-`cargo build --release -p greycard-ui -p greycard-cli --features
+`cargo build --release -p lumen-ui -p lumen-cli --features
 nikon-he`. It is off in the published builds because JPEG XS is
 licensed by its patent holders per copy of a decoder.
 
@@ -220,9 +220,9 @@ A build from a git checkout shows its commit after the version
 release's tag before it (`0.12.0+135 (95de0a0)`), in `--version`,
 the log, Settings' About, and a problem report, unless HEAD is the release's tag and the tree is clean. A `+` marks a tree with
 uncommitted changes at the first build after HEAD last moved; a later
-edit does not add it. A packager can set `GREYCARD_COMMIT` at build
+edit does not add it. A packager can set `LUMEN_COMMIT` at build
 time to name the commit, or to empty for the plain version, and
-`GREYCARD_RELEASE=1` for a patched tag checkout.
+`LUMEN_RELEASE=1` for a patched tag checkout.
 
 Build the debug profile instead if you are going to attach a
 debugger, but do not develop photographs with it: the pipeline is
@@ -231,8 +231,8 @@ tens of times slower unoptimized.
 That leaves four files in `target/release/`:
 
 ```
-greycard-ui             the editor
-greycard                the command line
+lumen-ui             the editor
+lumen                the command line
 libonnxruntime.so       the runtime the models run on
 libwebgpu_dawn.so       the GPU backend it runs them on
 ```
@@ -249,29 +249,29 @@ depend on, are in [architecture.md](architecture.md).
 ## 5. Run it
 
 ```sh
-./target/release/greycard-ui ~/Pictures/shoot
-./target/release/greycard develop photo.CR3 --dng photo.dng
-./target/release/greycard export photo.CR3 out.jpg
+./target/release/lumen-ui ~/Pictures/shoot
+./target/release/lumen develop photo.CR3 --dng photo.dng
+./target/release/lumen export photo.CR3 out.jpg
 ```
 
-`greycard develop` is the bare develop for other editors: flags into
-the engine, a linear DNG or TIFF out. `greycard export` is the
+`lumen develop` is the bare develop for other editors: flags into
+the engine, a linear DNG or TIFF out. `lumen export` is the
 editor's export with no window: each frame under its saved edit, with
 the export sheet and presets the editor keeps.
 
 Or from the workspace, which is what you want while changing things:
 
 ```sh
-cargo run -p greycard-ui --release -- ~/Pictures/shoot
-cargo run -p greycard-cli --release -- develop photo.CR3 --preview out.png
+cargo run -p lumen-ui --release -- ~/Pictures/shoot
+cargo run -p lumen-cli --release -- develop photo.CR3 --preview out.png
 ```
 
 The first time you use the learned denoiser, a Subject or Object
 mask, or the fill, it downloads the model after showing its license,
-into `~/.cache/greycard/models` (`~/Library/Caches/greycard/models`
-on a Mac). `greycard models --fetch all` does it from a terminal.
+into `~/.cache/lumen/models` (`~/Library/Caches/lumen/models`
+on a Mac). `lumen models --fetch all` does it from a terminal.
 Lens corrections use your distribution's lensfun database if it is
-installed, and `greycard lenses --fetch` gets one if it is not.
+installed, and `lumen lenses --fetch` gets one if it is not.
 
 ## Installing it on the machine
 
@@ -279,7 +279,7 @@ installed, and `greycard lenses --fetch` gets one if it is not.
 a release ships, for the platform you are on:
 
 ```sh
-cargo build --release -p greycard-ui -p greycard-cli
+cargo build --release -p lumen-ui -p lumen-cli
 scripts/ort-dylib.sh release
 scripts/package.sh
 ```
@@ -292,25 +292,25 @@ hand-kept parts in `packaging/notices/`. Run `scripts/notices.sh`
 alone to regenerate it into `target/THIRD-PARTY-NOTICES`.
 
 `scripts/package.sh` writes
-`target/dist/greycard-<version>-<arch>-<os>.tar.gz` and leaves the
+`target/dist/lumen-<version>-<arch>-<os>.tar.gz` and leaves the
 unpacked staging directory beside it. Running `sh
 install.sh` in that directory puts the binaries in `~/.local/bin`,
 the desktop entry and icon under `~/.local/share` on Linux, or
-`greycard.app` in `~/Applications` on a Mac. `sh uninstall.sh` takes
+`lumen.app` in `~/Applications` on a Mac. `sh uninstall.sh` takes
 it back out.
 
-On a Mac it also writes `greycard-<version>-<arch>-macos.dmg`, the
+On a Mac it also writes `lumen-<version>-<arch>-macos.dmg`, the
 app and a link to Applications. Both are signed ad hoc unless
 `MACOS_SIGN_IDENTITY` names a Developer ID, and notarized and stapled
 when `MACOS_NOTARY_PROFILE` also names a notarytool keychain profile,
 as the release does ([§440](notes/440-the-mac-build-signed-and-notarized.md)).
 
-On Windows it writes `greycard-<version>-<arch>-windows.zip`, with
+On Windows it writes `lumen-<version>-<arch>-windows.zip`, with
 `install.cmd` and `uninstall.cmd` in the staging directory beside
 `bin\`. With [Inno Setup 7](https://jrsoftware.org/isdl.php)
 installed, `scripts/windows-setup.ps1` then compiles
-`packaging/windows/greycard.iss` over that staging directory into
-`target/dist/greycard-<version>-<arch>-windows-setup.exe`, the
+`packaging/windows/lumen.iss` over that staging directory into
+`target/dist/lumen-<version>-<arch>-windows-setup.exe`, the
 installer the release ships beside the zip:
 
 ```sh
@@ -327,7 +327,7 @@ profile, checks it, and uninstalls it, which is what the release runs
 on its runner.
 
 On Linux, `scripts/appimage.sh` then turns that staging directory
-into `target/dist/greycard-<version>-linux-<arch>.AppImage`, which the
+into `target/dist/lumen-<version>-linux-<arch>.AppImage`, which the
 release ships too. It fetches appimagetool and the AppImage runtime,
 pinned and checked, into `target/appimagetool/`, and needs
 `curl` and `readelf`. Build with `LCMS2_STATIC=1` as the release does,
@@ -350,7 +350,7 @@ cargo fmt
 Run `scripts/ort-dylib.sh debug` before the tests: without it the
 tests that open ONNX Runtime return early and pass, with the reason
 kept where `cargo test` keeps a passing test's output (`-- --nocapture`
-shows it). `GREYCARD_REQUIRE_ORT=1`, which the CI sets, makes each of
+shows it). `LUMEN_REQUIRE_ORT=1`, which the CI sets, makes each of
 them fail instead.
 
 The CI runs the tests under [cargo-nextest](https://nexte.st), which
@@ -367,16 +367,16 @@ Turn it on once, from a copy outside the working tree, so that a
 branch you check out or pull cannot change what runs on your machine:
 
 ```sh
-mkdir -p ~/.local/share/greycard-hooks
-cp hooks/pre-push ~/.local/share/greycard-hooks/
-git config core.hooksPath ~/.local/share/greycard-hooks
+mkdir -p ~/.local/share/lumen-hooks
+cp hooks/pre-push ~/.local/share/lumen-hooks/
+git config core.hooksPath ~/.local/share/lumen-hooks
 ```
 
 Copy it again when the file changes, after reading the change.
 
 Some tests are `#[ignore]`d because they want files this repo does
 not carry. `cargo test -- --ignored` runs them, but point
-`GREYCARD_MODELS` at a model store and `GREYCARD_SAMPLES` at a
+`LUMEN_MODELS` at a model store and `LUMEN_SAMPLES` at a
 directory of raws first — without those variables they pass
 instantly and prove nothing.
 
@@ -385,7 +385,7 @@ reference sets. `scripts/fetch-bench-data.sh` gets them once (it
 needs `curl` and `unzip`), then:
 
 ```sh
-cargo run -p greycard-bench --release -- data/bench/kodak data/bench/mcm
+cargo run -p lumen-bench --release -- data/bench/kodak data/bench/mcm
 ```
 
 The highlight reconstruction benchmark takes raws of your own whose
@@ -395,14 +395,14 @@ says which of your raws qualify; the list is one path a line, kept
 outside the repository with the results:
 
 ```sh
-cargo run -p greycard-bench --release --bin greycard-highlight-bench -- survey ~/Pictures > survey.csv
-cargo run -p greycard-bench --release --bin greycard-highlight-bench -- \
+cargo run -p lumen-bench --release --bin lumen-highlight-bench -- survey ~/Pictures > survey.csv
+cargo run -p lumen-bench --release --bin lumen-highlight-bench -- \
     run --frames frames.list --out results/
 ```
 
 `run --external` adds darktable-cli's and rawtherapee-cli's methods
 when they are on `PATH`. The module documentation of
-`greycard_bench::highlight` has the method and what is written.
+`lumen_bench::highlight` has the method and what is written.
 
 A change to a reader of outside files (the sidecar, a preset, the
 Lightroom and RawTherapee imports, XMP, the filter language, a DNG's
@@ -447,7 +447,7 @@ software one. `vulkaninfo --summary` from `vulkan-tools` says what
 the system has; Mesa's lavapipe (`mesa-vulkan-drivers`) gives a slow
 one. Inside a VM or over plain SSH there usually is none.
 
-**"the AI features are off: no libonnxruntime.so beside greycard"**
+**"the AI features are off: no libonnxruntime.so beside lumen"**
 — `scripts/ort-dylib.sh` has not run for this profile, or
 `target/ort-dylib/` was cleared under its links. Run it again.
 
@@ -459,11 +459,11 @@ running it, which a library made on the same machine never is.
 **The build is killed partway through** — it ran out of memory.
 `cargo build --release -j 2` builds fewer crates at once.
 
-Anything else: the editor writes a log, `greycard-ui.log`, under
-`~/.local/state/greycard` on Linux or `~/Library/Logs/greycard` on a
+Anything else: the editor writes a log, `lumen-ui.log`, under
+`~/.local/state/lumen` on Linux or `~/Library/Logs/lumen` on a
 Mac. It says which build and machine it is, which graphics card, and
 what went wrong. Attach it to an
-[issue](https://github.com/jessolmstead/greycard/issues/new/choose).
+[issue](https://github.com/jessolmstead/lumen/issues/new/choose).
 
 ## Keeping up
 

@@ -7,12 +7,12 @@
 //! is the list.
 #![no_main]
 
-use greycard_core::develop::bad_pixels::{mark_listed, repair};
-use greycard_core::develop::gain_map::{MapPlacement, apply_gain_maps};
-use greycard_core::develop::remap::apply_remap;
-use greycard_core::develop::warp::{WarpPlacement, apply_warps};
-use greycard_core::opcodes::{MosaicOp, corrections};
-use greycard_core::raw::CfaPattern;
+use lumen_core::develop::bad_pixels::{mark_listed, repair};
+use lumen_core::develop::gain_map::{MapPlacement, apply_gain_maps};
+use lumen_core::develop::remap::apply_remap;
+use lumen_core::develop::warp::{WarpPlacement, apply_warps};
+use lumen_core::opcodes::{MosaicOp, corrections};
+use lumen_core::raw::CfaPattern;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

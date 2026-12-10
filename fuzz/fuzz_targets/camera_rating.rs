@@ -9,8 +9,8 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let found = greycard_core::decode::camera_rating_bytes(data);
-    if let Some(stars) = greycard_edit_io::xmp::camera_stars(&found) {
+    let found = lumen_core::decode::camera_rating_bytes(data);
+    if let Some(stars) = lumen_edit_io::xmp::camera_stars(&found) {
         assert!((1..=5).contains(&stars), "{stars} stars");
     }
 });

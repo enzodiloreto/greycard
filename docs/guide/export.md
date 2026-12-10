@@ -4,7 +4,7 @@ An export writes a frame as a JPEG, PNG, TIFF, or WebP under its edit. This
 chapter covers the Export sheet, export presets, exporting several
 frames, the export queue and exporting from the command line.
 
-greycard never changes the raw. The export is a new file.
+lumen never changes the raw. The export is a new file.
 
 ## Opening the Export sheet
 
@@ -75,7 +75,7 @@ A WebP has no greyscale form, so it is written as grey in sRGB.
 
 The picture on screen keeps its color; only the file is grey.
 
-**Edit in** writes sRGB, in color, when a grey space is chosen. greycard
+**Edit in** writes sRGB, in color, when a grey space is chosen. lumen
 itself does not read a grey profile yet, so a grey export opened in it
 shows shifted tones.
 
@@ -83,7 +83,7 @@ shows shifted tones.
 
 - **All**: the camera's details (camera, lens, settings, date) and the
   edit that made the picture. Where the file names no lens, the one
-  greycard found or you picked is named.
+  lumen found or you picked is named.
 - **No edit**: the camera's details, without your edit. Use it for a
   picture you hand on without your recipe.
 - **None**: nothing but the color profile. The camera, the time, any
@@ -213,7 +213,7 @@ fraction. With no capture date, the time is the file's modification
 time and `{ms}` is `000`. `{name}` keeps the source's name instead,
 including any time it was named with at import.
 
-For `{ms}`, greycard reads the source file's metadata even when the
+For `{ms}`, lumen reads the source file's metadata even when the
 frame is in the library index, which stores times only to the second.
 This extra read can slow naming, especially for files on a network drive.
 
@@ -231,7 +231,7 @@ pattern names alike, are told apart with `-1` on the second
 (`IMG_0001-1.jpg`), `-2` on a third.
 
 Written into the frame's own folder, the name is
-`IMG_0001.greycard.jpg`, so an export can never be taken for, or
+`IMG_0001.lumen.jpg`, so an export can never be taken for, or
 written over, the camera's own `IMG_0001.JPG`.
 
 A file of that name already there follows **If it exists** (below),
@@ -241,7 +241,7 @@ for one frame as for a set.
 
 A [version](presets-and-history.md#versions-of-a-frame) is written
 with its name after the frame's: the version Warm of `IMG_0001.CR3`
-becomes `IMG_0001-Warm.jpg`, and `IMG_0001-Warm.greycard.jpg` in the
+becomes `IMG_0001-Warm.jpg`, and `IMG_0001-Warm.lumen.jpg` in the
 frame's own folder. Characters a file name can't hold become `_`.
 The export is recorded in the version's own history, and the status
 line and the queue name it "IMG_0001 (Warm)".
@@ -274,15 +274,15 @@ The name must go down from the raw's folder. A full path, or one with
 - **Increment** writes beside it as `IMG_0001-1.jpg`.
 - **Overwrite** replaces it.
 - **Overwrite if changed** passes over a file that is already what
-  this export would write, and writes over a file greycard made that
+  this export would write, and writes over a file lumen made that
   is out of date, such as after you edited the frame, without asking.
-  A file greycard did not make is asked about on the sheet below,
+  A file lumen did not make is asked about on the sheet below,
   where **Keep both** writes beside it. A frame whose last export was
   made without something its edit names, such as a model that was not
   downloaded, is never passed over.
 - **Skip** leaves it and writes nothing.
 
-Under **Overwrite**, greycard first checks for files it would replace;
+Under **Overwrite**, lumen first checks for files it would replace;
 under **Overwrite if changed**, for files it did not make.
 If any are there, a sheet lists every one by its full path and asks:
 
@@ -391,20 +391,20 @@ until you take it off with **×**.
 right-clicked, with its edit (a version as itself), as a 16-bit TIFF
 at full size in the color space the Export sheet holds. The file goes
 beside the raw, named after it with `-edit`, such as
-`IMG_0001-edit.greycard.tif`, or `IMG_0001-edit.greycard-1.tif` when
-that is taken. greycard then opens it in the app.
+`IMG_0001-edit.lumen.tif`, or `IMG_0001-edit.lumen-1.tif` when
+that is taken. lumen then opens it in the app.
 
-When the app saves the file, greycard indexes it and shows it beside
+When the app saves the file, lumen indexes it and shows it beside
 the raw as a frame of its own, in the raw's stack if it has one or in
 a new stack of the two, opened. Each later save shows too, a second
 or two after the app has finished writing it, in the strip, the
 grid, and Develop when the file is open there, under any edit you
-gave it in greycard. Each export adds a line to the
+gave it in lumen. Each export adds a line to the
 frame's **HISTORY**, as any export does.
 
 The app must save over that same file for the edit to come back and
 stack. Saving to a file of its own instead, such as Affinity Photo's
-`.afphoto` or Evoto's own export, leaves the TIFF as greycard wrote
+`.afphoto` or Evoto's own export, leaves the TIFF as lumen wrote
 it. In a folder under a watched root, the TIFF is listed as soon as
 it is written and joins the stack at the app's first save.
 
@@ -450,9 +450,9 @@ would write. Without one it runs on the CPU. Add `--cpu` to run on the
 CPU anyway: the file then comes out the same on every machine.
 
 ```
-greycard export IMG_0001.CR3 out.jpg --export-preset "Web 2048"
-greycard export IMG_0001.CR3 IMG_0002.CR3 out/
-greycard export ~/Pictures/shoot out/ --all
+lumen export IMG_0001.CR3 out.jpg --export-preset "Web 2048"
+lumen export IMG_0001.CR3 IMG_0002.CR3 out/
+lumen export ~/Pictures/shoot out/ --all
 ```
 
 The file is written under the frame's saved edit, and the export is
@@ -470,11 +470,11 @@ where they go.
 | `--long-edge N` | Long side in pixels. Never enlarges. |
 | `--on-exists WHAT` | `increment`, `overwrite`, `overwrite-if-changed`, or `skip`. |
 | `--version-name NAME` | Exports each frame's version of that name instead of the frame's own edit, named `IMG_0001-NAME.jpg` in a folder, and recorded in the version's history. A frame with no version of that name stops the run. |
-| `--preset NAME` | Applies a develop preset first, saved as a step in the history of the frame opened: the file given, or in a folder the one you last had open. Not with `--all`; lay a preset over many files with `greycard presets --apply NAME <files>`, then export. |
+| `--preset NAME` | Applies a develop preset first, saved as a step in the history of the frame opened: the file given, or in a folder the one you last had open. Not with `--all`; lay a preset over many files with `lumen presets --apply NAME <files>`, then export. |
 | `--cpu` | Develops on the CPU alone, without the GPU. Slower, and the same file on every machine. The editor's `--export` takes `--cpu-ops` for this. |
 | `--exposure EV`, `--develop-temperature K`, `--agx` | Change this export only, on the frame opened (with `--all` or several frames, on every frame). Not saved to the frame. `--exposure 0` sets the exposure to 0. |
 | `--no-sidecars` | Reads and writes no `.gcd`: each frame exports at its defaults, and nothing is recorded. |
-| `--sidecar-folder` | Writes the `.gcd` into the hidden `.greycard` folder for this run. |
+| `--sidecar-folder` | Writes the `.gcd` into the hidden `.lumen` folder for this run. |
 | `--xmp-sidecars` | Also writes an XMP beside the raw for this run. |
 | `--author NAME`, `--copyright TEXT` | The author and copyright notice written into each file for this run, over the settings' and the camera's. `--author ""` leaves the camera's for this run. |
 
@@ -505,9 +505,9 @@ the same:
 | 1 | A frame was not written, or the run could not start. The reason is given. |
 | 2 | Every frame was written, but some without something the edit names that this computer has not got, such as a look or a downloaded mask model. Each is named. |
 
-On Windows the program is `greycard.exe`.
+On Windows the program is `lumen.exe`.
 
 For this release the editor still exports the same way, as
-`greycard-ui FRAME --export OUT` with the flags above; that form goes
+`lumen-ui FRAME --export OUT` with the flags above; that form goes
 in a later release. With it, a flag that needs a window, such as
 `--snapshot`, stops the run with the reason.

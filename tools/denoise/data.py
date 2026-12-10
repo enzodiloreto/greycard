@@ -1,7 +1,7 @@
 """Training frames on the GPU, random patches off them, and the noise
 that goes onto a patch.
 
-A frame is what ``greycard-denoise-data export`` wrote: a mosaic in
+A frame is what ``lumen-denoise-data export`` wrote: a mosaic in
 sensor units, RGGB from its top left corner, and the target RGB the
 engine's demosaic made of it, both float16, and a JSON with the frame's
 own measured noise model. Every frame is memory-mapped, the native

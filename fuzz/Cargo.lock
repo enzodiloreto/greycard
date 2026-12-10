@@ -448,89 +448,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
-name = "greycard-core"
-version = "0.16.0"
-dependencies = [
- "image",
- "libloading 0.9.1",
- "libm",
- "log",
- "objc2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "rawcolor",
- "rawler",
- "rayon",
- "thiserror",
- "tiff",
- "toml",
- "weezl",
-]
-
-[[package]]
-name = "greycard-edit"
-version = "0.16.0"
-dependencies = [
- "blake3",
- "dirs 7.0.0",
- "gethostname",
- "greycard-core",
- "libc",
- "log",
- "serde",
- "serde_json",
- "thiserror",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "greycard-edit-io"
-version = "0.16.0"
-dependencies = [
- "blake3",
- "dirs 7.0.0",
- "greycard-core",
- "greycard-edit",
- "log",
- "rawcolor",
- "roxmltree",
- "thiserror",
-]
-
-[[package]]
-name = "greycard-fuzz"
-version = "0.0.0"
-dependencies = [
- "greycard-core",
- "greycard-edit",
- "greycard-edit-io",
- "greycard-library",
- "libfuzzer-sys",
- "serde_json",
-]
-
-[[package]]
-name = "greycard-library"
-version = "0.16.0"
-dependencies = [
- "anyhow",
- "blake3",
- "dirs 7.0.0",
- "dunce",
- "flate2",
- "greycard-core",
- "greycard-edit",
- "greycard-edit-io",
- "image",
- "log",
- "notify",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -983,6 +900,89 @@ name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+
+[[package]]
+name = "lumen-core"
+version = "0.17.0"
+dependencies = [
+ "image",
+ "libloading 0.9.1",
+ "libm",
+ "log",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "rawcolor",
+ "rawler",
+ "rayon",
+ "thiserror",
+ "tiff",
+ "toml",
+ "weezl",
+]
+
+[[package]]
+name = "lumen-edit"
+version = "0.17.0"
+dependencies = [
+ "blake3",
+ "dirs 7.0.0",
+ "gethostname",
+ "libc",
+ "log",
+ "lumen-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "lumen-edit-io"
+version = "0.17.0"
+dependencies = [
+ "blake3",
+ "dirs 7.0.0",
+ "log",
+ "lumen-core",
+ "lumen-edit",
+ "rawcolor",
+ "roxmltree",
+ "thiserror",
+]
+
+[[package]]
+name = "lumen-fuzz"
+version = "0.0.0"
+dependencies = [
+ "libfuzzer-sys",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-edit-io",
+ "lumen-library",
+ "serde_json",
+]
+
+[[package]]
+name = "lumen-library"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "dirs 7.0.0",
+ "dunce",
+ "flate2",
+ "image",
+ "log",
+ "lumen-core",
+ "lumen-edit",
+ "lumen-edit-io",
+ "notify",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "md5"

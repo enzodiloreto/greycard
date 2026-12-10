@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run the oracle with the weights of a built-in blob (greycard-ai's
+"""Run the oracle with the weights of a built-in blob (lumen-ai's
 `src/highlight/*.bin`, `export_weights.py`'s format) on fixture scenes,
 for the test that the built-in weights fill as the oracle does.
 

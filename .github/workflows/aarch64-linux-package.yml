@@ -73,7 +73,7 @@ jobs:
       # a tester, as out of a release; see release.yml.
       - name: No JPEG XS decoder in the dependency tree
         run: |
-          tree=$(cargo tree --locked -p greycard-ui -p greycard-cli -e features -i rawler)
+          tree=$(cargo tree --locked -p lumen-ui -p lumen-cli -e features -i rawler)
           if grep -q jpegxs <<<"$tree"; then
             echo "rawler's jpegxs feature is on in the build"
             exit 1
@@ -84,14 +84,14 @@ jobs:
         run: scripts/ort-dylib.sh release
 
       - name: Build
-        run: cargo build --locked --release -p greycard-ui -p greycard-cli
+        run: cargo build --locked --release -p lumen-ui -p lumen-cli
 
       # As in release.yml: neither binary names ONNX Runtime or Dawn
       # as a library to load at exec, and the runtime asks for no
       # executable stack.
       - name: Nothing of ONNX Runtime or Dawn loaded at exec
         run: |
-          for bin in target/release/greycard target/release/greycard-ui; do
+          for bin in target/release/lumen target/release/lumen-ui; do
             needed=$(readelf -d "$bin")
             if grep -Eqi 'onnxruntime|webgpu_dawn' <<<"$needed"; then
               echo "$bin links ONNX Runtime or Dawn at exec:"
@@ -110,7 +110,7 @@ jobs:
       # As in release.yml, with no Dawn to hold.
       - name: The glibc the guide gives
         run: |
-          sh scripts/glibc-floor.sh 2.35 target/release/greycard target/release/greycard-ui
+          sh scripts/glibc-floor.sh 2.35 target/release/lumen target/release/lumen-ui
           sh scripts/glibc-floor.sh 2.38 target/release/libonnxruntime.so
 
       # As in release.yml.
@@ -119,7 +119,7 @@ jobs:
 
       - name: No JPEG XS decoder in the binaries
         run: |
-          for bin in target/release/greycard target/release/greycard-ui; do
+          for bin in target/release/lumen target/release/lumen-ui; do
             test -f "$bin"
             if grep -qa 'JPEG XS' "$bin"; then
               echo "$bin carries the JPEG XS decoder"
@@ -147,16 +147,16 @@ jobs:
         run: scripts/package.sh
 
       - name: What is in the package
-        run: tar tzf target/dist/greycard-*-aarch64-linux.tar.gz
+        run: tar tzf target/dist/lumen-*-aarch64-linux.tar.gz
 
       # As in release.yml: the package's own binaries start, and find
       # the runtime beside them.
       - name: The package starts
         run: |
-          stage=$(ls -d target/dist/greycard-*-aarch64-linux)
-          "$stage/bin/greycard" --version
-          "$stage/bin/greycard-ui" --version
-          XDG_DATA_HOME="$RUNNER_TEMP/data" "$stage/bin/greycard" models 2>"$RUNNER_TEMP/models.err"
+          stage=$(ls -d target/dist/lumen-*-aarch64-linux)
+          "$stage/bin/lumen" --version
+          "$stage/bin/lumen-ui" --version
+          XDG_DATA_HOME="$RUNNER_TEMP/data" "$stage/bin/lumen" models 2>"$RUNNER_TEMP/models.err"
           cat "$RUNNER_TEMP/models.err" >&2
           if grep -q 'AI features are off' "$RUNNER_TEMP/models.err"; then
             exit 1
@@ -165,7 +165,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-aarch64-linux
-          path: target/dist/greycard-*-aarch64-linux.tar.gz
+          path: target/dist/lumen-*-aarch64-linux.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -176,7 +176,7 @@ jobs:
 
       - name: What is in the AppImage
         run: |
-          appimage=$(ls target/dist/greycard-*-linux-aarch64.AppImage)
+          appimage=$(ls target/dist/lumen-*-linux-aarch64.AppImage)
           (cd "${appimage%.AppImage}.AppDir" && find . | LC_ALL=C sort)
           ls -l "$appimage"
           "./$appimage" --appimage-extract-and-run --version
@@ -185,6 +185,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: package-aarch64-linux-appimage
-          path: target/dist/greycard-*-linux-aarch64.AppImage
+          path: target/dist/lumen-*-linux-aarch64.AppImage
           if-no-files-found: error
           retention-days: 7

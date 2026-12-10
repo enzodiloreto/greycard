@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Write a checkpoint's weights as the single blob greycard builds in
-(greycard-ai's `highlight` module), and optionally the encoder and MLP's
+"""Write a checkpoint's weights as the single blob lumen builds in
+(lumen-ai's `highlight` module), and optionally the encoder and MLP's
 outputs on one fixture scene, for the test that the built-in weights run
 as the oracle does.
 
@@ -13,7 +13,7 @@ dict) or a bare state dict, loaded on the CPU. Only the 16 tensors of
 else in the checkpoint (its arguments, paths, or optimizer state)
 reaches the blob.
 
-The blob (greycard-core's `FillWeights::to_bytes`), all little-endian:
+The blob (lumen-core's `FillWeights::to_bytes`), all little-endian:
 - b'GCHLFILL', the format version (u32, 1), the tensor count (u32);
 - per tensor, in the state dict's order: the name's length (u16) and its
   UTF-8 bytes, the number of dimensions (u8), each dimension (u32), then

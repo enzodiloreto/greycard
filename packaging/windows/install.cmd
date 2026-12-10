@@ -1,5 +1,5 @@
 @echo off
-rem Install greycard for this user. Double-click it, or:
+rem Install lumen for this user. Double-click it, or:
 rem
 rem     install.cmd
 rem

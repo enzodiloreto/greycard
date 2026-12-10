@@ -3,7 +3,7 @@
 This is what the Rust port must compute, stage by stage, as `oracle.py`
 computes it. The oracle is the trial's inference path (r6e-s1 with e_tied's
 look) with its numerics unchanged, apart from the departures below. The
-fixtures are in `crates/greycard-core/tests/fixtures/highlight_fill/`, and
+fixtures are in `crates/lumen-core/tests/fixtures/highlight_fill/`, and
 `make_fixtures.py`'s docstring lists every array in them.
 
 Everything is float32 unless we say otherwise. A "cell" is a half-size

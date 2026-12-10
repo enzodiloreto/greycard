@@ -1,36 +1,36 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/greycard-core",
-    "crates/greycard-edit",
-    "crates/greycard-edit-io",
-    "crates/greycard-cli",
-    "crates/greycard-bench",
-    "crates/greycard-ui",
-    "crates/greycard-slint",
+    "crates/lumen-core",
+    "crates/lumen-edit",
+    "crates/lumen-edit-io",
+    "crates/lumen-cli",
+    "crates/lumen-bench",
+    "crates/lumen-ui",
+    "crates/lumen-slint",
     # A test of the translation mechanism, with a catalog of its own.
-    "crates/greycard-i18n-probe",
-    "crates/greycard-render",
-    "crates/greycard-engine",
-    "crates/greycard-viewport",
-    "crates/greycard-ai",
-    "crates/greycard-lens",
-    "crates/greycard-gpu",
-    "crates/greycard-library",
-    "crates/greycard-match",
+    "crates/lumen-i18n-probe",
+    "crates/lumen-render",
+    "crates/lumen-engine",
+    "crates/lumen-viewport",
+    "crates/lumen-ai",
+    "crates/lumen-lens",
+    "crates/lumen-gpu",
+    "crates/lumen-library",
+    "crates/lumen-match",
     "crates/ort-dylib",
-    "crates/greycard-version",
+    "crates/lumen-version",
 ]
 # Slint's femtovg renderer with issue 271's text fix (vendor/README.md):
 # a copy, not a member, patched in below.
 exclude = ["vendor/i-slint-renderer-femtovg"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.98"
 authors = ["Jess Olmstead"]
-repository = "https://github.com/jessolmstead/greycard"
+repository = "https://github.com/jessolmstead/lumen"
 
 # The lint levels that differ from the defaults, so the editor and CI
 # agree: any lint we allow or raise workspace wide goes here, and every
@@ -92,11 +92,11 @@ ureq = "3"
 wgpu = "30"
 windows-sys = "0.59"
 winresource = "0.1"
-# One Slint for greycard-slint and greycard-ui: the editor's whole
+# One Slint for lumen-slint and lumen-ui: the editor's whole
 # feature list, so the two crates name the same Slint. Build
-# greycard-slint through greycard-ui (see its manifest). Fontique's
+# lumen-slint through lumen-ui (see its manifest). Fontique's
 # shared collection places a CJK language's regional face
-# (greycard-ui's `i18n::face`).
+# (lumen-ui's `i18n::face`).
 slint = { version = "1.19", features = ["unstable-wgpu-30", "unstable-winit-030", "renderer-femtovg-wgpu", "unstable-fontique-012"] }
 
 # The pinned branch, pin-next, is upstream main at e3f7cded (which has
@@ -112,7 +112,7 @@ slint = { version = "1.19", features = ["unstable-wgpu-30", "unstable-winit-030"
 # an SRW's embedded preview and thumbnail;
 # dnglab/dnglab#621, GoPro GPR's VC-5 compression; and
 # dnglab/dnglab#835, Nikon High Efficiency decoding, behind a `jpegxs`
-# feature that is off unless greycard's `nikon-he` turns it on, with our
+# feature that is off unless lumen's `nikon-he` turns it on, with our
 # refit of #835's curve, which continues it below black instead of
 # flooring it at 1050 and lowers its offset to 1018. The offset was
 # measured against the camera's own JPEG between about 45 and 1000 DN
@@ -130,7 +130,7 @@ i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
 # file:line come from the panic machinery, not from the symbols; only
 # a backtrace from a release build loses its function names, and a
 # debug build is where one is read. On one tree, Linux, 2026-09-23:
-# greycard-ui 28.8 MB smaller (111.8 to 83.0 MB), greycard 12.4 MB
+# lumen-ui 28.8 MB smaller (111.8 to 83.0 MB), lumen 12.4 MB
 # smaller (57.5 to 45.1 MB); the sizes move with the code, the saving
 # much less.
 [profile.release]
@@ -140,7 +140,7 @@ strip = true
 # crates stay unoptimized, so they compile as fast and debug as before.
 # The tests spend most of their time in image, Slint, femtovg and
 # rawler code: on one Mac, 2026-12-03, the whole suite went from 995 s
-# to 779 s, greycard-ui's from 221 s to 76 s, for 30 s more of a clean
+# to 779 s, lumen-ui's from 221 s to 76 s, for 30 s more of a clean
 # test build (§805). The packages below stay at 3.
 [profile.dev.package."*"]
 opt-level = 2
@@ -150,13 +150,13 @@ opt-level = 2
 # global rayon pool) run for tens of seconds, and another test's work
 # queued on the same pool waits behind them past its own deadline; the
 # match crate's own tests went from 73 s to 5 s with it.
-[profile.dev.package.greycard-match]
+[profile.dev.package.lumen-match]
 opt-level = 3
 
 # The generated UI is the largest compile in the tree: line tables only
 # take 1.3 to 2 GB off rustc's peak and keep backtraces' line numbers.
 # A debugger shows no local variables inside the generated code.
-[profile.dev.package.greycard-slint]
+[profile.dev.package.lumen-slint]
 debug = "line-tables-only"
 
 # scripts/ort-dylib.sh runs its helper in the dev profile; unoptimized,
