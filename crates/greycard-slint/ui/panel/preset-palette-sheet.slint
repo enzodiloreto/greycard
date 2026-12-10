@@ -1,0 +1,20 @@
+// Searchable, keyboard-navigable preset palette (Ctrl+P or clicking
+// the Develop preset bar). Inherits ChoiceSheet so large preset
+// libraries are never truncated by MenuFit and can be applied by
+// typing a few letters + Enter.
+
+import { PanelButton } from "../controls.slint";
+import { ChoiceSheet } from "choice-sheet.slint";
+
+export component PresetPaletteSheet inherits ChoiceSheet {
+    in property <bool> can-save: false;
+    callback save-current();
+    title: @tr("Apply preset");
+    placeholder: @tr("Search presets");
+    none-text: @tr("No matching presets.");
+    save-preset := PanelButton {
+        text: @tr("Save...");
+        enabled: root.can-save;
+        clicked => { root.save-current(); }
+    }
+}

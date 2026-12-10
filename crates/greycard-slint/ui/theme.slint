@@ -34,6 +34,7 @@ struct Tones {
     sheet: color,
     text: color,
     text-secondary: color,
+    text-helper: color,
     text-muted: color,
     text-strong: color,
     accent: color,
@@ -131,12 +132,12 @@ export global Theme {
         canvas: #0f0f0f, base: #171717, surface: #1e1e1e, raised: #262626,
         hover: #2e2e2e, hover-veil: #ffffff0d, pressed: #353535,
         border: #303030, border-strong: #3d3d3d, sheet: #232323,
-        text: #ececec, text-secondary: #a9a9a9, text-muted: #737373,
+        text: #ececec, text-secondary: #a9a9a9, text-helper: #949494, text-muted: #737373,
         text-strong: #ffffff,
         accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
         accent-muted: #6ea8ff40, accent-dark: #174a96,
         accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
-        fill: #6ea8ff, accent-text: #6ea8ff,
+        fill: #8f96a3, accent-text: #6ea8ff,
         selection: #6ea8ff26, focus-ring: #6ea8ff99,
         warn-red: #e0645c, warn-yellow: #dcb63c, ok-green: #55b46e,
         scrollbar-thumb: #a0a0a0, scrollbar-thumb-hover: #c4c4c4,
@@ -146,12 +147,12 @@ export global Theme {
         canvas: #2a2a2a, base: #333333, surface: #3b3b3b, raised: #444444,
         hover: #4c4c4c, hover-veil: #ffffff10, pressed: #555555,
         border: #4e4e4e, border-strong: #5c5c5c, sheet: #404040,
-        text: #f2f2f2, text-secondary: #c2c2c2, text-muted: #909090,
+        text: #f2f2f2, text-secondary: #c2c2c2, text-helper: #b0b0b0, text-muted: #909090,
         text-strong: #ffffff,
         accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
         accent-muted: #6ea8ff40, accent-dark: #174a96,
         accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
-        fill: #6ea8ff, accent-text: #6ea8ff,
+        fill: #a8aeb8, accent-text: #6ea8ff,
         selection: #6ea8ff26, focus-ring: #6ea8ff99,
         warn-red: #e0645c, warn-yellow: #dcb63c, ok-green: #55b46e,
         scrollbar-thumb: #b0b0b0, scrollbar-thumb-hover: #d4d4d4,
@@ -161,12 +162,12 @@ export global Theme {
         canvas: #b0b0b0, base: #c4c4c4, surface: #d4d4d4, raised: #e2e2e2,
         hover: #c8c8c8, hover-veil: #00000010, pressed: #bcbcbc,
         border: #bababa, border-strong: #a4a4a4, sheet: #cbcbcb,
-        text: #161616, text-secondary: #444444, text-muted: #666666,
+        text: #161616, text-secondary: #444444, text-helper: #4f4f4f, text-muted: #666666,
         text-strong: #000000,
         accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
         accent-muted: #6ea8ff40, accent-dark: #174a96,
         accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
-        fill: #6ea8ff, accent-text: #174a96,
+        fill: #4f6d99, accent-text: #174a96,
         selection: #1f5fbf38, focus-ring: #174a96,
         warn-red: #a12a22, warn-yellow: #6e5600, ok-green: #1f6531,
         scrollbar-thumb: #666666, scrollbar-thumb-hover: #484848,
@@ -179,7 +180,7 @@ export global Theme {
         canvas: #0f0f0f, base: #171717, surface: #1e1e1e, raised: #262626,
         hover: #2e2e2e, hover-veil: #ffffff0d, pressed: #353535,
         border: #303030, border-strong: #3d3d3d, sheet: #232323,
-        text: #ececec, text-secondary: #a9a9a9, text-muted: #737373,
+        text: #ececec, text-secondary: #a9a9a9, text-helper: #949494, text-muted: #737373,
         text-strong: #ffffff,
         accent: #fb7e14, accent-hover: #fc9a48, accent-pressed: #e86b01,
         accent-muted: #fb7e1440, accent-dark: #853800,
@@ -219,6 +220,9 @@ export global Theme {
     // Text.
     out property <color> text: now.text;
     out property <color> text-secondary: now.text-secondary;
+    // Readable helper copy, hints, and empty states (>= 4.5:1 AA);
+    // `text-muted` stays reserved for disabled controls.
+    out property <color> text-helper: now.text-helper;
     out property <color> text-muted: now.text-muted;
     // A step past `text`: a slider's handle held down.
     out property <color> text-strong: now.text-strong;

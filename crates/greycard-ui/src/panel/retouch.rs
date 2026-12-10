@@ -145,8 +145,9 @@ pub(crate) fn patch_handles(st: &State, app: &App, edit: &Edit) -> Vec<crate::Pt
     let selected = usize::try_from(app.get_patch())
         .ok()
         .and_then(|i| edit.retouch.patches.get(i));
-    match (st.develop.retouching, selected) {
-        (Some(_), Some(p)) if source_known(st) => {
+    let show = st.develop.retouching.is_some() || app.get_panel_tab() == "Retouch";
+    match (show, selected) {
+        (true, Some(p)) if source_known(st) => {
             let map = ViewMap::of(st, app);
             let c = p.center();
             let mut v = vec![map.to_view(c[0], c[1])];

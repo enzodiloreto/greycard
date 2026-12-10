@@ -310,7 +310,7 @@ export component PresetsSection inherits Section {
         // Held to its lines: the box alone takes the section's share.
         max-height: self.preferred-height;
         font-size: Theme.font-xs;
-        color: Theme.text-muted;
+        color: Theme.text-helper;
         wrap: word-wrap;
     }
     // The question names the preset on a line of its own, which wraps,
@@ -389,7 +389,11 @@ export component PresetPickerSection inherits Section {
     /// The menu's rows, headers among the presets ([`PresetRow`]),
     /// with no section folded.
     in property <[PresetRow]> rows;
+    /// Name of the last preset applied to the open frame (empty if none/reset).
+    in property <string> active-preset;
     callback preset-picked(int);
+    callback preset-palette-open();
+    callback preset-save-open();
     callback menu-opening();
     /// Raised from Rust, for a snapshot of the menu open.
     in-out property <bool> picker-shown;
@@ -398,49 +402,62 @@ export component PresetPickerSection inherits Section {
     icon: @image-url("../icons/bookmark.svg");
     collapsed <=> root.collapsed-preset-picker;
 
-    picker-button := PanelButton {
-        // Raised from Rust, for a snapshot of the menu open.
-        property <bool> want: root.picker-shown;
-        changed want => {
-            if (self.want) {
-                root.picker-shown = false;
-                if (self.enabled) {
-                    root.menu-opening();
-                    picker-menu.show({ x: 0, y: self.height });
+    HorizontalLayout {
+        spacing: Theme.space-1;
+        picker-button := PanelButton {
+            horizontal-stretch: 1;
+            // Raised from Rust, for a snapshot of the menu open.
+            property <bool> want: root.picker-shown;
+            changed want => {
+                if (self.want) {
+                    root.picker-shown = false;
+                    if (self.enabled) {
+                        root.menu-opening();
+                        picker-menu.show({ x: 0, y: self.height });
+                    }
+                }
+            }
+            text: root.active-preset != "" ? root.active-preset : @tr("Apply preset...");
+            words: @tr("Apply preset (Ctrl+P)");
+            has-menu: true;
+            // With no frame a pick lays nothing over, and with no
+            // presets there is nothing to pick: the button is dead
+            // either way, as a row is.
+            enabled: root.selected >= 0 && root.preset-names.length > 0;
+            // Primary click opens the searchable Preset Palette (zero
+            // MenuFit truncation); chevron or right-click still opens
+            // the quick menu.
+            clicked => {
+                root.preset-palette-open();
+            }
+            menu(x, y) => {
+                root.menu-opening();
+                picker-menu.show({ x: x, y: y });
+            }
+            picker-menu := ContextMenuArea {
+                width: 0px;
+                height: 0px;
+                enabled: false;
+                Menu {
+                    // Past what the window holds the menu stops, as
+                    // every list-fed menu does (`MenuFit`); the palette
+                    // (Ctrl+P) and left pane's list reach the rest.
+                    for i in min(root.rows.length, MenuFit.rows(2)): MenuItem {
+                        title: root.rows[i].header && root.rows[i].group == "" ? PresetWords.favorites : root.rows[i].text;
+                        enabled: !root.rows[i].header;
+                        activated => { root.preset-picked(root.rows[i].index); }
+                    }
                 }
             }
         }
-        text: @tr("Presets");
-        has-menu: true;
-        // With no frame a pick lays nothing over, and with no
-        // presets there is nothing to pick: the button is dead
-        // either way, as a row is.
-        enabled: root.selected >= 0 && root.preset-names.length > 0;
-        // The whole button opens the menu, at its foot on a click
-        // and at a right-click's point or the chevron's strip
-        // through `menu`, as the WB Auto button's chevron does.
-        clicked => {
-            root.menu-opening();
-            picker-menu.show({ x: 0, y: self.height });
-        }
-        menu(x, y) => {
-            root.menu-opening();
-            picker-menu.show({ x: x, y: y });
-        }
-        picker-menu := ContextMenuArea {
-            width: 0px;
-            height: 0px;
-            enabled: false;
-            Menu {
-                // Past what the window holds the menu stops, as
-                // every list-fed menu does (`MenuFit`); the left
-                // pane's list reaches the rest.
-                for i in min(root.rows.length, MenuFit.rows(2)): MenuItem {
-                    title: root.rows[i].header && root.rows[i].group == "" ? PresetWords.favorites : root.rows[i].text;
-                    enabled: !root.rows[i].header;
-                    activated => { root.preset-picked(root.rows[i].index); }
-                }
-            }
+        PanelButton {
+            width: Theme.control-height;
+            icon: @image-url("../icons/save.svg");
+            words: @tr("Save...");
+            accessible-role: button;
+            accessible-label: @tr("Save...");
+            enabled: root.selected >= 0;
+            clicked => { root.preset-save-open(); }
         }
     }
     if root.preset-names.length == 0: HorizontalLayout {
@@ -449,7 +466,7 @@ export component PresetPickerSection inherits Section {
             text: @tr("Save the edit or import a Lightroom preset.");
             max-height: self.preferred-height;
             font-size: Theme.font-xs;
-            color: Theme.text-muted;
+            color: Theme.text-helper;
             wrap: word-wrap;
         }
     }

@@ -138,6 +138,7 @@ pub(crate) fn reset_onto(
             // too: one write, one revision.
             let written = st.file_at(c).is_some_and(|f| files.contains(&f));
             st.develop.status_kept = None;
+            app.set_active_preset("".into());
             take_current_with(st, app, worker, !written);
             moved.push(c);
             moved.sort_unstable();

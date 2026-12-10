@@ -2409,7 +2409,61 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             else {
                 return;
             };
+            let name = preset.name.clone();
             sync::preset_pressed(&state, &app, &worker, preset);
+            app.set_active_preset(name.into());
+        });
+    }
+    // Searchable Preset Palette (Ctrl+P or Develop preset bar): filter all
+    // presets (favorites first, matching name or group) without MenuFit caps.
+    {
+        let app_weak = app.as_weak();
+        app.on_preset_palette_search(move |query| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let needle = query.trim().to_lowercase();
+            let mut seen = std::collections::HashSet::new();
+            let mut entries: Vec<(bool, usize, i32, String)> = Vec::new();
+            for (pos, row) in app.get_preset_menu_rows().iter().enumerate() {
+                if row.header || !seen.insert(row.index) {
+                    continue;
+                }
+                let label = if row.group.is_empty() {
+                    row.text.to_string()
+                } else {
+                    format!("{} / {}", row.group, row.text)
+                };
+                if needle.is_empty() || label.to_lowercase().contains(&needle) {
+                    let shown = if row.favorite {
+                        format!("★ {label}")
+                    } else {
+                        label
+                    };
+                    entries.push((row.favorite, pos, row.index, shown));
+                }
+            }
+            entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            let choices: Vec<crate::CollectionChoice> = entries
+                .into_iter()
+                .map(|(_, _, idx, name)| crate::CollectionChoice {
+                    name: name.into(),
+                    id: idx.to_string().into(),
+                    greyed: false,
+                })
+                .collect();
+            app.set_preset_palette_found(ModelRc::new(VecModel::from(choices)));
+        });
+    }
+    {
+        let app_weak = app.as_weak();
+        app.on_preset_palette_picked(move |choice| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            if let Ok(idx) = choice.id.as_str().parse::<i32>() {
+                app.invoke_preset_applied(idx);
+            }
         });
     }
     {

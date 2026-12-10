@@ -216,6 +216,11 @@ export component Section inherits VerticalLayout {
     out property <length> body-width: body.width - body.padding-left - body.padding-right;
     // The header under the pointer: all of it answers at once.
     property <bool> lit: row.has-hover;
+    // Whether this section carries non-default edits.
+    property <bool> modified: root.has-reset && root.reset-live && !root.superseded;
+    // Collapsed, untouched sections recede gently; expanded, modified, or
+    // hovered headers step forward to full `Theme.text`.
+    property <bool> bright-head: !root.collapsed || root.modified || root.lit;
     function fold-clicked() {
         // A focused slider elsewhere in the panel keeps the keys, and
         // the panel keeps it in view as this section opens or folds;
@@ -271,7 +276,7 @@ export component Section inherits VerticalLayout {
                     alignment: start;
                     Image {
                         source: @image-url("../icons/chevron-down.svg");
-                        colorize: Theme.text;
+                        colorize: root.bright-head ? Theme.text : Theme.text-secondary;
                         width: Theme.icon;
                         height: Theme.icon;
                         y: (parent.height - self.height) / 2;
@@ -280,7 +285,7 @@ export component Section inherits VerticalLayout {
                     }
                     if root.icon.width > 0: Image {
                         source: root.icon;
-                        colorize: Theme.text;
+                        colorize: root.bright-head ? Theme.text : Theme.text-secondary;
                         width: Theme.icon;
                         height: Theme.icon;
                         y: (parent.height - self.height) / 2;
@@ -289,7 +294,7 @@ export component Section inherits VerticalLayout {
                         text: root.owner;
                         min-width: 0px;
                         horizontal-stretch: 1;
-                        color: Theme.text;
+                        color: root.bright-head ? Theme.text : Theme.text-secondary;
                         font-size: Theme.font-xs;
                         font-weight: Theme.weight-semibold;
                         vertical-alignment: center;
@@ -299,7 +304,7 @@ export component Section inherits VerticalLayout {
                         // Said by the fold, which it names.
                         accessible-role: none;
                         text: (root.owner == "" ? "" : "\u{00b7}  ") + root.title;
-                        color: Theme.text;
+                        color: root.bright-head ? Theme.text : Theme.text-secondary;
                         font-size: Theme.font-xs;
                         font-weight: Theme.weight-semibold;
                         letter-spacing: 0.8px;
@@ -311,11 +316,19 @@ export component Section inherits VerticalLayout {
                         // still names its section.
                         min-width: root.owner == "" ? 0px : min(self.preferred-width, 56px);
                     }
+                    // Quiet 5px accent dot when this section has active edits.
+                    if root.modified: Rectangle {
+                        width: 5px;
+                        height: 5px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 2.5px;
+                        background: Theme.accent;
+                    }
                     // Cut first, so a long one (a version's name) never
                     // pushes the header's action off the panel.
                     if root.hint != "": Text {
                         text: root.hint;
-                        color: Theme.text-muted;
+                        color: Theme.text-helper;
                         font-size: Theme.font-xs;
                         vertical-alignment: center;
                         overflow: elide;
@@ -324,9 +337,19 @@ export component Section inherits VerticalLayout {
                     Rectangle { horizontal-stretch: 1; }
                     if root.note != "": note-text := Text {
                         text: root.note;
-                        color: Theme.text-muted;
+                        color: Theme.text-helper;
                         font-size: Theme.font-xs;
                         vertical-alignment: center;
+                    }
+                    // Subtle hover-reveal drag grip signaling reorderability.
+                    if root.reorderable: Image {
+                        source: @image-url("../icons/grip.svg");
+                        colorize: Theme.text-helper;
+                        width: 12px;
+                        height: 12px;
+                        y: (parent.height - self.height) / 2;
+                        opacity: root.lit || root.reorder-dragging ? 0.85 : 0;
+                        animate opacity { duration: Theme.quick; }
                     }
                 }
             }
@@ -373,6 +396,8 @@ export component Section inherits VerticalLayout {
                         height: Theme.icon;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
+                        opacity: root.lit || reset-area.has-hover ? 1 : 0.45;
+                        animate opacity { duration: Theme.quick; }
                     }
                 }
                 // Made once and only switched off, so a tip up as the

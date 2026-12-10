@@ -129,6 +129,9 @@ export global SliderKeys {
     // counted up, and the key.
     in-out property <int> passed: 0;
     in-out property <KeyEvent> passed-key;
+    // True while any EditSlider pointer drag is active, so undo coalescing
+    // waits for release instead of splitting a single drag into multiple steps.
+    in-out property <bool> dragging: false;
 }
 
 // The reading of typed numbers, one place for every field: the Rust

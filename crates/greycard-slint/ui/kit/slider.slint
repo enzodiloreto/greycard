@@ -27,6 +27,7 @@ export component ValueField inherits Rectangle {
     // previous slider's field; what was typed is set first, as Enter
     // sets it.
     in property <bool> nudges: false;
+    in property <bool> modified: false;
     callback nudged(int, bool);
     callback tabbed(int);
     // Which opening this is, against `Typing.opened`.
@@ -77,8 +78,9 @@ export component ValueField inherits Rectangle {
         width: parent.width - 2 * self.x;
         height: 100%;
         text: root.shown;
-        color: root.enabled ? Theme.text-secondary : Theme.text-muted;
+        color: !root.enabled ? Theme.text-muted : root.modified ? Theme.text : Theme.text-secondary;
         font-size: Theme.font-sm;
+        font-weight: root.modified ? Theme.weight-medium : Theme.weight-regular;
         horizontal-alignment: root.alignment;
         vertical-alignment: center;
         overflow: elide;
@@ -282,6 +284,7 @@ export component EditSlider inherits Rectangle {
     property <float> fraction: root.fraction-of(root.value);
     property <bool> centered: !root.owner-resets && root.default > root.minimum && root.default < root.maximum;
     property <float> default-fraction: root.centered ? root.fraction-of(root.default) : 0;
+    property <bool> modified: root.enabled && !root.owner-resets && abs(root.value - root.default) > max(root.step * 0.25, 0.0001);
     // Where the reach starts on the track: 0 unless `lowest` is raised.
     property <float> lowest-fraction: root.fraction-of(root.lowest);
     property <bool> active: enabled && (ta.has-hover || ta.pressed || fs.has-focus);
@@ -483,7 +486,7 @@ export component EditSlider inherits Rectangle {
         x: 0;
         width: label-width - Theme.space-2;
         text: root.label;
-        color: root.enabled ? Theme.text : Theme.text-muted;
+        color: !root.enabled ? Theme.text-muted : (root.active || root.modified) ? Theme.text : Theme.text-secondary;
         font-size: Theme.font-sm;
         vertical-alignment: center;
         overflow: elide;
@@ -637,9 +640,15 @@ export component EditSlider inherits Rectangle {
             // move's.
             root.fine-held = e.modifiers.shift;
             if (e.kind == PointerEventKind.down) { root.downs += 1; }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                SliderKeys.dragging = false;
+                root.dragging = false;
+                return;
+            }
             if (e.button != PointerEventButton.left) { return; }
             if (e.kind == PointerEventKind.down) {
                 fs.focus();
+                SliderKeys.dragging = true;
                 root.press-x = self.mouse-x;
                 root.dragging = false;
                 root.handle-grabbed = abs(self.mouse-x - root.handle-center-x) <= handle.size / 2;
@@ -722,6 +731,7 @@ export component EditSlider inherits Rectangle {
         // Spoken by a screen reader: the typed value of the slider named {}
         label: @tr("{} value", root.label);
         enabled: root.enabled;
+        modified: root.modified;
         nudges: true;
         nudged(way, big) => { root.bump(way, big); }
         tabbed(way) => { root.ask(way, true); }

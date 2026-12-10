@@ -1079,8 +1079,9 @@ export component Viewport inherits Rectangle {
         stroke-width: 1px;
     }
     // The chosen patch's pins: its center and its source,
-    // joined by a line.
-    if root.retouch-mode != "" && root.patch-handles.length == 2 && !root.bare: Path {
+    // joined by a line. Visible whenever patch handles are populated
+    // (including while inspecting patches on the Retouch tab after Esc).
+    if root.patch-handles.length == 2 && !root.bare: Path {
         width: 100%;
         height: 100%;
         viewbox-x: 0;
@@ -1092,7 +1093,7 @@ export component Viewport inherits Rectangle {
         MoveTo { x: root.patch-handles[0].x; y: root.patch-handles[0].y; }
         LineTo { x: root.patch-handles[1].x; y: root.patch-handles[1].y; }
     }
-    if root.retouch-mode != "" && !root.bare: Rectangle {
+    if root.patch-handles.length > 0 && !root.bare: Rectangle {
         for h[i] in root.patch-handles: CropHandle {
             id: i;
             x: h.x * 1px - 10px;

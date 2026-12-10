@@ -63,6 +63,7 @@ import { CollectionsSection } from "panel/collections.slint";
 import { MetaSection } from "panel/meta.slint";
 import { CollectionSheet } from "panel/collection-sheet.slint";
 import { CollectionPickerSheet } from "panel/collection-picker-sheet.slint";
+import { PresetPaletteSheet } from "panel/preset-palette-sheet.slint";
 import { ChoiceSheet } from "panel/choice-sheet.slint";
 import { KeysSheet } from "panel/keys-sheet.slint";
 
@@ -1619,6 +1620,13 @@ export component App inherits Window {
     in property <[PresetRow]> preset-menu-rows: [];
     /// Raised for a snapshot of the picker's menu open.
     in-out property <bool> preset-picker-shown: false;
+    /// Searchable Preset Palette sheet (Ctrl+P or Develop preset bar), and
+    /// the name of the last applied preset shown in the Develop preset bar.
+    in-out property <bool> preset-palette-open: false;
+    in property <[CollectionChoice]> preset-palette-found;
+    in-out property <string> active-preset;
+    callback preset-palette-search(string);
+    callback preset-palette-picked(CollectionChoice);
     in property <[string]> preset-groups: [];
     callback preset-favorite-toggled(int);
     callback preset-fold-toggled(string);
@@ -3499,7 +3507,7 @@ export component App inherits Window {
             || root.delete-open || root.look-remove-open || root.look-rename-open || root.overwrite-open || root.archive-open || root.archive-rejects-open
             || root.time-shift-open
             || root.settings-open || root.sync-open || root.import-open || root.match-open
-            || root.root-sheet-open || root.collection-picker-open || root.choice-sheet-open || root.collection-sheet-open || root.preset-group-sheet-open || root.preset-report-open
+            || root.root-sheet-open || root.collection-picker-open || root.preset-palette-open || root.choice-sheet-open || root.collection-sheet-open || root.preset-group-sheet-open || root.preset-report-open
             || root.lr-open || root.rt-open || root.keys-open;
     }
 
@@ -3736,6 +3744,7 @@ export component App inherits Window {
             }
             if (chord == "Esc" && root.root-sheet-open) { root.root-sheet-open = false; return accept; }
             if (chord == "Esc" && root.collection-picker-open) { root.collection-picker-open = false; return accept; }
+            if (chord == "Esc" && root.preset-palette-open) { root.preset-palette-open = false; return accept; }
             if (chord == "Esc" && root.choice-sheet-open) { root.choice-sheet-open = false; return accept; }
             if (chord == "Esc" && root.collection-sheet-open) { root.collection-sheet-open = false; return accept; }
             if (chord == "Esc" && root.preset-group-sheet-open) { root.preset-group-sheet-open = false; return accept; }
@@ -4079,6 +4088,12 @@ export component App inherits Window {
             }
             if (chord == "Ctrl+O") {
                 if (!root.sheet-open()) { root.open-folder(); }
+                return accept;
+            }
+            if (chord == "Ctrl+P") {
+                if (!root.sheet-open() && root.selected >= 0 && root.preset-names.length > 0) {
+                    root.preset-palette-open = true;
+                }
                 return accept;
             }
             // Sync settings: Lightroom's Ctrl+Shift+S. The bare S is
@@ -4967,8 +4982,11 @@ export component App inherits Window {
                                     selected: root.selected;
                                     preset-names: root.preset-names;
                                     rows: root.preset-menu-rows;
+                                    active-preset: root.active-preset;
                                     picker-shown <=> root.preset-picker-shown;
                                     menu-opening => { keys.focus(); }
+                                    preset-palette-open => { root.preset-palette-open = true; }
+                                    preset-save-open => { root.preset-save-open(); }
                                     preset-picked(p) => { root.preset-applied(p); root.menu-done(); }
                                 }
                                 if section == "look" && root.shown-tab == "Develop": LookSection {
@@ -7293,6 +7311,22 @@ export component App inherits Window {
         make-new => {
             root.collection-picker-open = false;
             root.collection-menu-new();
+        }
+    }
+
+    if root.preset-palette-open: PresetPaletteSheet {
+        open <=> root.preset-palette-open;
+        choices: root.preset-palette-found;
+        can-save: root.selected >= 0;
+        searched(text) => { root.preset-palette-search(text); }
+        typed-into(text, key) => { return root.key-typed-into(text, key); }
+        picked(choice) => {
+            root.preset-palette-open = false;
+            root.preset-palette-picked(choice);
+        }
+        save-current => {
+            root.preset-palette-open = false;
+            root.preset-save-open();
         }
     }
 

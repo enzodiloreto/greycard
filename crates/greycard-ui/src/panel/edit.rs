@@ -322,6 +322,14 @@ pub(crate) fn schedule_save(st: &mut State, app_weak: slint::Weak<App>) {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
+            // Defer recording a history step while the user is still holding a
+            // slider drag, so pausing mid-drag never splits one drag into
+            // multiple undo entries.
+            if app.global::<greycard_slint::SliderKeys>().get_dragging() {
+                let mut st = state.borrow_mut();
+                schedule_save(&mut st, app_weak.clone());
+                return;
+            }
             let mut st = state.borrow_mut();
             let edit = read_edit(&app, &st.develop.edit, st.develop.target);
             if save_edit_rested(&mut st, edit)

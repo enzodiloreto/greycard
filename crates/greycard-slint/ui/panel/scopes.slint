@@ -127,44 +127,70 @@ export component PanelHead inherits VerticalLayout {
                 clicked => { root.redo(); }
             }
         }
-        if !root.shot-folded: Rectangle { height: Theme.space-1 + 2px; }
+        if !root.shot-folded: Rectangle { height: Theme.space-1; }
+        // Compact 2-line EXIF strip (camera/lens + exposure triangle) freeing
+        // vertical room for a taller RGB histogram; full size/time/companion
+        // details stay accessible on hover and in the METADATA section.
         VerticalLayout {
-            padding-left: Theme.space-1 - 2px;
-            padding-right: Theme.space-1 - 2px;
-            if !root.shot-folded: Text {
+            padding-left: Theme.space-1;
+            padding-right: Theme.space-1;
+            spacing: 1px;
+            if !root.shot-folded: camera-line := Text {
                 text: root.shot-camera;
-                height: 14px;
+                height: 15px;
                 color: Theme.text-secondary;
-                font-size: Theme.font-sm;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
                 overflow: elide;
+                exif-ta := TouchArea {
+                    property <int> downs;
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down) { self.downs += 1; }
+                    }
+                }
+                NameTip {
+                    width: 100%;
+                    height: 100%;
+                    name: root.shot-camera
+                        + (root.shot-size != "" ? "  ·  " + root.shot-size : "")
+                        + (root.shot-time != "" ? "  ·  " + root.shot-time : "")
+                        + (root.file-companion != "" ? "  ·  " + root.file-companion : "");
+                    cut: root.shot-camera != "" || root.shot-size != "" || root.shot-time != "";
+                    row-hover: exif-ta.has-hover;
+                    hover: exif-ta.has-hover;
+                    pointer-x: exif-ta.mouse-x;
+                    pointer-y: exif-ta.mouse-y;
+                    downs: exif-ta.downs;
+                }
             }
-            if !root.shot-folded: shot-exposure-text := Text {
-                text: root.shot-exposure;
-                height: 14px;
-                color: Theme.text-secondary;
-                font-size: Theme.font-sm;
-                overflow: elide;
-            }
-            if !root.shot-folded: Text {
-                text: root.shot-size;
-                height: 14px;
-                color: Theme.text-secondary;
-                font-size: Theme.font-sm;
-                overflow: elide;
-            }
-            if !root.shot-folded: Text {
-                text: root.shot-time;
-                height: 14px;
-                color: Theme.text-secondary;
-                font-size: Theme.font-sm;
-                overflow: elide;
-            }
-            if !root.shot-folded && root.file-companion != "": Text {
-                text: root.file-companion;
-                height: 14px;
-                color: Theme.text-secondary;
-                font-size: Theme.font-sm;
-                overflow: elide;
+            if !root.shot-folded: HorizontalLayout {
+                spacing: Theme.space-2;
+                height: 15px;
+                shot-exposure-text := Text {
+                    text: root.shot-exposure;
+                    color: Theme.text-helper;
+                    font-size: Theme.font-xs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if root.file-companion != "": Rectangle {
+                    width: jpg-badge.preferred-width + Theme.space-2;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.radius-sm;
+                    background: Theme.raised;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    jpg-badge := Text {
+                        text: "+JPG";
+                        color: Theme.text-secondary;
+                        font-size: 9px;
+                        font-weight: Theme.weight-medium;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
     }
@@ -186,14 +212,14 @@ export component PanelHead inherits VerticalLayout {
     if !root.culling: VerticalLayout {
         spacing: Theme.space-1;
         scope-box := Rectangle {
-            // A waveform wants height to hold its trace apart; the
-            // histogram is low. The vectorscope's circle sits square in
-            // the middle, 180 px across, with the shot's lines folded
-            // away to make room for it, so the panel below moves by
-            // tens of pixels when it is chosen rather than a hundred.
+            // Framed instrumentation plot: 108 px RGB histogram (up from 84 px)
+            // for clearer highlight roll-off and shadow toe legibility.
             height: root.scope == "Vector" ? 180px
-                : (root.scope == "RGB" ? 84px : 144px);
+                : (root.scope == "RGB" ? 108px : 144px);
             background: Theme.base;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: Theme.radius-sm;
             clip: true;
             // What the scope's picture fills, and its marks are placed
             // on as fractions of.
@@ -300,9 +326,9 @@ export component PanelHead inherits VerticalLayout {
                 name: @tr("Scope");
                 horizontal-stretch: 1;
                 options: root.scopes;
-                rounded: false;
-                padded: false;
-                bordered: false;
+                rounded: true;
+                padded: true;
+                bordered: true;
                 current <=> root.scope;
                 selected(name) => { root.scope-changed(name); }
             }
@@ -314,9 +340,10 @@ export component PanelHead inherits VerticalLayout {
                 horizontal-stretch: 0;
                 width: selection-label.preferred-width + 2 * Theme.space-2;
                 height: Theme.control-height;
+                border-radius: Theme.radius-md;
                 border-width: 1px;
-                border-color: Theme.border;
-                background: self.on ? Theme.raised
+                border-color: self.on ? Theme.accent-muted : Theme.border;
+                background: self.on ? Theme.accent-muted
                     : (selection-touch.has-hover && root.scope-mask-active ? Theme.hover : Theme.base);
                 opacity: root.scope-mask-active ? 1 : 0.45;
                 animate background { duration: Theme.quick; }
@@ -325,7 +352,7 @@ export component PanelHead inherits VerticalLayout {
                     accessible-role: none;
                     // Scopes: the button that reads the selected area only
                     text: @tr("Selection");
-                    color: parent.on ? Theme.text : Theme.text-secondary;
+                    color: parent.on ? Theme.accent-text : Theme.text-secondary;
                     font-size: Theme.font-xs;
                     font-weight: parent.on ? Theme.weight-medium : Theme.weight-regular;
                     horizontal-alignment: center;
