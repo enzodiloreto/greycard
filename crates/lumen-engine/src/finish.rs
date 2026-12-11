@@ -75,6 +75,7 @@ pub fn render(
     edit: &Edit,
     input: &FinishInput,
     settings: &export::Settings,
+    gpu: Option<&dyn export::GpuFinish>,
 ) -> Result<export::Rendered, lumen_render::geometry::TooLarge> {
     let (w, h) = (image.width as f32, image.height as f32);
     let undithered;
@@ -150,6 +151,7 @@ pub fn render(
         input.kind,
         input.white.as_ref(),
         detail.as_ref().zip(planes.map(|p| &p.meta)),
+        gpu,
     ))
 }
 
@@ -161,8 +163,9 @@ pub fn finish_file(
     edit: &Edit,
     input: &FinishInput,
     settings: &export::Settings,
+    gpu: Option<&dyn export::GpuFinish>,
 ) -> anyhow::Result<export::Rendered> {
-    let mut rendered = render(image, edit, input, settings)?;
+    let mut rendered = render(image, edit, input, settings, gpu)?;
     export::border(&mut rendered, settings);
     export::mark(&mut rendered, settings)?;
     Ok(rendered)
@@ -259,8 +262,8 @@ mod tests {
         let uncropped = placed();
         let mut by_crop = uncropped.clone();
         by_crop.geometry.crop = Some(band);
-        let a = render(&image, &uncropped, &framed, &settings).unwrap();
-        let b = render(&image, &by_crop, &input(w, h), &settings).unwrap();
+        let a = render(&image, &uncropped, &framed, &settings, None).unwrap();
+        let b = render(&image, &by_crop, &input(w, h), &settings, None).unwrap();
         assert_eq!((a.width, a.height), (120, 80), "3:2, not the whole 4:3");
         assert!(pixels(&a) == pixels(&b), "placed alike");
         let mut whole = uncropped.clone();
@@ -270,9 +273,9 @@ mod tests {
             w: 1.0,
             h: 1.0,
         });
-        let c = render(&image, &whole, &framed, &settings).unwrap();
+        let c = render(&image, &whole, &framed, &settings, None).unwrap();
         assert_eq!((c.width, c.height), (120, 90), "the whole sensor");
-        let d = render(&image, &uncropped, &input(w, h), &settings).unwrap();
+        let d = render(&image, &uncropped, &input(w, h), &settings, None).unwrap();
         assert_eq!((d.width, d.height), (120, 90), "no camera frame");
     }
 
@@ -292,8 +295,8 @@ mod tests {
         };
         let mut by_crop = by_aspect.clone();
         by_crop.geometry.crop = Some(by_aspect.geometry.effective_crop(w as f32, h as f32, None));
-        let a = render(&image, &by_aspect, &input(w, h), &settings).unwrap();
-        let b = render(&image, &by_crop, &input(w, h), &settings).unwrap();
+        let a = render(&image, &by_aspect, &input(w, h), &settings, None).unwrap();
+        let b = render(&image, &by_crop, &input(w, h), &settings, None).unwrap();
         assert_eq!((a.width, a.height), (120, 80), "3:2, not the whole 4:3");
         assert_eq!((a.width, a.height), (b.width, b.height));
         assert!(pixels(&a) == pixels(&b), "placed alike");
@@ -309,8 +312,8 @@ mod tests {
         let plain = placed();
         let mut own = plain.clone();
         own.geometry.aspect = Aspect::Ratio { w: 3.0, h: 2.0 };
-        let a = render(&image, &plain, &input(w, h), &settings).unwrap();
-        let b = render(&image, &own, &input(w, h), &settings).unwrap();
+        let a = render(&image, &plain, &input(w, h), &settings, None).unwrap();
+        let b = render(&image, &own, &input(w, h), &settings, None).unwrap();
         assert_eq!((a.width, a.height), (b.width, b.height));
         assert!(pixels(&a) == pixels(&b));
     }
@@ -338,12 +341,12 @@ mod tests {
         };
         let image = WorkingImage::new(w, h);
         let settings = export::Settings::default();
-        let err = render(&image, &edit, &input(w, h), &settings)
+        let err = render(&image, &edit, &input(w, h), &settings, None)
             .map(|_| ())
             .unwrap_err();
         assert_eq!(err.limit, lumen_render::geometry::MAX_FRAME_PIXELS);
         assert!(err.size.0 * err.size.1 > err.limit, "{err}");
-        let err = finish_file(&image, &edit, &input(w, h), &settings)
+        let err = finish_file(&image, &edit, &input(w, h), &settings, None)
             .map(|_| ())
             .unwrap_err();
         assert!(
@@ -401,7 +404,7 @@ mod tests {
             }
         }
         let full = export::Settings::default();
-        let err = render(&image, &edit, &input(w, h), &full)
+        let err = render(&image, &edit, &input(w, h), &full, None)
             .map(|_| ())
             .unwrap_err();
         let settings = export::Settings {
@@ -409,7 +412,7 @@ mod tests {
             sharpen: export::Sharpen::Off,
             ..Default::default()
         };
-        let out = render(&image, &edit, &input(w, h), &settings).unwrap();
+        let out = render(&image, &edit, &input(w, h), &settings, None).unwrap();
         let (fw, fh) = (err.size.0 as f64, err.size.1 as f64);
         assert_eq!(out.width, 512, "{err}");
         assert_eq!(out.height, (fh * 512.0 / fw).round() as u32, "{err}");
@@ -451,8 +454,108 @@ mod tests {
             long_edge: Some(512),
             ..Default::default()
         };
-        let s = render(&image, &edit, &input(w, h), &sharpened).unwrap();
+        let s = render(&image, &edit, &input(w, h), &sharpened, None).unwrap();
         assert_eq!((s.width, s.height), (out.width, out.height));
         assert!(pixels(&s) != p);
+    }
+
+    /// The device finish (§854) writes what the CPU finish writes, to
+    /// a few units in 255, over an edit exercising the shader's
+    /// parts; what it declines — halation, a resized export — is the
+    /// CPU finish to the byte. The finisher is probed directly
+    /// first, so a silent decline everywhere cannot pass this.
+    #[test]
+    fn the_device_finishes_what_the_cpu_finishes() {
+        let Some(ctx) = lumen_gpu::Context::own().ok() else {
+            assert!(
+                std::env::var_os("LUMEN_REQUIRE_GPU").is_none_or(|v| v.is_empty()),
+                "device finish parity has no GPU and LUMEN_REQUIRE_GPU is set"
+            );
+            eprintln!("SKIPPED: device finish parity has no GPU to run on");
+            return;
+        };
+        let (w, h) = (64, 48);
+        let mut image = ramp(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let k = (y * w + x) * 3;
+                let n = ((x * 7 + y * 13) % 5) as f32 * 0.02;
+                image.data[k] += n;
+                image.data[k + 1] += n * 0.5;
+                image.data[k + 2] = (k % 7) as f32 * 0.03 + n;
+            }
+        }
+        let mut edit = Edit::default();
+        edit.light.exposure = 0.4;
+        edit.curves.parametric.highlights = 0.2;
+        edit.curves.parametric.darks = -0.15;
+        edit.mixer.enabled = true;
+        edit.mixer.saturation[2] = 0.5;
+        edit.color.saturation = -0.2;
+        edit.output_sharpen.enabled = true;
+        edit.output_sharpen.amount = 0.8;
+        edit.output_sharpen.radius = 1.2;
+        edit.output_sharpen.threshold = 0.01;
+        edit.grain.enabled = true;
+        edit.grain.amount = 0.3;
+        edit.vignette.enabled = true;
+        edit.vignette.amount = -0.3;
+        let settings = export::Settings {
+            format: export::Format::Png,
+            dither: false,
+            space: export::Space::Srgb.into(),
+            ..Default::default()
+        };
+        let input = input(w, h);
+        let mut slot = None;
+        let finisher = crate::worker::finisher_for(&Some(ctx), &mut slot)
+            .expect("a finisher for the lent device");
+        // Probed directly: the job is taken, whole.
+        let baked = lumen_render::finish::Baked::global(&edit, input.kind);
+        let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let job = export::GpuJob {
+            image: &image,
+            edit: &edit,
+            global: &baked,
+            locals: &[],
+            guide: None,
+            detail: None,
+            look: None,
+            reach: 1.0,
+            sampled: None,
+            source: (w as u32, h as u32),
+            kind: input.kind,
+            to_out: &identity,
+            cpu_only: false,
+        };
+        let bytes = finisher.finish(&job).expect("the device takes the job");
+        assert_eq!(bytes.len(), w * h * 3);
+        // And through the export, against the CPU's.
+        let cpu = finish_file(&image, &edit, &input, &settings, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &settings, Some(finisher)).unwrap();
+        let (a, b) = (pixels(&cpu), pixels(&gpu));
+        assert_eq!(a.len(), b.len());
+        let worst = a
+            .iter()
+            .zip(b)
+            .map(|(&x, &y)| x.abs_diff(y))
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 3, "device and CPU finishes differ by {worst}");
+        // Declined, the CPU's bytes exactly: halation on.
+        let mut halated = edit.clone();
+        halated.halation.enabled = true;
+        halated.halation.amount = 0.5;
+        let cpu = finish_file(&image, &halated, &input, &settings, None).unwrap();
+        let gpu = finish_file(&image, &halated, &input, &settings, Some(finisher)).unwrap();
+        assert_eq!(pixels(&cpu), pixels(&gpu), "halation is the CPU's alone");
+        // And a resized export, whose means are the fit's.
+        let small = export::Settings {
+            long_edge: Some(32),
+            ..settings.clone()
+        };
+        let cpu = finish_file(&image, &edit, &input, &small, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &small, Some(finisher)).unwrap();
+        assert_eq!(pixels(&cpu), pixels(&gpu), "a resize is the CPU's alone");
     }
 }

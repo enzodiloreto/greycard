@@ -1546,6 +1546,7 @@ pub fn make(
         finish.kind,
         finish.white.as_ref(),
         detail.as_ref().zip(finish.detail.as_ref().map(|p| &p.meta)),
+        None,
     );
     let lumen_render::export::Pixels::Eight(rgb) = rendered.pixels else {
         unreachable!("a JPEG's pixels are eight bits")

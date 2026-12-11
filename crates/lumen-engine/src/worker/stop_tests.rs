@@ -368,6 +368,7 @@ fn an_export_s_walk_stops_on_its_set_s_cancel() {
         &mut models,
         None,
         &mut None,
+        None,
         &lumen_render::export::Settings::default(),
     )
     .err()

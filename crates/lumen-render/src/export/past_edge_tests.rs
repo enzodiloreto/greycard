@@ -47,6 +47,7 @@ fn rendered(image: &WorkingImage, edit: &lumen_edit::Edit, settings: &Settings) 
         finish::Source::SCENE,
         None,
         None,
+        None,
     )
 }
 

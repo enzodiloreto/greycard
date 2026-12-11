@@ -623,15 +623,23 @@ impl Hold for NoHold {}
 /// context, so one large file never puts the viewport on the CPU.
 pub struct ExportHold {
     pub stop: lumen_core::stop::Stop,
+    /// A develop or open queued behind the export (§852): the walk
+    /// gives way between stages and inside those that can stop part
+    /// way, and the frame is deferred whole; the first poll clears
+    /// it, the walk stopping there.
+    pub pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Hold for ExportHold {
     fn give_way(&self, _next: &Stage) -> bool {
         self.stop.is_stopped()
+            || self
+                .pending
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 
     fn give_way_inside(&self, _stage: &Stage) -> bool {
-        self.stop.is_stopped()
+        self.give_way(_stage)
     }
 
     fn keeps_device(&self) -> bool {

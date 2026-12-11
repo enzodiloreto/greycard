@@ -8,6 +8,11 @@ use crate::walk::NoLearned;
 /// never as failed, and says nothing of it.
 pub(super) const STOPPED: &str = "stopped: the set was canceled";
 
+/// What an export's frame fails with when its walk gave way to an
+/// open or develop queued behind it (§852): nothing is written, and
+/// the frame goes back to the front of the queue whole.
+pub(super) const DEFERRED: &str = "deferred: a develop or open is waiting";
+
 /// The open file to be written to `path` under `edit` at `turn`:
 /// walked through its stage list for the export from what the window's
 /// walks kept, `held`, and finished under the sheet's `settings`. The
@@ -27,14 +32,32 @@ pub(super) fn export_open(
     models: &mut WorkerModels<'_>,
     lenses: Option<&lumen_lens::Database>,
     gpu: &mut Option<lumen_gpu::Context>,
+    gpu_finish: Option<&dyn lumen_render::export::GpuFinish>,
     written: Written,
 ) -> Result<(Unwritten, Vec<String>), String> {
     let Some(f) = input else {
         return Err("no file is open".into());
     };
-    let (rendered, left_out) =
-        render_open(edit, turn, f, held, models, lenses, gpu, &written.settings)?;
+    let (rendered, left_out) = render_open(
+        edit,
+        turn,
+        f,
+        held,
+        models,
+        lenses,
+        gpu,
+        gpu_finish,
+        &written.settings,
+    )?;
     unless_stopped(&models.stop)?;
+    // A develop or open sent while it walked or finished (§852): the
+    // frame is deferred whole, its file not yet written.
+    if models
+        .pending
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err(DEFERRED.to_string());
+    }
     let lens = lens_named(f, edit, lenses);
     let unwritten = Unwritten {
         rendered,
@@ -56,6 +79,7 @@ pub(super) fn render_open(
     models: &mut WorkerModels<'_>,
     lenses: Option<&lumen_lens::Database>,
     gpu: &mut Option<lumen_gpu::Context>,
+    gpu_finish: Option<&dyn lumen_render::export::GpuFinish>,
     settings: &lumen_render::export::Settings,
 ) -> Result<(lumen_render::export::Rendered, Vec<String>), String> {
     let mut kept = held.map(|h| h.kept.clone()).unwrap_or_default();
@@ -70,7 +94,7 @@ pub(super) fn render_open(
         gpu,
     )?;
     drop(kept);
-    let rendered = timed_finish(&image, edit, &finish, settings)?;
+    let rendered = timed_finish(&image, edit, &finish, settings, gpu_finish)?;
     left_out.extend(lens_left_out(input, edit, lenses));
     Ok((rendered, left_out))
 }
@@ -225,9 +249,14 @@ pub(super) fn export_other(
     cache: Option<&lumen_ai::DenoiseCache>,
     lenses: Option<&lumen_lens::Database>,
     gpu: &mut Option<lumen_gpu::Context>,
+    gpu_finish: Option<&dyn lumen_render::export::GpuFinish>,
     deliver: &Deliver,
     settings: &lumen_render::export::Settings,
-    (path, stop): (&std::path::Path, &lumen_core::stop::Stop),
+    (path, stop, pending): (
+        &std::path::Path,
+        &lumen_core::stop::Stop,
+        &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
 ) -> Result<(Edit, Unwritten, Vec<String>), String> {
     let (input, metadata) = timed_open(&frame.source).map_err(|e| format!("{e:#}"))?;
     let edit = seeded(&frame.edit, frame.seed_blend, Some(&input));
@@ -237,7 +266,9 @@ pub(super) fn export_other(
     let developed = crate::memory::pixels(&input.walked().facts(frame.turn % 4));
     // A set frame is no develop of the window's: its fills are said
     // under the generation no develop has.
-    let mut models = WorkerModels::new(ai, cache, deliver, 0).with_stop(stop.clone());
+    let mut models = WorkerModels::new(ai, cache, deliver, 0)
+        .with_stop(stop.clone())
+        .with_pending(pending.clone());
     let (rendered, mut left_out) = walk_export(
         input,
         &edit,
@@ -245,10 +276,17 @@ pub(super) fn export_other(
         &mut models,
         lenses,
         gpu,
+        gpu_finish,
         settings,
     )?;
     left_out.extend(lens_words);
     unless_stopped(stop)?;
+    if models
+        .pending
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err(DEFERRED.to_string());
+    }
     let unwritten = Unwritten {
         rendered,
         edit: edit.clone(),
@@ -272,6 +310,7 @@ pub(super) fn export_other(
 /// `settings` with its border and mark: the file's pixels. Beside
 /// them, what of the edit was left out, in [`left_out_of`]'s words and
 /// then [`learned_masks`]'.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn walk_export(
     input: Input,
     edit: &Edit,
@@ -279,6 +318,7 @@ pub(super) fn walk_export(
     models: &mut WorkerModels<'_>,
     lenses: Option<&lumen_lens::Database>,
     gpu: &mut Option<lumen_gpu::Context>,
+    gpu_finish: Option<&dyn lumen_render::export::GpuFinish>,
     settings: &lumen_render::export::Settings,
 ) -> Result<(lumen_render::export::Rendered, Vec<String>), String> {
     let mut kept = crate::walk::Kept::new();
@@ -293,8 +333,138 @@ pub(super) fn walk_export(
         gpu,
     )?;
     drop(kept);
-    let rendered = timed_finish(&image, edit, &finish, settings)?;
+    let rendered = timed_finish(&image, edit, &finish, settings, gpu_finish)?;
     Ok((rendered, left_out))
+}
+
+/// The export's device finisher (§854): the viewport's Renderer on
+/// the worker's lent device, finishing the picture the CPU pre-core
+/// fitted with the shader the viewport proves. Cached beside the
+/// device it was made from — a Renderer compiles its pipelines
+/// once, and no frame's finish should pay that again. A job it
+/// declines, and any error or lost device in it, is the CPU
+/// finish's: the frame is never the worse for asking.
+pub(crate) struct GpuFinisher {
+    /// The device it was made from, as an address: a device given
+    /// back and another lent makes a new finisher of the slot.
+    key: usize,
+    /// The Renderer, and whether it holds a guide plane.
+    inner: std::sync::Mutex<(lumen_viewport::render::Renderer, bool)>,
+    /// The device's largest texture side.
+    most_side: u32,
+}
+
+impl GpuFinisher {
+    fn new(ctx: &lumen_gpu::Context) -> Option<Self> {
+        let key = ctx.device() as *const _ as usize;
+        let most_side = ctx.device().limits().max_texture_dimension_2d;
+        let renderer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            lumen_viewport::render::Renderer::new(ctx.device(), ctx.queue())
+        }))
+        .ok()?;
+        Some(Self {
+            key,
+            inner: std::sync::Mutex::new((renderer, false)),
+            most_side,
+        })
+    }
+}
+
+/// The slot's finisher for the lent device, made if the slot holds
+/// none for it: none when no device is lent or it is lost — the slot
+/// keeps what it holds for the device's return.
+pub(crate) fn finisher_for<'a>(
+    gpu: &Option<lumen_gpu::Context>,
+    slot: &'a mut Option<GpuFinisher>,
+) -> Option<&'a dyn lumen_render::export::GpuFinish> {
+    let ctx = gpu.as_ref().filter(|c| !c.is_lost())?;
+    let key = ctx.device() as *const _ as usize;
+    if slot.as_ref().is_none_or(|f| f.key != key) {
+        *slot = GpuFinisher::new(ctx);
+    }
+    slot.as_ref()
+        .map(|f| f as &dyn lumen_render::export::GpuFinish)
+}
+
+impl lumen_render::export::GpuFinish for GpuFinisher {
+    fn finish(&self, job: &lumen_render::export::GpuJob<'_>) -> Option<Vec<u8>> {
+        // What the shader cannot take the way the export writes it:
+        // anything the pre-core flagged CPU-only, the masks' bands,
+        // a picture the range masks sample, a resize (the shader's
+        // means are the texture's own texels), halation (its order
+        // against the output sharpen is the CPU finish's own), a
+        // geometry the picture was cut by, and a picture the device
+        // cannot texture whole. Declining is the CPU finish.
+        let image = job.image;
+        let (w, h) = (image.width as u32, image.height as u32);
+        if job.cpu_only
+            || job.detail.is_some()
+            || job.sampled.is_some()
+            || job.reach != 1.0
+            || !job.edit.halation.is_off()
+            || !job
+                .edit
+                .geometry
+                .is_identity_on(image.width as f32, image.height as f32, None)
+            || image.width > self.most_side as usize
+            || image.height > self.most_side as usize
+        {
+            return None;
+        }
+        let edit = job.edit;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let (renderer, guide_on) = &mut *guard;
+            renderer.upload(&lumen_render::halves::Halves::from_image(image, None));
+            renderer.set_detail(None);
+            match job.guide {
+                Some((guide, _)) => {
+                    renderer.set_guide(guide);
+                    *guide_on = true;
+                }
+                None => {
+                    if *guide_on {
+                        renderer.set_guide(&lumen_render::finish::Guide::NONE);
+                        *guide_on = false;
+                    }
+                }
+            }
+            renderer.set_look(job.look);
+            renderer.set_output(*job.to_out);
+            let (sw, sh) = (job.source.0 as f32, job.source.1 as f32);
+            let frame = edit.geometry.frame(sw, sh, None);
+            let mut view = lumen_viewport::render::View::with_look(edit);
+            view.matrix = edit.geometry.matrix();
+            view.persp = edit.geometry.perspective(sw, sh);
+            view.plane = edit.geometry.plane_size(sw, sh);
+            view.cubic = edit.geometry.resamples();
+            view.empty_black = edit.geometry.past_edge;
+            // One screen pixel to one source pixel, centred on the
+            // picture: the fit the CPU makes at full size.
+            view.zoom = 1.0;
+            view.center = (sw / 2.0, sh / 2.0);
+            view.frame_origin = frame.origin;
+            view.frame_size = frame.size;
+            // The global white is no preview's: the develop's gains
+            // are in the picture, as the CPU finish has no global
+            // white either; the locals carry their own (§600).
+            view.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+            view.locals = job.locals.to_vec();
+            view.source = job.kind.lifted(edit);
+            view.profile_tone = job.global.profile_curve().cloned();
+            view.halation = lumen_edit::Halation::default();
+            view.warn = lumen_viewport::render::Warn::default();
+            let (target, _) = renderer.render(w, h, &view);
+            let back = renderer.read_back(&target).ok()?;
+            let mut out = Vec::with_capacity(w as usize * h as usize * 3);
+            for px in back.as_raw().as_chunks::<4>().0 {
+                out.extend_from_slice(&px[..3]);
+            }
+            Some(out)
+        }))
+        .ok()
+        .flatten()
+    }
 }
 
 /// [`crate::finish::finish_file`], its time in the log.
@@ -303,10 +473,11 @@ fn timed_finish(
     edit: &Edit,
     finish: &crate::finish::FinishInput,
     settings: &lumen_render::export::Settings,
+    gpu_finish: Option<&dyn lumen_render::export::GpuFinish>,
 ) -> Result<lumen_render::export::Rendered, String> {
     let started = Instant::now();
-    let rendered =
-        crate::finish::finish_file(image, edit, finish, settings).map_err(|e| format!("{e:#}"))?;
+    let rendered = crate::finish::finish_file(image, edit, finish, settings, gpu_finish)
+        .map_err(|e| format!("{e:#}"))?;
     tracing::info!(
         "finished {}x{} for the export in {:.2} s",
         rendered.width,
@@ -368,12 +539,20 @@ pub(super) fn walk_for_export(
     let plan = plan(&steps, &purpose, gpu.is_some());
     let hold = ExportHold {
         stop: models.stop.clone(),
+        pending: models.pending.clone(),
     };
     let walked = walk(&steps, &plan, &input, kept, models, gpu, &hold).map_err(|e| match e {
         // Stopped by its set's cancel: nothing to write, and no failure.
-        crate::walk::Stopped::GaveWay(stage) => {
+        crate::walk::Stopped::GaveWay(stage) if models.stop.is_stopped() => {
             tracing::info!("the export stopped before or in the {stage}: its set was canceled");
             STOPPED.to_string()
+        }
+        // Given way to a develop or open queued behind it (§852):
+        // nothing to write either, and no failure; the frame goes
+        // back to the front of the queue whole.
+        crate::walk::Stopped::GaveWay(stage) => {
+            tracing::info!("the export gave way before or in the {stage}: a develop is waiting");
+            DEFERRED.to_string()
         }
         e => e.to_string(),
     })?;
@@ -388,6 +567,14 @@ pub(super) fn walk_for_export(
     // check: stopped, whatever it met on the way, so a canceled frame
     // short of the card is never failed and tried again.
     unless_stopped(&models.stop)?;
+    // A develop or open sent during the walk's last stages (§852):
+    // deferred before the finish, which would hold it for seconds.
+    if models
+        .pending
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        return Err(DEFERRED.to_string());
+    }
     // A model the card stayed short of fails the item, rather than
     // write a picture without what the edit asks for.
     if let Some(why) = models.short.take() {

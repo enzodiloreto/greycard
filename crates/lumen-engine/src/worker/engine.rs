@@ -10,6 +10,10 @@ use super::*;
 /// What came of a set's frame on the worker: what to say of it, or its
 /// file to write, and what to say once it is written.
 enum Made {
+    /// The frame gave way to a develop or open queued behind it
+    /// (§852) before anything was written: the frame goes back to
+    /// the front of the queue whole, nothing said of it.
+    Deferred,
     Done(crate::queue::Done),
     Write {
         unwritten: Box<super::export::Unwritten>,
@@ -170,6 +174,9 @@ pub(super) fn run(
     let mut shelf: Option<Shelf> = None;
     // The engine's GPU ops, once the window has a device to give.
     let mut gpu: Option<lumen_gpu::Context> = None;
+    // The export's device finisher for that device (§854), made by
+    // its first export and kept across frames.
+    let mut gpu_finish: Option<super::export::GpuFinisher> = None;
     // The learned models for a set's frames other than the open one,
     // made on the first such frame and dropped with the set: what the
     // open file's own `ai` holds (its masks, its fills) is for it, and
@@ -427,6 +434,9 @@ pub(super) fn run(
                     Err(wait) => wait,
                 };
                 if let Some(job) = q.develop.take() {
+                    // Taken: an export's walk need not give way to it
+                    // any longer (§852).
+                    q.pending.swap(false, std::sync::atomic::Ordering::SeqCst);
                     break job;
                 }
                 if q.people {
@@ -1095,6 +1105,9 @@ pub(super) fn run(
             let mut rendered = frame.edit.clone();
             let label = crate::queue::label(&frame);
             let finished = set.is_last(index);
+            // The queue's waiting flag (§852): this frame's walk
+            // gives way to a develop or open sent behind it.
+            let pending = lock.lock().expect("worker queue").pending.clone();
             // Taken before the walk reads anything it names: a file
             // that changes after is then a fingerprint that differs.
             let print = crate::fingerprint::of(&set, &frame, lens_name.as_deref());
@@ -1174,6 +1187,7 @@ pub(super) fn run(
                         // they were. Any other is opened and developed on
                         // the side, and the open file's state is left as
                         // it was.
+                        let finish_on_gpu = super::export::finisher_for(&gpu, &mut gpu_finish);
                         let written = if opened_path.as_deref() == Some(frame.source.as_path()) {
                             let edit = seeded(&frame.edit, frame.seed_blend, input.as_ref());
                             rendered = edit.clone();
@@ -1185,9 +1199,11 @@ pub(super) fn run(
                                 // Its fills are said under the generation
                                 // no develop has, as a set frame's are.
                                 &mut WorkerModels::new(&mut ai, cache.as_ref(), &deliver, 0)
-                                    .with_stop(set.stop().clone()),
+                                    .with_stop(set.stop().clone())
+                                    .with_pending(pending.clone()),
                                 lenses.as_deref(),
                                 &mut gpu,
+                                finish_on_gpu,
                                 Written {
                                     settings: set.settings.clone(),
                                     path: path.clone(),
@@ -1212,9 +1228,10 @@ pub(super) fn run(
                                 cache.as_ref(),
                                 lenses.as_deref(),
                                 &mut gpu,
+                                finish_on_gpu,
                                 &deliver,
                                 &set.settings,
-                                (&path, set.stop()),
+                                (&path, set.stop(), &pending),
                             );
                             other.lend_parts(&mut ai);
                             written.map(|(edit, unwritten, left_out)| {
@@ -1237,6 +1254,13 @@ pub(super) fn run(
                             Err(message) if message == super::export::STOPPED => {
                                 super::export::remove_made(&made_dirs);
                                 Made::Done(crate::queue::Done::Canceled)
+                            }
+                            // Gave way to a queued develop (§852):
+                            // nothing written, the folder made for it
+                            // gone again, and the frame requeued whole.
+                            Err(message) if message == super::export::DEFERRED => {
+                                super::export::remove_made(&made_dirs);
+                                Made::Deferred
                             }
                             Err(message) => Made::Done(crate::queue::Done::Failed { message }),
                         }
@@ -1297,6 +1321,32 @@ pub(super) fn run(
             } else {
                 work()
             };
+            if matches!(made, Made::Deferred) {
+                // Gave way to a develop or open queued behind it
+                // (§852): the frame goes back to the front of the
+                // queue whole, nothing said of it, and the develop
+                // runs next. Its `SetFrameStarted` was said when it
+                // began; said again on the retry, which the queue
+                // view takes as the same frame begun.
+                drop(work);
+                ai.set_patience(None);
+                ai.set_cpu_fallback(false);
+                ai.set_fill_fallback(false);
+                if let Some(o) = set_ai.as_mut() {
+                    o.set_patience(None);
+                    o.set_cpu_fallback(false);
+                    o.set_fill_fallback(false);
+                }
+                lock.lock()
+                    .expect("worker queue")
+                    .exports
+                    .push_front(Job::ExportFrame {
+                        set: set.clone(),
+                        index,
+                        frame,
+                    });
+                continue;
+            }
             // A device the export's walk let go is gone for the open
             // frame too, as after a prefetch.
             if gpu.is_none()
@@ -1367,6 +1417,8 @@ pub(super) fn run(
             // job runs, where the machine has room for the frame to
             // wait beside it.
             match made {
+                // Requeued above, never counted or settled.
+                Made::Deferred => unreachable!("a deferred frame is requeued above"),
                 Made::Done(done) => writer.settle(owed, done, &deliver),
                 Made::Write {
                     unwritten,
@@ -1391,14 +1443,22 @@ pub(super) fn run(
                         .expect("worker queue")
                         .export_free_by_test
                         .unwrap_or(available);
-                    let beside = super::writer::room_beside(available, held, reserve);
+                    // What is already with the writers counts against
+                    // the room beside the next develop, a frame at a
+                    // time as it was when one waited at most (§853).
+                    let in_hand = writer.inflight_held();
+                    let beside = super::writer::room_beside(
+                        available,
+                        in_hand.saturating_add(held),
+                        reserve,
+                    );
                     if !beside {
                         tracing::info!(
                             "export: {} written before the next frame: {} MB free, {} MB wanted \
-                             for it and the next",
+                             for it, what is in hand and the next",
                             owed.label,
                             available.unwrap_or(0) >> 20,
-                            (held + reserve) >> 20
+                            (in_hand.saturating_add(held).saturating_add(reserve)) >> 20
                         );
                     }
                     // A file written without something its edit names, or
@@ -1421,7 +1481,7 @@ pub(super) fn run(
                         },
                         Err(message) => crate::queue::Done::Failed { message },
                     });
-                    writer.hand(owed, work, &deliver, beside);
+                    writer.hand(owed, work, &deliver, beside, held);
                 }
             }
             continue;

@@ -670,6 +670,14 @@ impl Worker {
                 if matches!(job, Job::Open { .. } | Job::Develop { .. }) {
                     self.edited.touch();
                 }
+                // An export under way gives way between its stages to
+                // this (§852): its frame is deferred whole instead.
+                if matches!(
+                    job,
+                    Job::Open { .. } | Job::Develop { .. } | Job::DevelopAside { .. }
+                ) {
+                    q.pending.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
                 q.develop = Some(job);
             }
         }

@@ -17,6 +17,7 @@ workspace = true
 lumen-core = { path = "../lumen-core" }
 lumen-edit = { path = "../lumen-edit" }
 rayon.workspace = true
+bytemuck.workspace = true
 image.workspace = true
 anyhow.workspace = true
 tracing.workspace = true

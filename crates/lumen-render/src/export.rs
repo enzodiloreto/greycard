@@ -988,7 +988,45 @@ pub fn render(
         kind,
         white,
         detail,
+        None,
     )
+}
+
+/// One finished picture's worth of work for a GPU finisher: the
+/// fitted picture with everything the finish reads at a pixel, as
+/// [`finish_framed`] has prepared it — through its resize and its
+/// sheet sharpen, with the locals made, the look table read and
+/// filtered for this curve and profile, and the bands fitted. A
+/// finisher that cannot take a job answers `None` and the CPU
+/// finish runs, pixel for pixel what it would have been.
+pub struct GpuJob<'a> {
+    /// The picture as written, in the working space.
+    pub image: &'a WorkingImage,
+    pub edit: &'a lumen_edit::Edit,
+    pub global: &'a finish::Baked,
+    pub locals: &'a [finish::Local],
+    pub guide: Option<(&'a finish::Guide, f32)>,
+    pub detail: Option<(&'a crate::detail::BandImages, &'a crate::detail::DetailMeta)>,
+    pub look: Option<&'a lumen_core::lut::Look>,
+    /// The picture's width over the framed source's: 1 at full size,
+    /// where the mean spans are the texture's own.
+    pub reach: f32,
+    pub sampled: Option<&'a WorkingImage>,
+    /// The source's size, before any resize.
+    pub source: (u32, u32),
+    pub kind: finish::Source,
+    /// The output space's matrix out of the working space.
+    pub to_out: &'a [[f32; 3]; 3],
+    /// Something here only the CPU finish reads the way the export
+    /// needs it — a past-edge share, a sampled picture, bands, or a
+    /// reach but 1: a finisher taking the job must still refuse it.
+    pub cpu_only: bool,
+}
+
+/// Finishes a picture on a device, as encoded sRGB bytes, row by
+/// row with no alpha, or declines (`None`) and the CPU does it.
+pub trait GpuFinish {
+    fn finish(&self, job: &GpuJob<'_>) -> Option<Vec<u8>>;
 }
 
 /// [`render`] of an image that stands for a framed picture `framed`
@@ -1020,6 +1058,7 @@ pub fn render_framed(
     kind: finish::Source,
     white: Option<&lumen_edit::WhiteShift>,
     detail: Option<(&crate::detail::BandImages, &crate::detail::DetailMeta)>,
+    gpu: Option<&dyn GpuFinish>,
 ) -> Rendered {
     // The file's own curve, each pixel encoded for it as the finish
     // hands it over: a grey space's taken to one channel there, so
@@ -1038,7 +1077,7 @@ pub fn render_framed(
         }
     };
     macro_rules! finished {
-        ($encode:expr) => {
+        ($encode:expr, $gpu:expr) => {
             finish_framed(
                 image,
                 framed,
@@ -1053,33 +1092,39 @@ pub fn render_framed(
                 kind,
                 white,
                 detail,
+                $gpu,
                 $encode,
             )
         };
     }
     let (pixels, (width, height), picture) = match settings.format {
         Format::Tiff if grey => {
-            let (p, size, picture) = finished!(|px, _, _| [grey_sample::<u16>(px, &space)]);
+            let (p, size, picture) = finished!(|px, _, _| [grey_sample::<u16>(px, &space)], None);
             (Pixels::Sixteen(p), size, picture)
         }
         _ if grey => {
             let (p, size, picture) =
-                finished!(|px, x, y| [eight(space.recode(0, luma(px)), x, y, 0)]);
+                finished!(|px, x, y| [eight(space.recode(0, luma(px)), x, y, 0)], None);
             (Pixels::Eight(p), size, picture)
         }
         Format::Tiff => {
-            let (p, size, picture) =
-                finished!(|px: [f32; 3], _, _| [0, 1, 2]
-                    .map(|k| (space.recode(k, px[k]) * 65535.0).round() as u16));
+            let (p, size, picture) = finished!(
+                |px: [f32; 3], _, _| [0, 1, 2]
+                    .map(|k| (space.recode(k, px[k]) * 65535.0).round() as u16),
+                None
+            );
             (Pixels::Sixteen(p), size, picture)
         }
         Format::Jpeg | Format::Png | Format::Tiff8 | Format::WebP => {
-            let (p, size, picture) = finished!(|px: [f32; 3], x, y| [0, 1, 2].map(|k| eight(
-                space.recode(k, px[k]),
-                x,
-                y,
-                k
-            )));
+            // The device's turn, where the file is encoded sRGB bytes
+            // with nothing dithered in them: grey, sixteen bits and a
+            // dithered eight are the CPU's alone. A finisher declining
+            // is the CPU finish, unchanged.
+            let gpu = (!dither && space == Space::Srgb).then_some(gpu).flatten();
+            let (p, size, picture) = finished!(
+                |px: [f32; 3], x, y| [0, 1, 2].map(|k| eight(space.recode(k, px[k]), x, y, k)),
+                gpu
+            );
             (Pixels::Eight(p), size, picture)
         }
     };
@@ -1125,7 +1170,7 @@ fn picture_rows(
 /// the sRGB curve, encoded into `N` samples by `encode`; and its size.
 // The picture, the edit and its loader, and each plane the develop made.
 #[allow(clippy::too_many_arguments)]
-fn finish_framed<T: Copy + Default + Send, const N: usize>(
+fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
     image: &WorkingImage,
     framed: f32,
     full_framed: f32,
@@ -1139,6 +1184,7 @@ fn finish_framed<T: Copy + Default + Send, const N: usize>(
     kind: finish::Source,
     white: Option<&lumen_edit::WhiteShift>,
     detail: Option<(&crate::detail::BandImages, &crate::detail::DetailMeta)>,
+    gpu: Option<&dyn GpuFinish>,
     encode: impl Fn([f32; 3], usize, usize) -> [T; N] + Sync,
 ) -> (Vec<T>, (u32, u32), Option<PictureRows>) {
     let settings = settings.for_edit(edit);
@@ -1365,6 +1411,36 @@ fn finish_framed<T: Copy + Default + Send, const N: usize>(
             )
         }
     };
+    // The finisher's turn, where it takes the job: the same pixels
+    // the CPU finish below would write, by the device's route. A
+    // job declined falls through to them unchanged.
+    if let Some(finisher) = gpu {
+        let job = GpuJob {
+            image,
+            edit,
+            global: &global,
+            locals: &locals,
+            guide,
+            detail,
+            look: look.as_ref(),
+            reach,
+            sampled,
+            source,
+            kind,
+            to_out: &m,
+            cpu_only: spans.is_some() || sampled.is_some() || detail.is_some() || reach != 1.0,
+        };
+        if let Some(bytes) = finisher.finish(&job)
+            && bytes.len() == image.width * image.height * 3 * std::mem::size_of::<T>()
+        {
+            let picture = spans.filter(|rows| {
+                rows.iter()
+                    .any(|&(a, b)| a != 0 || b as usize != image.width)
+            });
+            let pixels: Vec<T> = bytemuck::cast_vec(bytes);
+            return (pixels, (image.width as u32, image.height as u32), picture);
+        }
+    }
     let pixels = finish::finish_encoded(
         image,
         reach,

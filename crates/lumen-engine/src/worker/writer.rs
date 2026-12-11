@@ -1,17 +1,18 @@
-//! An export's file written on a thread of its own while the worker
-//! develops the set's next frame (§761): the encode is one core's work
-//! and the GPU sat idle through it, a frame at a time.
-//!
-//! One frame at most waits on the writer beside the one the worker
-//! develops: a frame is handed over only once the one before it is
-//! written and said, so the frames are said in order, each after its
-//! file is on the disk, and the frame after next is not begun until
-//! then. A frame that writes nothing (canceled, skipped, failed in its
-//! develop) is said after the one being written, as it would have been
-//! a frame at a time.
+//! An export's files written on threads of their own while the worker
+//! develops the set's next frame (§761, more than one deep §853): the
+//! encode is one core's work per frame and the GPU sat idle through
+//! it, a frame at a time. Up to `depth` frames are with the writers
+//! beside the one the worker develops, admitted only where what is
+//! free covers them and the next develop (the worker's reckoning);
+//! the frames are said strictly in the order handed over, each after
+//! its file is whole on the disk, however the writers finished them.
+//! A frame that writes nothing (canceled, skipped, failed in its
+//! develop) is said in its turn likewise.
 
 use super::*;
 use crate::queue::Done;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
 use std::sync::mpsc;
 
 /// A frame of a set, developed or given up: what its line says once
@@ -79,87 +80,231 @@ impl Owed {
 /// A frame's file made: what came of it.
 pub(super) type Work = Box<dyn FnOnce() -> Done + Send>;
 
-/// One frame on its way to the writer.
+/// A frame's file made, or the words its making panicked in: a panic
+/// in the making is the frame's failure, in the words a panic in its
+/// develop has.
+fn run_work(work: Work, label: &str) -> Done {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|payload| {
+        let message = panic_message(payload.as_ref());
+        tracing::warn!("export: the writer panicked on {label}: {message}");
+        Done::Failed {
+            message: format!("the worker panicked: {message}"),
+        }
+    })
+}
+
+/// One frame on its way to the writers: its place in the order the
+/// frames were handed over, which is the order they are said in.
 struct Task {
+    seq: u64,
     owed: Owed,
     work: Work,
     deliver: Deliver,
 }
 
 impl Task {
-    /// The file made and the frame said: a panic in the making is the
-    /// frame's failure, in the words a panic in its develop has.
-    fn run(self) {
-        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(self.work))
-            .unwrap_or_else(|payload| {
-                let message = panic_message(payload.as_ref());
-                tracing::warn!(
-                    "export: the writer panicked on {}: {message}",
-                    self.owed.label
-                );
-                Done::Failed {
-                    message: format!("the worker panicked: {message}"),
-                }
-            });
-        self.owed.settle(done, &self.deliver);
+    fn run(self) -> Finished {
+        let done = run_work(self.work, &self.owed.label);
+        Finished {
+            seq: self.seq,
+            owed: self.owed,
+            done,
+            deliver: self.deliver,
+        }
     }
 }
 
-/// The writer's thread: the frames handed to it, one at a time, each
-/// answered once written and said.
-struct Thread {
-    tasks: mpsc::Sender<Task>,
-    written: mpsc::Receiver<()>,
-    handle: std::thread::JoinHandle<()>,
+/// A frame made, on its way to be said in its turn.
+struct Finished {
+    seq: u64,
+    owed: Owed,
+    done: Done,
+    deliver: Deliver,
 }
 
-impl Thread {
-    fn spawn() -> Option<Self> {
-        let (tasks, rx) = mpsc::channel::<Task>();
-        let (tx, written) = mpsc::channel();
-        let handle = std::thread::Builder::new()
+/// The writers and the thread that says their frames in hand-over
+/// order (§853): encodes run beside one another beside the next
+/// develop, but a frame is said only after every frame handed before
+/// it, each once its file is whole on the disk, as one at a time did.
+struct Pool {
+    tasks: Option<mpsc::Sender<Task>>,
+    finished: mpsc::Sender<Finished>,
+    said: mpsc::Receiver<u64>,
+    workers: Vec<std::thread::JoinHandle<()>>,
+    releaser: std::thread::JoinHandle<()>,
+}
+
+impl Pool {
+    fn spawn(depth: usize) -> Option<Self> {
+        let (tasks, tasks_rx) = mpsc::channel::<Task>();
+        let (finished, finished_rx) = mpsc::channel::<Finished>();
+        let (said, said_rx) = mpsc::channel::<u64>();
+        let releaser = std::thread::Builder::new()
             .name("export writer".into())
-            .spawn(move || {
-                for task in rx {
-                    task.run();
-                    if tx.send(()).is_err() {
-                        break;
-                    }
-                }
-            })
+            .spawn(move || say_in_order(finished_rx, said))
             .inspect_err(|e| tracing::warn!("export: no writer thread ({e}); written in turn"))
             .ok()?;
+        let tasks_rx = Arc::new(Mutex::new(tasks_rx));
+        let mut workers = Vec::new();
+        for _ in 0..depth.max(1) {
+            let tasks_rx = tasks_rx.clone();
+            let finished = finished.clone();
+            let worker = std::thread::Builder::new()
+                .name("export encode".into())
+                .spawn(move || {
+                    loop {
+                        let task = {
+                            let rx = tasks_rx.lock().expect("export writer tasks");
+                            rx.recv()
+                        };
+                        let Ok(task) = task else { break };
+                        if finished.send(task.run()).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .inspect_err(|e| tracing::warn!("export: no writer thread ({e}); written in turn"));
+            match worker {
+                Ok(handle) => workers.push(handle),
+                Err(_) => break,
+            }
+        }
+        if workers.is_empty() {
+            drop(tasks);
+            let _ = releaser.join();
+            return None;
+        }
         Some(Self {
-            tasks,
-            written,
-            handle,
+            tasks: Some(tasks),
+            finished,
+            said: said_rx,
+            workers,
+            releaser,
         })
     }
 }
 
+/// Frames said in the order they were handed over, however the writers
+/// finished them: each once its file is whole, the set said done after
+/// its last ([`Owed::settle`]), and the worker told each as it is said.
+fn say_in_order(finished: mpsc::Receiver<Finished>, said: mpsc::Sender<u64>) {
+    let mut waiting: BTreeMap<u64, Finished> = BTreeMap::new();
+    let mut next: u64 = 0;
+    while let Ok(frame) = finished.recv() {
+        waiting.insert(frame.seq, frame);
+        while let Some(frame) = waiting.remove(&next) {
+            frame.owed.settle(frame.done, &frame.deliver);
+            if said.send(next).is_err() {
+                return;
+            }
+            next += 1;
+        }
+    }
+}
+
+/// How many encodes run beside the worker at most: every core but the
+/// worker's own develop, and no more than four — the next develop's
+/// stages run on the whole machine already, and an encode more is
+/// contention bought with memory (§853).
+fn default_depth() -> usize {
+    if let Ok(v) = std::env::var("LUMEN_ENCODE_DEPTH") {
+        if let Ok(n) = v.parse::<usize>() {
+            return n.max(1);
+        }
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get().saturating_sub(1))
+        .unwrap_or(1)
+        .clamp(1, 4)
+}
+
 /// Where the worker hands a set's frames to be written.
-#[derive(Default)]
 pub(super) struct Writer {
-    thread: Option<Thread>,
-    /// The set of the frame handed to the thread and not yet said.
-    held: Option<Arc<crate::queue::Set>>,
+    pool: Option<Pool>,
+    depth: usize,
+    next_seq: u64,
+    /// Frames handed and not yet said, in hand-over order: their seq,
+    /// their set, and the bytes each holds while it is written.
+    inflight: VecDeque<(u64, Arc<crate::queue::Set>, u64)>,
+    /// The inflight frames' held bytes together: what the room beside
+    /// the next develop is asked for on top of the next frame's own.
+    inflight_held: u64,
+}
+
+impl Default for Writer {
+    fn default() -> Self {
+        Self::with_depth(default_depth())
+    }
 }
 
 impl Writer {
-    /// Until the frame handed last is written and said.
-    pub fn wait(&mut self) {
-        if self.held.take().is_none() {
-            return;
+    fn with_depth(depth: usize) -> Self {
+        Self {
+            pool: None,
+            depth: depth.max(1),
+            next_seq: 0,
+            inflight: VecDeque::new(),
+            inflight_held: 0,
         }
-        let gone = self
-            .thread
-            .as_ref()
-            .is_some_and(|t| t.written.recv().is_err());
-        if gone {
-            // Its work's and its delivers' panics are caught; whatever
-            // ended it anyway, the next frame makes another.
-            tracing::warn!("export: the writer's thread ended");
-            self.thread = None;
+    }
+
+    fn admit(&mut self, set: Arc<crate::queue::Set>, held: u64) -> u64 {
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.inflight.push_back((seq, set, held));
+        self.inflight_held = self.inflight_held.saturating_add(held);
+        seq
+    }
+
+    /// The bytes the frames handed and not yet said hold between them.
+    pub fn inflight_held(&self) -> u64 {
+        self.inflight_held
+    }
+
+    /// Until the frame with `upto` is said: the frames said in the
+    /// meantime fall off the front of what is in hand.
+    fn wait_through(&mut self, upto: u64) {
+        while matches!(self.inflight.front(), Some(&(seq, _, _)) if seq <= upto) {
+            enum Got {
+                Said(u64),
+                Gone,
+                NoPool,
+            }
+            let got = match self.pool.as_ref() {
+                Some(pool) => match pool.said.recv() {
+                    Ok(seq) => Got::Said(seq),
+                    Err(_) => Got::Gone,
+                },
+                None => Got::NoPool,
+            };
+            match got {
+                Got::Said(seq) => {
+                    while matches!(self.inflight.front(), Some(&(s, _, _)) if s <= seq) {
+                        let (_, _, held) = self.inflight.pop_front().expect("a said frame");
+                        self.inflight_held -= held;
+                    }
+                }
+                Got::Gone => {
+                    // Its works' and its delivers' panics are caught;
+                    // whatever ended the writers anyway, the next
+                    // frame makes another pool.
+                    tracing::warn!("export: the writer's thread ended");
+                    self.pool = None;
+                    self.inflight.clear();
+                    self.inflight_held = 0;
+                }
+                Got::NoPool => {
+                    self.inflight.clear();
+                    self.inflight_held = 0;
+                }
+            }
+        }
+    }
+
+    /// Until every frame handed is written and said.
+    pub fn wait(&mut self) {
+        if let Some(&(seq, _, _)) = self.inflight.back() {
+            self.wait_through(seq);
         }
     }
 
@@ -169,65 +314,156 @@ impl Writer {
     /// did. A frame of the same set holds no name another of the set
     /// takes (`queue::named_as`), so it is not waited for.
     pub fn wait_for_names(&mut self, set: &Arc<crate::queue::Set>) {
-        if self.held.as_ref().is_some_and(|h| !Arc::ptr_eq(h, set)) {
-            self.wait();
+        let upto = self
+            .inflight
+            .iter()
+            .rev()
+            .find(|(_, held, _)| !Arc::ptr_eq(held, set))
+            .map(|(seq, _, _)| *seq);
+        if let Some(seq) = upto {
+            self.wait_through(seq);
         }
     }
 
-    /// Whether a frame is with the writer's thread, not yet said.
+    /// Whether a frame is with the writers, not yet said.
     #[cfg(test)]
     pub fn holds(&self) -> bool {
-        self.held.is_some()
+        !self.inflight.is_empty()
     }
 
-    /// A frame with no file to write, said after the one being written.
+    /// A finished frame to the thread that says them in order.
+    fn send_finished(&self, frame: Finished) -> Result<(), Box<Finished>> {
+        match self.pool.as_ref() {
+            Some(pool) => pool.finished.send(frame).map_err(|e| Box::new(e.0)),
+            None => Err(Box::new(frame)),
+        }
+    }
+
+    /// The pool is gone under a frame of ours: what was with it is
+    /// forgotten, and this frame is said here, after nothing further
+    /// could be said in its turn.
+    fn say_here(&mut self, frame: Finished) {
+        tracing::warn!("export: the writer's thread ended");
+        self.pool = None;
+        self.inflight.clear();
+        self.inflight_held = 0;
+        frame.owed.settle(frame.done, &frame.deliver);
+    }
+
+    /// A frame with no file to write, said in its turn: after every
+    /// frame handed before it and before every frame handed after,
+    /// without the worker waiting for the ones being written.
     pub fn settle(&mut self, owed: Owed, done: Done, deliver: &Deliver) {
-        self.wait();
-        owed.settle(done, deliver);
+        if self.pool.is_none() {
+            owed.settle(done, deliver);
+            return;
+        }
+        let seq = self.admit(owed.set.clone(), 0);
+        let frame = Finished {
+            seq,
+            owed,
+            done,
+            deliver: deliver.clone(),
+        };
+        if let Err(frame) = self.send_finished(frame) {
+            self.say_here(*frame);
+        }
+    }
+
+    /// A frame written on the worker's own thread, said in its turn:
+    /// after every frame handed before it is said, and said before
+    /// this hand returns, as a frame written in turn was.
+    fn write_here(&mut self, owed: Owed, work: Work, deliver: &Deliver, held: u64) {
+        if self.pool.is_some() {
+            self.wait();
+        }
+        if self.pool.is_none() {
+            let done = run_work(work, &owed.label);
+            owed.settle(done, deliver);
+            return;
+        }
+        let done = run_work(work, &owed.label);
+        let seq = self.admit(owed.set.clone(), held);
+        let frame = Finished {
+            seq,
+            owed,
+            done,
+            deliver: deliver.clone(),
+        };
+        match self.send_finished(frame) {
+            Ok(()) => self.wait_through(seq),
+            Err(frame) => self.say_here(*frame),
+        }
     }
 
     /// A frame's file to be made by `work` and the frame then said,
-    /// once the one before it is: on the writer's thread when
-    /// `beside`, the worker going on to its next job meanwhile, and
-    /// here otherwise.
-    pub fn hand(&mut self, owed: Owed, work: Work, deliver: &Deliver, beside: bool) {
-        self.wait();
-        let set = owed.set.clone();
+    /// once every frame handed before it is said: beside up to
+    /// `depth` others on the writers' threads while the worker goes
+    /// on to its next job, or here on the worker's own thread where
+    /// `beside` is false (what is free did not cover it). `held` is
+    /// what the frame holds while written, counted against the room.
+    pub fn hand(&mut self, owed: Owed, work: Work, deliver: &Deliver, beside: bool, held: u64) {
+        if !beside {
+            self.write_here(owed, work, deliver, held);
+            return;
+        }
+        if self.pool.is_none() {
+            self.pool = Pool::spawn(self.depth);
+            self.next_seq = 0;
+            self.inflight.clear();
+            self.inflight_held = 0;
+        }
+        // The writers take no more than their depth at once: the
+        // oldest in hand is said before another is admitted.
+        while self.pool.is_some() && self.inflight.len() >= self.depth {
+            let front = self.inflight.front().expect("a full writer").0;
+            self.wait_through(front);
+        }
+        if self.pool.is_none() {
+            self.write_here(owed, work, deliver, held);
+            return;
+        }
+        let seq = self.admit(owed.set.clone(), held);
         let task = Task {
+            seq,
             owed,
             work,
             deliver: deliver.clone(),
         };
-        if !beside {
-            task.run();
-            return;
-        }
-        if self.thread.is_none() {
-            self.thread = Thread::spawn();
-        }
-        let Some(thread) = &self.thread else {
-            task.run();
-            return;
-        };
-        match thread.tasks.send(task) {
-            Ok(()) => self.held = Some(set),
-            Err(mpsc::SendError(task)) => {
-                self.thread = None;
-                task.run();
-            }
+        let sent = self
+            .pool
+            .as_ref()
+            .expect("the pool just checked")
+            .tasks
+            .as_ref()
+            .expect("a pool just spawned")
+            .send(task);
+        if let Err(mpsc::SendError(task)) = sent {
+            // The writers ended under this hand: made and said here.
+            self.pool = None;
+            self.inflight.clear();
+            self.inflight_held = 0;
+            let done = run_work(task.work, &task.owed.label);
+            task.owed.settle(done, &task.deliver);
         }
     }
 }
 
 impl Drop for Writer {
-    /// The frame in hand written and said before the worker goes: the
-    /// set's last file is on the disk before the editor or the command
-    /// line ends.
+    /// The frames in hand written and said before the worker goes:
+    /// the set's last file is on the disk before the editor or the
+    /// command line ends.
     fn drop(&mut self) {
         self.wait();
-        if let Some(Thread { tasks, handle, .. }) = self.thread.take() {
-            drop(tasks);
-            if handle.join().is_err() {
+        if let Some(mut pool) = self.pool.take() {
+            drop(pool.tasks.take());
+            for handle in pool.workers.drain(..) {
+                if handle.join().is_err() {
+                    tracing::warn!("export: the writer's thread panicked");
+                }
+            }
+            drop(pool.finished);
+            if pool.releaser.join().is_err() {
                 tracing::warn!("export: the writer's thread panicked");
             }
         }
@@ -313,51 +549,48 @@ mod tests {
         (deliver, said)
     }
 
-    /// Frames handed one after another are said in order, each once its
-    /// work has ended; a frame is handed only once the one before it is
-    /// written, so no more than one waits beside the worker; and the
-    /// set is said done once, after its last frame.
+    /// Frames handed beside one another are written beside one another
+    /// and finish however they finish, but they are said in the order
+    /// they were handed over, each once its file is whole; and the set
+    /// is said done once, after its last frame (§853).
     #[test]
-    fn frames_are_said_in_order_and_one_waits_at_most() {
+    fn frames_are_said_in_the_order_they_were_handed_over_however_they_finish() {
         let s = set(4);
         let (deliver, said) = listening();
-        // Each frame's work is let go by the test, one at a time.
-        let (go, gates): (Vec<_>, Vec<_>) = (0..4).map(|_| mpsc::channel::<()>()).unzip();
-        let events = Arc::new(Mutex::new(Vec::<String>::new()));
+        let gates: Vec<_> = (0..4)
+            .map(|_| {
+                let (go, gate) = mpsc::channel::<()>();
+                (go, Arc::new(Mutex::new(Some(gate))))
+            })
+            .collect();
         let (started_tx, started) = mpsc::channel();
         let worker = {
             let s = s.clone();
-            let events = events.clone();
+            let deliver = deliver.clone();
+            let gates = gates.clone();
             std::thread::spawn(move || {
-                let mut writer = Writer::default();
-                for (i, gate) in gates.into_iter().enumerate() {
-                    let events_in = events.clone();
+                let mut writer = Writer::with_depth(4);
+                for (i, gate) in gates.iter().enumerate() {
+                    let gate = gate.1.clone();
                     let started_tx = started_tx.clone();
                     let work: Work = Box::new(move || {
                         started_tx.send(i).unwrap();
-                        gate.recv().unwrap();
-                        events_in.lock().unwrap().push(format!("written {i}"));
-                        exported(Path::new(&format!("{i}.jpg")))
+                        gate.lock().unwrap().take().unwrap().recv().unwrap();
+                        exported(Path::new("x.jpg"))
                     });
-                    writer.hand(owed(&s, i), work, &deliver, true);
-                    events.lock().unwrap().push(format!("handed {i}"));
+                    writer.hand(owed(&s, i), work, &deliver, true, 0);
                 }
             })
         };
-        for (i, go) in go.iter().enumerate() {
-            assert_eq!(started.recv().unwrap(), i);
+        // All four writes are begun beside one another...
+        let mut begun: Vec<usize> = (0..4).map(|_| started.recv().unwrap()).collect();
+        begun.sort_unstable();
+        assert_eq!(begun, vec![0, 1, 2, 3]);
+        // ...and let go in reverse.
+        for (go, _) in gates.iter().rev() {
             go.send(()).unwrap();
         }
         worker.join().unwrap();
-        let events = events.lock().unwrap().clone();
-        // Frame i + 1 is handed only after frame i was written.
-        for i in 0..3 {
-            let written = events.iter().position(|e| *e == format!("written {i}"));
-            let next = events
-                .iter()
-                .position(|e| *e == format!("handed {}", i + 1));
-            assert!(written < next, "{events:?}");
-        }
         let said = said.lock().unwrap();
         let frames: Vec<usize> = said
             .iter()
@@ -369,6 +602,91 @@ mod tests {
         assert_eq!(frames, vec![0, 1, 2, 3]);
         assert!(matches!(said.last(), Some(Said::Set(t)) if t.exported == 4));
         assert_eq!(said.len(), 5);
+    }
+
+    /// The writers take no more than their depth at once: a frame past
+    /// the depth is not begun while the writers are all busy, and is
+    /// begun once the oldest of them is written and said (§853).
+    #[test]
+    fn the_writers_take_no_more_than_their_depth_at_once() {
+        let s = set(3);
+        let (deliver, said) = listening();
+        let gates: Vec<_> = (0..3)
+            .map(|_| {
+                let (go, gate) = mpsc::channel::<()>();
+                (go, Arc::new(Mutex::new(Some(gate))))
+            })
+            .collect();
+        let (started_tx, started) = mpsc::channel();
+        let worker = {
+            let s = s.clone();
+            let deliver = deliver.clone();
+            let gates = gates.clone();
+            std::thread::spawn(move || {
+                let mut writer = Writer::with_depth(2);
+                for (i, gate) in gates.iter().enumerate() {
+                    let gate = gate.1.clone();
+                    let started_tx = started_tx.clone();
+                    let work: Work = Box::new(move || {
+                        started_tx.send(i).unwrap();
+                        gate.lock().unwrap().take().unwrap().recv().unwrap();
+                        exported(Path::new("x.jpg"))
+                    });
+                    writer.hand(owed(&s, i), work, &deliver, true, 0);
+                }
+            })
+        };
+        let mut first: Vec<usize> = (0..2).map(|_| started.recv().unwrap()).collect();
+        first.sort_unstable();
+        assert_eq!(first, vec![0, 1]);
+        assert!(
+            started
+                .recv_timeout(std::time::Duration::from_millis(250))
+                .is_err(),
+            "a third write began with both writers busy"
+        );
+        gates[0].0.send(()).unwrap();
+        assert_eq!(started.recv().unwrap(), 2);
+        gates[1].0.send(()).unwrap();
+        gates[2].0.send(()).unwrap();
+        worker.join().unwrap();
+        let said = said.lock().unwrap();
+        let frames: Vec<usize> = said
+            .iter()
+            .filter_map(|s| match s {
+                Said::Frame(i, _) => Some(*i),
+                Said::Set(_) => None,
+            })
+            .collect();
+        assert_eq!(frames, vec![0, 1, 2]);
+        assert!(matches!(said.last(), Some(Said::Set(t)) if t.exported == 3));
+    }
+
+    /// What is handed and not yet said is what the room beside the next
+    /// develop is asked for: it is counted as frames are handed and
+    /// falls away as they are said (§853).
+    #[test]
+    fn what_is_in_hand_is_what_the_room_is_asked_for() {
+        let s = set(2);
+        let (deliver, _said) = listening();
+        let mut writer = Writer::with_depth(2);
+        let (go, gate) = mpsc::channel::<()>();
+        writer.hand(
+            owed(&s, 0),
+            Box::new(move || {
+                gate.recv().unwrap();
+                exported(Path::new("0.jpg"))
+            }),
+            &deliver,
+            true,
+            100,
+        );
+        assert_eq!(writer.inflight_held(), 100);
+        assert!(writer.holds());
+        go.send(()).unwrap();
+        writer.wait();
+        assert_eq!(writer.inflight_held(), 0);
+        assert!(!writer.holds());
     }
 
     /// A frame whose write fails is said failed, as itself and with its
@@ -387,12 +705,14 @@ mod tests {
             }),
             &deliver,
             true,
+            0,
         );
         writer.hand(
             owed(&s, 1),
             Box::new(|| exported(Path::new("1.jpg"))),
             &deliver,
             true,
+            0,
         );
         writer.settle(
             owed(&s, 2),
@@ -442,18 +762,21 @@ mod tests {
             Box::new(|| exported(Path::new("0.jpg"))),
             &deliver,
             true,
+            0,
         );
         writer.hand(
             owed(&s, 1),
             Box::new(|| panic!("an encoder out of bounds")),
             &deliver,
             true,
+            0,
         );
         writer.hand(
             owed(&s, 2),
             Box::new(|| exported(Path::new("2.jpg"))),
             &deliver,
             true,
+            0,
         );
         drop(writer);
         let said = said.lock().unwrap();
@@ -520,7 +843,7 @@ mod tests {
                 std::fs::write(&path, &bytes).unwrap();
                 exported(&path)
             });
-            writer.hand(owed(&s, i), work, &deliver, true);
+            writer.hand(owed(&s, i), work, &deliver, true, 0);
         }
         drop(writer);
         let said = on_disk.lock().unwrap();
@@ -571,6 +894,7 @@ mod tests {
                 Box::new(move || exported(&path)),
                 &deliver,
                 true,
+                0,
             );
         }
         drop(writer);
@@ -610,6 +934,7 @@ mod tests {
             }),
             &deliver,
             true,
+            0,
         );
         // The same set: no wait, the frame still with the writer.
         writer.wait_for_names(&a);
@@ -621,6 +946,7 @@ mod tests {
             Box::new(|| exported(Path::new("a1.jpg"))),
             &deliver,
             true,
+            0,
         );
         // Another set: waited for, its frame and its set said first.
         writer.wait_for_names(&b);
@@ -646,9 +972,10 @@ mod tests {
             }),
             &deliver,
             false,
+            0,
         );
         assert_eq!(said.lock().unwrap().len(), 1);
-        assert!(writer.thread.is_none());
+        assert!(writer.pool.is_none());
     }
 
     /// A frame waits beside the next develop only where what is free

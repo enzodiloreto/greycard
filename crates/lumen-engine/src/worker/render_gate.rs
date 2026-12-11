@@ -612,6 +612,7 @@ fn render(case: &Case, edit: &Edit, gpu: &mut Option<lumen_gpu::Context>) -> Pic
         &mut WorkerModels::new(&mut ai, None, &deliver, 0),
         None,
         gpu,
+        None,
         &settings,
     )
     .unwrap_or_else(|e| panic!("{}: not exported: {e}", case.name));

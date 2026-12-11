@@ -21,6 +21,10 @@ lumen-ai = { path = "../lumen-ai" }
 lumen-lens = { path = "../lumen-lens" }
 lumen-gpu = { path = "../lumen-gpu" }
 lumen-render = { path = "../lumen-render" }
+# The export's device finish (§854): its Renderer draws the finish
+# the viewport's shader already proves, over the picture the CPU
+# pre-core fitted.
+lumen-viewport = { path = "../lumen-viewport" }
 # The thumbnail cache, keyed by the index's content hash, and the
 # sidecar helpers the reduced develop and the masks read.
 lumen-library = { path = "../lumen-library" }

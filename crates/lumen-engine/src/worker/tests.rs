@@ -610,6 +610,7 @@ fn export_held(
         &mut WorkerModels::new(ai, None, &deliver, 0),
         None,
         &mut None,
+        None,
         settings,
     )
     .expect("exported")
@@ -1030,6 +1031,7 @@ fn an_export_walks_from_the_window_s_cpu_points_and_leaves_them() {
         &mut WorkerModels::new(&mut ai, None, &deliver, 0),
         None,
         &mut None,
+        None,
         &settings,
     )
     .unwrap();
@@ -2002,6 +2004,7 @@ fn an_export_past_the_devices_textures_is_the_cpus_at_full_size() {
                 &mut WorkerModels::new(&mut ai, None, &deliver, 0),
                 None,
                 gpu,
+                None,
                 &settings,
             )
             .expect("exported")
@@ -2374,6 +2377,7 @@ fn an_export_s_device_error_leaves_the_session_its_device() {
             &mut WorkerModels::new(&mut ai, None, &deliver, 0),
             None,
             gpu,
+            None,
             &settings,
         )
         .expect("written")
@@ -5789,6 +5793,7 @@ fn develop_and_walk(
         &mut WorkerModels::new(&mut ai, None, &deliver, 0),
         None,
         &mut None,
+        None,
         &settings,
     )
     .unwrap();
@@ -5800,6 +5805,7 @@ fn develop_and_walk(
         &mut super::base::WorkerModels::new(&mut ai, None, &deliver, 0),
         None,
         &mut None,
+        None,
         &settings,
     )
     .unwrap();
@@ -7600,6 +7606,7 @@ fn an_export_fails_its_item_on_a_card_short_of_a_fill() {
         &mut WorkerModels::new(&mut ai, None, &deliver, 0),
         None,
         &mut None,
+        None,
         &settings,
     )
     .err()
@@ -7620,6 +7627,7 @@ fn an_export_fails_its_item_on_a_card_short_of_a_fill() {
         &mut WorkerModels::new(&mut ai, None, &deliver, 0),
         None,
         &mut None,
+        None,
         &settings,
     )
     .expect("written");

@@ -302,6 +302,11 @@ pub(super) struct WorkerModels<'a> {
     /// What an export's walk stops on: its set's cancel
     /// ([`crate::queue::Set::stop`]); never set for any other.
     pub stop: lumen_core::stop::Stop,
+    /// An open or develop queued behind the export (§852): its walk
+    /// gives way and the frame is deferred whole. The queue's own
+    /// flag, set by `Worker::send`, cleared by the pick loop when the
+    /// queued job is taken; never set for any other walk.
+    pub pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl<'a> WorkerModels<'a> {
@@ -328,12 +333,22 @@ impl<'a> WorkerModels<'a> {
             patient: false,
             short: None,
             stop: lumen_core::stop::Stop::new(),
+            pending: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
     /// These models, for an export's walk that `stop` stops.
     pub(super) fn with_stop(self, stop: lumen_core::stop::Stop) -> Self {
         Self { stop, ..self }
+    }
+
+    /// These models, for an export's walk that an open or develop
+    /// queued behind it gives way (§852).
+    pub(super) fn with_pending(
+        self,
+        pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        Self { pending, ..self }
     }
 }
 

@@ -23,6 +23,9 @@ mod decode;
 mod develop;
 mod engine;
 mod export;
+
+#[cfg(test)]
+pub(crate) use export::finisher_for;
 mod handle;
 #[cfg(test)]
 mod highlight_rounds;
@@ -864,6 +867,13 @@ struct Queue {
     remote_checks_by_test: (usize, Option<prefetch::RemoteFs>),
     /// The newest open or develop; an older one still queued is dropped.
     develop: Option<Job>,
+    /// An open, develop or aside is queued (§852): set by
+    /// `Worker::send` for those, cleared by the pick loop when the
+    /// queued job is taken. An export's walk polls it (its
+    /// `ExportHold`) and gives way, its frame deferred whole to the
+    /// front of `exports`, instead of making the window wait out
+    /// the frame's seconds.
+    pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// What the worker's thread is on, by `Job::kind`, and since when:
     /// none while it waits for work (`Worker::doing`).
     doing: Option<(&'static str, std::time::Instant)>,
@@ -1283,7 +1293,7 @@ impl FrameDevelop {
         for item in &self.left_out {
             tracing::warn!("{item}");
         }
-        crate::finish::render(&self.image, edit, &self.input, settings)
+        crate::finish::render(&self.image, edit, &self.input, settings, None)
     }
 
     /// What the finish would be handed for `edit` and `settings`,

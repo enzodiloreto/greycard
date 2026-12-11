@@ -3453,6 +3453,7 @@ dependencies = [
  "lumen-library",
  "lumen-match",
  "lumen-render",
+ "lumen-viewport",
  "pollster",
  "rayon",
  "serde",
@@ -3536,6 +3537,7 @@ version = "0.21.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "bytemuck",
  "fontique",
  "half",
  "image",
