@@ -305,9 +305,8 @@ fn timed_finish(
     settings: &lumen_render::export::Settings,
 ) -> Result<lumen_render::export::Rendered, String> {
     let started = Instant::now();
-    let rendered = crate::background_pool()
-        .install(|| crate::finish::finish_file(image, edit, finish, settings))
-        .map_err(|e| format!("{e:#}"))?;
+    let rendered =
+        crate::finish::finish_file(image, edit, finish, settings).map_err(|e| format!("{e:#}"))?;
     tracing::info!(
         "finished {}x{} for the export in {:.2} s",
         rendered.width,
@@ -370,16 +369,14 @@ pub(super) fn walk_for_export(
     let hold = ExportHold {
         stop: models.stop.clone(),
     };
-    let walked = crate::background_pool()
-        .install(|| walk(&steps, &plan, &input, kept, models, gpu, &hold))
-        .map_err(|e| match e {
-            // Stopped by its set's cancel: nothing to write, and no failure.
-            crate::walk::Stopped::GaveWay(stage) => {
-                tracing::info!("the export stopped before or in the {stage}: its set was canceled");
-                STOPPED.to_string()
-            }
-            e => e.to_string(),
-        })?;
+    let walked = walk(&steps, &plan, &input, kept, models, gpu, &hold).map_err(|e| match e {
+        // Stopped by its set's cancel: nothing to write, and no failure.
+        crate::walk::Stopped::GaveWay(stage) => {
+            tracing::info!("the export stopped before or in the {stage}: its set was canceled");
+            STOPPED.to_string()
+        }
+        e => e.to_string(),
+    })?;
     drop(input);
     debug_assert!(walked.without.is_empty(), "an export runs its fills");
     // A removal made below its size in a picture an earlier walk kept:

@@ -57,11 +57,12 @@ mod own_render_tests;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-/// Bounded Rayon thread pool for background work (batch exports and
-/// background thumbnail develops), sized to half the machine's logical
-/// cores (at least 1). Keeping background work off the global Rayon pool
+/// Bounded Rayon thread pool for passive background work (background
+/// thumbnail develops), sized to half the machine's logical cores (at
+/// least 1). Keeping passive background work off the global Rayon pool
 /// leaves CPU cores, memory-controller bandwidth, and shared APU/iGPU
-/// power headroom free for interactive Develop/Cull and the Slint UI.
+/// power headroom free for interactive Develop/Cull and the Slint UI,
+/// while explicit exports use the full global pool.
 pub fn background_pool() -> &'static rayon::ThreadPool {
     static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
