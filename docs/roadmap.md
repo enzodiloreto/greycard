@@ -35,11 +35,6 @@ working, and what testers report against 0.14.0 is fixed.
       folder on another drive installs there, lumen starts, an
       upgrade asks nothing, and the uninstall takes the folder and
       its Path entry away (issue 451)
-- [ ] `develop --dng` with `--ai-denoise` writes the learned
-      denoiser's samples: today the DNG is the plain demosaic and only
-      its embedded preview, `--preview`, and `-o` are denoised, with
-      no word that the flag was passed over (issue 433; PR 413 builds
-      it, with the DNG's highlights left unclipped)
 
 ## Planned
 
@@ -390,8 +385,6 @@ What we mean to build, in no order within a theme.
       weight (§802): a wider mean that stops at edges on every level,
       an à-trous of two or three passes into the held texture, where
       the two-level mean tried bled lips into skin
-- [ ] Geometry in a sync, mapped through each frame's aspect and turn
-      as masks already are (§156)
 - [ ] A mask's Grain with its own Size and kind (§752)
 - [ ] Point color, as Lightroom's Color Mixer has it: a color picked
       from the picture with a dropper, then its hue, saturation, and
@@ -630,8 +623,6 @@ What we mean to build, in no order within a theme.
       elsewhere, and the queued frames marked in the strip and the
       grid; the Folder row, the list, removal, Export the queue, and
       Clear landed (§409, §416, §430)
-- [ ] An export written to a temporary name and renamed: a quit
-      during a slow write leaves a cut-off file under the final name
 - [ ] Check that Immich reads lumen's XMPs from an external library:
       which fields land (keywords above all) and whether it writes back
       into the sidecar; an Immich in a container over a copied shoot
@@ -702,22 +693,18 @@ What we mean to build, in no order within a theme.
       7 s at 102 MP and 1 s at 24 MP on an M5 (§479): showing it is a
       judgment on those. §270 builds the reduced develop itself, for
       the edited thumbnails
-- [ ] A Clarity or Dehaze move at 102 MP takes 2.2 s and 2.0 s on an
-      M5, nearly all of it the capture sharpen's 20 iterations run
-      again after the move (§479, §480). Sharpen at the viewport's
-      scale while a slider is held, or only what is on screen
 - [ ] The survey's ends for NEF, ARW, RW2 and DNG (§324): the IFD
       chain, EXIF and maker note walked to where they end and read as
       the head, the DNG's directory at its end as the tail, so those
       bodies read kilobytes over a share where today they read whole;
       a size cut through a TIFF is never safe, since a zeroed gap can
       make rawler ask for gigabytes, which aborts and no guard catches
-- [ ] The export's finish on the GPU, or the reason it is not written
-      down: the demosaic, CA, lens, Detail, dehaze, and sharpen run
-      there since §600 and §607, but the finish stays on the CPU while
-      the viewport runs its shader twin, which the parity test holds
-      to the CPU; tiles at full size, with the CPU as the fallback and
-      the reference (an outside review, 2026-11-02)
+- [ ] The export's finish on the GPU, past the plain frames it
+      takes today — 8-bit sRGB at full size within the texture
+      limit, identity geometry, halation off, no dither (§854):
+      tiles past the limit, and 16-bit, grey, dithered and
+      halation exports on the CPU, which remains the fallback
+      and the reference
 - [ ] One memory policy: the shelf budget, the focus stack, the
       denoiser's tiles, and the remove each size themselves, HDR and
       panorama check no room, and unified memory is told from
@@ -877,19 +864,18 @@ What we mean to build, in no order within a theme.
 - [ ] Every section switch and button a bindable action in the keys
       table (§390), so a key applies the lens correction or opens the
       crop; a key that applies a named preset beside it
-- [ ] A reference view: a frame pinned beside the one being edited,
-      the panel live and the reference untouchable, drawn from the
-      developed preview the thumbnails keep so it costs no second
-      develop; a frame menu entry and a key to pin the current frame,
-      the compare's split, replaced by pinning another, cleared by the
-      key again, kept across frame changes and not across runs; the
-      frame's own Original as the reference too, for a before and
-      after side by side. Asked for to match color and exposure
-      across frames (issue 339; pixls, 2026-12-02). A divider dragged
-      across one picture, before on one side and after on the other,
-      is the same view's second layout (issue 339, 2026-12-03). The full version,
-      the reference redeveloped at the viewport's size and following
-      a proof, waits for someone to ask
+- [ ] A reference view: another frame pinned beside the one
+      being edited, the panel live and the reference untouchable,
+      drawn from the developed preview the thumbnails keep so it
+      costs no second develop; a frame menu entry and a key to
+      pin the current frame, cleared by the key again, kept
+      across frame changes and not across runs. Asked for to
+      match color and exposure across frames (issue 339; pixls,
+      2026-12-02). The divider layout — the frame's own Original
+      against the edit, split at the same zoom — shipped in 0.21
+      and §849. The full version, the reference redeveloped at
+      the viewport's size and following a proof, waits for
+      someone to ask
 - [ ] A menu bar: File, Edit, View, Frame and Help through Slint's
       MenuBar, which the winit backend hands to the native bar on
       macOS and Windows (muda, already in the build; SLINT_NO_MUDA
