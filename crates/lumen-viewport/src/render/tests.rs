@@ -35,6 +35,37 @@ fn the_shaders_parse_and_validate() {
     }
 }
 
+#[test]
+fn render_split_draws_before_left_and_after_right() {
+    let Some((device, queue)) = device("split") else {
+        return;
+    };
+    let (w, h) = (64usize, 64usize);
+    let image = WorkingImage {
+        width: w,
+        height: h,
+        data: vec![0.18f32; w * h * 3],
+    };
+    let halves = Halves::from_image(&image, None);
+    let mut renderer = Renderer::new(&device, &queue);
+    renderer.upload(&halves);
+    let mut before = View::blank();
+    before.center = (w as f32 / 2.0, h as f32 / 2.0);
+    before.plane = (w as f32, h as f32);
+    before.frame_size = (w as f32, h as f32);
+    let mut after = before.clone();
+    after.light.exposure = 2.0;
+    let (target, drew) = renderer.render_split(w as u32, h as u32, &before, &after, 0.5);
+    assert!(drew);
+    let shown = renderer.read_back(&target).expect("read back");
+    let left = shown.get_pixel(16, 32)[0];
+    let right = shown.get_pixel(48, 32)[0];
+    assert!(
+        right > left + 40,
+        "split view must show ungraded before on left ({left}) and graded after on right ({right})"
+    );
+}
+
 /// A literal of the viewport shader's, `const NAME: f32 = value;` at
 /// the start of a line.
 fn shader_literal(name: &str) -> f32 {

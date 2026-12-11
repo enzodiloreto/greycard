@@ -1536,22 +1536,44 @@ impl Renderer {
                 t
             }
         };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&gpu::CommandEncoderDescriptor {
-                label: Some("viewport split"),
-            });
-        self.draw(&mut encoder, &target, after, true);
+        // Submit `after` in its own command encoder first: `DrawBuffers` reuses
+        // persistent GPU buffers updated via `queue.write_buffer`, so encoding
+        // `before` into the same encoder would overwrite `after`'s uniforms
+        // before the GPU executes the first draw.
+        let mut encoder_after =
+            self.device
+                .create_command_encoder(&gpu::CommandEncoderDescriptor {
+                    label: Some("viewport split after"),
+                });
+        self.draw(&mut encoder_after, &target, after, true);
         if !after.halation.is_off() {
             let device = self.device.clone();
             let hal = self
                 .halation
                 .get_or_insert_with(|| halation::HalationPass::new(&device));
-            hal.encode(&device, &self.queue, &mut encoder, &target, after.halation);
+            hal.encode(
+                &device,
+                &self.queue,
+                &mut encoder_after,
+                &target,
+                after.halation,
+            );
         }
+        self.queue.submit(Some(encoder_after.finish()));
+
         if sx > 0 {
-            self.draw(&mut encoder, &split_src, before, true);
-            encoder.copy_texture_to_texture(
+            // Draw `before` without any active LOOK LUT so the left side is the
+            // true ungraded Original.
+            let saved_look_strength = self.look.params[0];
+            self.look.params[0] = 0.0;
+            let mut encoder_before =
+                self.device
+                    .create_command_encoder(&gpu::CommandEncoderDescriptor {
+                        label: Some("viewport split before"),
+                    });
+            self.draw(&mut encoder_before, &split_src, before, true);
+            self.look.params[0] = saved_look_strength;
+            encoder_before.copy_texture_to_texture(
                 gpu::TexelCopyTextureInfo {
                     texture: &split_src,
                     mip_level: 0,
@@ -1570,8 +1592,8 @@ impl Renderer {
                     depth_or_array_layers: 1,
                 },
             );
+            self.queue.submit(Some(encoder_before.finish()));
         }
-        self.queue.submit(Some(encoder.finish()));
         (target, true)
     }
 
