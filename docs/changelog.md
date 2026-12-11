@@ -13,6 +13,104 @@ design note behind it.
 - The presets panel is polished.
 - The split before/after view keeps its zoom correctly.
 
+## 0.22.0
+
+### Develop
+
+- Toning survives a monochrome look at full strength: tint, grading and
+  curves run after a grey look table instead of being erased by it
+  ([§855](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/855-toning-after-a-grey-look.md)).
+- Grain is rebuilt: a multi-scale field in three partly independent
+  layers, melted down correctly at the fit zoom instead of turning to
+  pixel noise. Every edit with grain renders differently — it is a
+  process step
+  ([§856](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/856-grain-is-a-field-melted-by-the-footprint.md)).
+- Point Color: pick a color in the picture and shift its hue,
+  saturation and luminance where it lies — up to eight points, each
+  with its own ranges
+  ([§857](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/857-colors-picked-in-the-picture-shifted-where-they-lie.md)).
+- A binned proxy develop stands in at the fit view while the full
+  develop runs, so a large frame shows your edit in moments instead of
+  the camera's JPEG
+  ([§859](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/859-the-binned-develop-stands-in-while-the-full-one-runs.md)).
+- Sliders ask for a fresh develop while you hold them, not only after
+  you let go
+  ([§851](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/851-a-held-slider-asks-for-its-develop.md)).
+- Split's "before" is the true Original, with a Before button in the
+  panel head; the preset Amount is saved with the edit; Ctrl+P,
+  Ctrl+0 and the split key are listed in the keys sheet and work
+  (Shift+P is Match Previous in the Loupe)
+  ([§849](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/849-the-preset-amount-carried-by-the-edit.md)).
+
+### Export & performance
+
+- Exports give way to a develop between frames, encode several frames
+  at once, and finish dithered and grey 8-bit exports on the graphics
+  card as well as plain ones
+  ([§852](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/852-an-export-gives-way-to-a-develop.md),
+  [§853](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/853-several-frames-encode-at-once.md),
+  [§858](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/858-dithered-and-grey-exports-finish-on-the-card-too.md)).
+
+## 0.21.0
+
+### Develop
+
+- Presets live in the Develop panel: search, favorites and groups,
+  hover preview and the Amount slider — one list instead of two.
+- Split, Previous and Solo compare buttons: Split puts the Original on
+  one side of a draggable divider against your edit at the same zoom;
+  Previous shows the frame's previous edit; Solo opens one section at
+  a time.
+- Halation is faster.
+
+## 0.20.0
+
+### Develop
+
+- Presets gained an Amount slider (0–200%), hover preview, and .cube
+  export of the current look.
+- A new Halation section melts bright edges into their surroundings
+  the way film does.
+- The shipped film presets are rewritten around halation and
+  film-like curves, with preserve-luminance for looks.
+
+## 0.19.0
+
+### Export
+
+- Fixed: batch exports run at full speed again. A background pool
+  capped at half the cores (0.18.0) made finishing about a fifth
+  slower; measured on a 36-frame batch, exports are back to their
+  earlier times.
+
+## 0.18.0
+
+### Develop & performance
+
+- Dragging a slider draws at half resolution while held, so the
+  picture keeps up with the pointer.
+- Exports band their color work to save memory, and the viewport
+  caches its bind groups.
+- Model downloads point at the restored upstream repositories again.
+
+## 0.17.0
+
+- The editor is renamed to Lumen.
+- GPU, SQLite and UI paths are optimized throughout.
+
+## 0.16.0
+
+- Visual hierarchy, scopes and the preset palette refined.
+
+## 0.15.0
+
+### Develop & performance
+
+- Pipeline, SQLite cache and UI-thread performance improved; Slint
+  interface polish.
+- Carries the upstream 0.14.1 work listed below — banded GPU copies,
+  a DX12 corruption fix, more film presets, and more.
+
 ## 0.14.1
 
 ### Develop
