@@ -1241,6 +1241,7 @@ mod tests {
         chosen.look_lut = LookLut {
             lut: LutChoice::Named("Test Look".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         assert_eq!(describe(&base, &chosen, &[]), "Look Test Look");
         assert_eq!(describe(&chosen, &base, &[]), "Look none");

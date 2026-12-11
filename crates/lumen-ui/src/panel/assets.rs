@@ -1916,6 +1916,7 @@ pub(crate) fn show_looks(st: &State, chosen: &lumen_edit::look::LookLut, app: &A
         chosen_name,
     ));
     app.set_look_strength(chosen.strength);
+    app.set_look_preserve_luminance(chosen.preserve_luminance);
     // The chosen look's table for the picture's curve, or its first.
     let shown = lumen_edit::look::table_for(&st.develop.looks, chosen_name, curve).or_else(|| {
         lumen_edit::look::tables_of(&st.develop.looks, chosen_name)
@@ -2400,8 +2401,126 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                 return;
             };
             let name = preset.name.clone();
-            sync::preset_pressed(&state, &app, &worker, preset);
+            let pre_edit = {
+                let st = state.borrow();
+                st.current.is_some().then(|| st.develop.edit.clone())
+            };
+            state.borrow_mut().develop.preset_preview = None;
+            sync::preset_pressed(&state, &app, &worker, preset.clone());
             app.set_active_preset(name.into());
+            if let Some(base) = pre_edit {
+                state.borrow_mut().develop.preset_base = Some((preset, base));
+                app.set_preset_amount(1.0);
+                app.set_preset_amount_active(true);
+            }
+        });
+    }
+    // Live 0%–200% Preset Amount slider anchored to the pre-preset base edit.
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_preset_amount_changed(move |amount| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            {
+                let st = state.borrow();
+                let Some((ref preset, ref base)) = st.develop.preset_base else {
+                    return;
+                };
+                let mut edited = base.clone();
+                preset.apply_at_amount(&mut edited, base, amount);
+                crate::panel::edit::show_edit(&st, &edited, &app, st.develop.target);
+            }
+            app.invoke_view_changed();
+        });
+    }
+    // Non-destructive live hover preview when resting over a preset row.
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_preset_hovered(move |i| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let mut st = state.borrow_mut();
+            if i < 0 {
+                if st.develop.preset_preview.take().is_some() {
+                    app.window().request_redraw();
+                }
+                return;
+            }
+            if st.current.is_none() {
+                return;
+            }
+            let Some(preset) = st.develop.presets.get(i as usize).map(|e| e.preset.clone()) else {
+                return;
+            };
+            let mut preview = st.develop.edit.clone();
+            preset.apply(&mut preview);
+            st.develop.preset_preview = Some(preview);
+            app.window().request_redraw();
+        });
+    }
+    // Export the current global grade as a 65³ sRGB .cube 3D LUT.
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_look_export_cube(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let (edit, look, start_dir) = {
+                let st = state.borrow();
+                if st.current.is_none() {
+                    return;
+                }
+                let edit = read_edit(&app, &st.develop.edit, st.develop.target);
+                let looks_dir = lumen_edit_io::looks::store_dir();
+                let look = looks_dir.as_ref().and_then(|dir| {
+                    lumen_edit_io::looks::look_under_in(dir, &edit.look_lut, edit.display_curve)
+                });
+                let start = looks_dir.or_else(dirs::home_dir).unwrap_or_default();
+                (edit, look, start)
+            };
+            let default_name = {
+                let active = app.get_active_preset();
+                if active.is_empty() {
+                    "lumen-look.cube".to_string()
+                } else {
+                    format!("{}.cube", active.as_str())
+                }
+            };
+            let app_done = app.as_weak();
+            crate::chooser::choose_save(
+                crate::tr!("Export .cube LUT"),
+                start_dir,
+                default_name,
+                ("3D LUT (.cube)".into(), vec!["cube".into()]),
+                move |picked| {
+                    let Ok(Some(path)) = picked else {
+                        return;
+                    };
+                    let title = path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "Lumen LUT".into());
+                    let cube = lumen_render::export_lut::bake_cube(
+                        &edit,
+                        look.as_ref(),
+                        65,
+                        lumen_core::lut::Encoding::Srgb,
+                        lumen_core::lut::Primaries::Srgb,
+                        &title,
+                    );
+                    let msg = match std::fs::write(&path, cube) {
+                        Ok(()) => format!("Exported LUT: {}", path.display()),
+                        Err(e) => format!("LUT export failed: {e}"),
+                    };
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = app_done.upgrade() {
+                            app.set_status(msg.into());
+                        }
+                    });
+                },
+            );
         });
     }
     // Searchable Preset Palette (Ctrl+P or Develop preset bar): filter all

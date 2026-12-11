@@ -1479,6 +1479,13 @@ impl Renderer {
             }
         } else {
             self.draw(&mut encoder, &target, v, true);
+            if !v.halation.is_off() {
+                let device = self.device.clone();
+                let hal = self
+                    .halation
+                    .get_or_insert_with(|| halation::HalationPass::new(&device));
+                hal.encode(&device, &self.queue, &mut encoder, &target, v.halation);
+            }
         }
         self.queue.submit(Some(encoder.finish()));
         (target, true)

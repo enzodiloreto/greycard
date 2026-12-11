@@ -2639,7 +2639,16 @@ fn look_at(c: vec3<f32>) -> vec3<f32> {
     let l = vec3<f32>(dot(p.look_in0.xyz, c), dot(p.look_in1.xyz, c), dot(p.look_in2.xyz, c));
     let e = look_encode(clamp(l, vec3<f32>(0.0), vec3<f32>(1.0)));
     let o = look_decode(look_sample(e));
-    let back = vec3<f32>(dot(p.look_out0.xyz, o), dot(p.look_out1.xyz, o), dot(p.look_out2.xyz, o));
+    var back = vec3<f32>(dot(p.look_out0.xyz, o), dot(p.look_out1.xyz, o), dot(p.look_out2.xyz, o));
+    if (p.look_max.w > 0.5) {
+        let yc = dot(WORKING_LUMA, c);
+        let yb = dot(WORKING_LUMA, back);
+        if (yb > 1e-6 && yc > 0.0) {
+            back = back * clamp(yc / yb, 0.0, 4.0);
+        } else {
+            back = c;
+        }
+    }
     return c + p.look.x * (back - c);
 }
 
@@ -3253,8 +3262,17 @@ fn look_kept(c: vec3<f32>) -> vec3<f32> {
         g = clamp(gamut_unclamped(cube, top), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     let o = look_decode(look_sample(look_encode(g)));
-    let back = unlut * o;
+    var back = unlut * o;
     let base = unlut * g;
+    if (p.look_max.w > 0.5) {
+        let yc = dot(WORKING_LUMA, base);
+        let yb = dot(WORKING_LUMA, back);
+        if (yb > 1e-6 && yc > 0.0) {
+            back = back * clamp(yc / yb, 0.0, 4.0);
+        } else {
+            back = base;
+        }
+    }
     if (p.look_min.w > 0.5) {
         // A grey table: what lies outside its cube keeps its lightness
         // and none of its color (`lut::Look::is_grey`).

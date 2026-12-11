@@ -3,6 +3,7 @@
   "name": "Classic Chrome",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -11,43 +12,46 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
-        "contrast": 0.94,
-        "highlights": -0.25,
-        "shadows": 0.1,
-        "whites": -0.05,
+        "contrast": 1.06,
+        "highlights": -0.22,
+        "shadows": -0.06,
+        "whites": -0.04,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": -0.3,
-      "vibrance": 0.05
+      "saturation": -0.24,
+      "vibrance": 0.04
     },
     "curves": {
       "enabled": true,
       "parametric": {
-        "highlights": -0.15,
+        "highlights": -0.14,
         "lights": 0.0,
-        "darks": -0.03,
-        "shadows": 0.08,
+        "darks": -0.05,
+        "shadows": 0.04,
         "splits": [0.25, 0.5, 0.75]
-      }
+      },
+      "rgb": [[0.0, 0.01], [0.15, 0.13], [0.5, 0.5], [0.85, 0.87], [1.0, 0.99]],
+      "blue_yellow": [[0.0, 0.518], [0.45, 0.502], [1.0, 0.486]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [-0.15, -0.1, -0.2, -0.3, -0.3, -0.25, -0.15, -0.15],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [-4.0, 2.0, -5.0, 12.0, -8.0, -10.0, 0.0, -3.0],
+      "saturation": [-0.10, -0.08, -0.16, -0.28, -0.24, -0.22, -0.14, -0.14],
+      "luminance": [-0.18, 0.02, -0.04, -0.16, -0.10, -0.14, -0.10, -0.08]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 200.0, "saturation": 0.03 },
+      "shadows": { "hue": 205.0, "saturation": 0.03 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 55.0, "saturation": 0.02 },
+      "highlights": { "hue": 48.0, "saturation": 0.02 },
       "balance": 0.0
     }
   }

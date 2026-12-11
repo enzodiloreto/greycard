@@ -387,6 +387,7 @@ pub(crate) fn measure(
             under.look_lut = LookLut {
                 lut: LutChoice::Named(look.clone()),
                 strength: 1.0,
+                preserve_luminance: false,
             };
             if let Some((output, it, _)) = matched_under(&mut developed, &laid, &under) {
                 line.look_output = Some(output);

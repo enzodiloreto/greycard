@@ -211,7 +211,10 @@ impl Section {
             Section::Look => onto.look_lut = from.look_lut.clone(),
             Section::Lens => onto.lens = from.lens.clone(),
             Section::Vignette => onto.vignette = from.vignette,
-            Section::Grain => onto.grain = from.grain,
+            Section::Grain => {
+                onto.grain = from.grain;
+                onto.halation = from.halation;
+            }
             Section::Demosaic => {
                 onto.demosaic = from.demosaic;
                 onto.highlight_fill = from.highlight_fill.clone();
@@ -274,7 +277,7 @@ impl Section {
             Section::Look => a.look_lut == b.look_lut,
             Section::Lens => a.lens == b.lens,
             Section::Vignette => a.vignette == b.vignette,
-            Section::Grain => a.grain == b.grain,
+            Section::Grain => a.grain == b.grain && a.halation == b.halation,
             Section::Demosaic => a.demosaic == b.demosaic && a.highlight_fill == b.highlight_fill,
             // As `copy` would lay it (`Camera::take`).
             Section::Camera => b.camera.has(&a.camera),
@@ -1034,6 +1037,136 @@ impl Preset {
         for p in &self.parts {
             p.copy(&self.edit, onto);
         }
+    }
+
+    /// Apply this preset onto `base` scaled by `amount` (`0.0` restores
+    /// `base`, `1.0` matches [`Self::apply`], up to `2.0` pushes the
+    /// preset's continuous deltas further). Non-continuous choices
+    /// (display curve, LUT file, B&W mode, grain kind) take effect when
+    /// `amount > 0.0` and revert to `base` at `0.0`.
+    pub fn apply_at_amount(&self, onto: &mut Edit, base: &Edit, amount: f32) {
+        let t = amount.clamp(0.0, 2.0);
+        *onto = base.clone();
+        if t <= 0.0 {
+            return;
+        }
+        self.apply(onto);
+        if (t - 1.0).abs() < 1e-6 {
+            return;
+        }
+        let blend = |a: f32, b: f32, lo: f32, hi: f32| (a + (b - a) * t).clamp(lo, hi);
+        // Light
+        onto.light.exposure = blend(base.light.exposure, onto.light.exposure, -5.0, 5.0);
+        onto.light.tone.contrast = blend(
+            base.light.tone.contrast,
+            onto.light.tone.contrast,
+            0.25,
+            2.5,
+        );
+        onto.light.tone.highlights = blend(
+            base.light.tone.highlights,
+            onto.light.tone.highlights,
+            -1.0,
+            1.0,
+        );
+        onto.light.tone.shadows =
+            blend(base.light.tone.shadows, onto.light.tone.shadows, -1.0, 1.0);
+        onto.light.tone.whites = blend(base.light.tone.whites, onto.light.tone.whites, -1.0, 1.0);
+        onto.light.tone.blacks = blend(base.light.tone.blacks, onto.light.tone.blacks, -1.0, 1.0);
+        // Color
+        onto.color.saturation = blend(base.color.saturation, onto.color.saturation, -1.0, 1.0);
+        onto.color.vibrance = blend(base.color.vibrance, onto.color.vibrance, -1.0, 1.0);
+        // Curves (parametric + point curves scaled relative to base/neutral)
+        onto.curves.parametric.highlights = blend(
+            base.curves.parametric.highlights,
+            onto.curves.parametric.highlights,
+            -1.0,
+            1.0,
+        );
+        onto.curves.parametric.lights = blend(
+            base.curves.parametric.lights,
+            onto.curves.parametric.lights,
+            -1.0,
+            1.0,
+        );
+        onto.curves.parametric.darks = blend(
+            base.curves.parametric.darks,
+            onto.curves.parametric.darks,
+            -1.0,
+            1.0,
+        );
+        onto.curves.parametric.shadows = blend(
+            base.curves.parametric.shadows,
+            onto.curves.parametric.shadows,
+            -1.0,
+            1.0,
+        );
+        let scale_diag = |pts: &mut [crate::curve::Point], orig: &[crate::curve::Point]| {
+            if pts.len() == orig.len() {
+                for (p, o) in pts.iter_mut().zip(orig) {
+                    p[1] = blend(o[1], p[1], 0.0, 1.0);
+                }
+            } else {
+                for p in pts.iter_mut() {
+                    p[1] = blend(p[0], p[1], 0.0, 1.0);
+                }
+            }
+        };
+        scale_diag(&mut onto.curves.rgb, &base.curves.rgb);
+        scale_diag(&mut onto.curves.red, &base.curves.red);
+        scale_diag(&mut onto.curves.green, &base.curves.green);
+        scale_diag(&mut onto.curves.blue, &base.curves.blue);
+        let scale_flat = |pts: &mut [crate::curve::Point], orig: &[crate::curve::Point]| {
+            if pts.len() == orig.len() {
+                for (p, o) in pts.iter_mut().zip(orig) {
+                    p[1] = blend(o[1], p[1], 0.0, 1.0);
+                }
+            } else {
+                for p in pts.iter_mut() {
+                    p[1] = blend(0.5, p[1], 0.0, 1.0);
+                }
+            }
+        };
+        scale_flat(&mut onto.curves.red_green, &base.curves.red_green);
+        scale_flat(&mut onto.curves.blue_yellow, &base.curves.blue_yellow);
+        // Mixer
+        for k in 0..8 {
+            onto.mixer.hue[k] = blend(base.mixer.hue[k], onto.mixer.hue[k], -45.0, 45.0);
+            onto.mixer.saturation[k] = blend(
+                base.mixer.saturation[k],
+                onto.mixer.saturation[k],
+                -1.0,
+                1.0,
+            );
+            onto.mixer.luminance[k] =
+                blend(base.mixer.luminance[k], onto.mixer.luminance[k], -1.0, 1.0);
+        }
+        // Grading
+        onto.grading.shadows.saturation = blend(
+            base.grading.shadows.saturation,
+            onto.grading.shadows.saturation,
+            0.0,
+            1.0,
+        );
+        onto.grading.midtones.saturation = blend(
+            base.grading.midtones.saturation,
+            onto.grading.midtones.saturation,
+            0.0,
+            1.0,
+        );
+        onto.grading.highlights.saturation = blend(
+            base.grading.highlights.saturation,
+            onto.grading.highlights.saturation,
+            0.0,
+            1.0,
+        );
+        onto.grading.balance = blend(base.grading.balance, onto.grading.balance, -1.0, 1.0);
+        // B&W, Vignette, Grain, Halation, LOOK strength
+        onto.bw.strength = blend(base.bw.strength, onto.bw.strength, 0.0, 1.0);
+        onto.vignette.amount = blend(base.vignette.amount, onto.vignette.amount, -1.0, 1.0);
+        onto.grain.amount = blend(base.grain.amount, onto.grain.amount, 0.0, 1.0);
+        onto.halation.amount = blend(base.halation.amount, onto.halation.amount, 0.0, 1.0);
+        onto.look_lut.strength = blend(base.look_lut.strength, onto.look_lut.strength, 0.0, 1.0);
     }
 
     /// This preset with its camera's tone curve switch kept only where

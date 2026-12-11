@@ -156,6 +156,16 @@ impl Primaries {
         }
     }
 
+    /// 3×3 linear matrix from these primaries into `WORKING_SPACE`.
+    pub fn to_working_matrix(self) -> [[f32; 3]; 3] {
+        matrix(&self.space(), &WORKING_SPACE).expect("standard primaries reach working space")
+    }
+
+    /// 3×3 linear matrix from `WORKING_SPACE` into these primaries.
+    pub fn from_working_matrix(self) -> [[f32; 3]; 3] {
+        matrix(&WORKING_SPACE, &self.space()).expect("working space reaches standard primaries")
+    }
+
     fn from_word(word: &str) -> Option<Self> {
         match word.to_ascii_lowercase().as_str() {
             "srgb" | "rec709" | "rec.709" | "bt709" | "bt.709" => Some(Primaries::Srgb),
@@ -705,11 +715,6 @@ impl Lut3d {
             }
         }
 
-        if let (Some(a), Some(b)) = (size_3d, size_1d) {
-            return Err(lut_err(format!(
-                "the file declares both LUT_3D_SIZE {a} and LUT_1D_SIZE {b}; a .cube is one or the other"
-            )));
-        }
         for k in 0..3 {
             if domain_max[k] <= domain_min[k] {
                 return Err(lut_err(format!(
@@ -722,6 +727,64 @@ impl Lut3d {
         }
         let encoding = encoding.unwrap_or_default();
         let primaries = primaries.unwrap_or_default();
+
+        if let (Some(size), Some(length)) = (size_3d, size_1d) {
+            check_size(size, "LUT_3D_SIZE")?;
+            if length < 2 {
+                return Err(lut_err(format!(
+                    "LUT_1D_SIZE {length}: a table needs at least two entries"
+                )));
+            }
+            let want = length + size * size * size;
+            if rows.len() != want {
+                return Err(lut_err(format!(
+                    "LUT_1D_SIZE {length} + LUT_3D_SIZE {size} asks for {want} rows, the file has {}",
+                    rows.len()
+                )));
+            }
+            let (shaper, cube_rows) = rows.split_at(length);
+            let inner = Lut3d {
+                title: None,
+                size,
+                data: cube_rows.to_vec(),
+                domain_min: [0.0; 3],
+                domain_max: [1.0; 3],
+                encoding,
+                primaries,
+                from_1d: false,
+                comments: Vec::new(),
+            };
+            let out_size = size.clamp(FROM_1D_SIZE, MAX_SIZE);
+            let last = (out_size - 1) as f32;
+            let shaper_at = |k: usize, t: f32| -> f32 {
+                let x = (t * (shaper.len() - 1) as f32).clamp(0.0, (shaper.len() - 1) as f32);
+                let i = (x.floor() as usize).min(shaper.len() - 2);
+                let f = x - i as f32;
+                shaper[i][k] + f * (shaper[i + 1][k] - shaper[i][k])
+            };
+            let mut baked = Vec::with_capacity(out_size * out_size * out_size);
+            for b in 0..out_size {
+                let sb = shaper_at(2, b as f32 / last);
+                for g in 0..out_size {
+                    let sg = shaper_at(1, g as f32 / last);
+                    for r in 0..out_size {
+                        let sr = shaper_at(0, r as f32 / last);
+                        baked.push(inner.sample([sr, sg, sb]));
+                    }
+                }
+            }
+            return Ok(Lut3d {
+                title,
+                size: out_size,
+                data: baked,
+                domain_min,
+                domain_max,
+                encoding,
+                primaries,
+                from_1d: false,
+                comments,
+            });
+        }
 
         if let Some(size) = size_3d {
             check_size(size, "LUT_3D_SIZE")?;
@@ -1014,6 +1077,9 @@ pub struct Look {
     pub lut: Arc<Lut3d>,
     /// 0 for nothing, 1 for the whole table.
     pub strength: f32,
+    /// When true, scale the LUT's linear output to match the input pixel's
+    /// working-space luminance so the LUT shifts color without altering tone.
+    pub preserve_luminance: bool,
     to_lut: [[f32; 3]; 3],
     from_lut: [[f32; 3]; 3],
     grey: bool,
@@ -1041,10 +1107,17 @@ impl Look {
         Ok(Look {
             lut,
             strength: strength.clamp(0.0, 1.0),
+            preserve_luminance: false,
             to_lut,
             from_lut,
             grey,
         })
+    }
+
+    /// Return a copy of this look with `preserve_luminance` set.
+    pub fn with_preserve_luminance(mut self, preserve_luminance: bool) -> Self {
+        self.preserve_luminance = preserve_luminance;
+        self
     }
 
     /// Every node of the table is a grey, R = G = B: a monochrome
@@ -1080,6 +1153,19 @@ impl Look {
         let e = apply_matrix(&self.to_lut, c).map(|v| self.lut.encoding.encode(v.clamp(0.0, 1.0)));
         let o = self.lut.sample(e).map(|v| self.lut.encoding.decode(v));
         let back = apply_matrix(&self.from_lut, o);
+        let back = if self.preserve_luminance {
+            const Y: [f32; 3] = [0.2627, 0.6780, 0.0593];
+            let yc = Y[0] * c[0] + Y[1] * c[1] + Y[2] * c[2];
+            let yb = Y[0] * back[0] + Y[1] * back[1] + Y[2] * back[2];
+            if yb > 1e-6 && yc > 0.0 {
+                let s = (yc / yb).clamp(0.0, 4.0);
+                [back[0] * s, back[1] * s, back[2] * s]
+            } else {
+                c
+            }
+        } else {
+            back
+        };
         [0, 1, 2].map(|k| c[k] + self.strength * (back[k] - c[k]))
     }
 }
@@ -1401,7 +1487,7 @@ mod tests {
         says("LUT_3D_SIZE 512\n", "more than the 144");
         says("LUT_3D_SIZE two\n", "is not a whole number");
         says("LUT_3D_SIZE\n", "with no number after it");
-        says("LUT_3D_SIZE 2\nLUT_1D_SIZE 4\n", "one or the other");
+        says("LUT_3D_SIZE 2\nLUT_1D_SIZE 4\n", "asks for 12 rows");
         says(
             "LUT_3D_SIZE 2\n0 0 0\n0 0 blue\n",
             "line 3: \"blue\" is not a number",

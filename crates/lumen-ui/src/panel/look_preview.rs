@@ -152,6 +152,7 @@ fn ask(st: &mut State, app: &App, name: String) {
     let want = LookLut {
         lut: LutChoice::from_name(&name),
         strength: panel.look_lut.strength,
+        preserve_luminance: false,
     };
     let current = st.current;
     let hover = st.develop.look_hover.get_mut();
@@ -445,6 +446,7 @@ mod tests {
             st.develop.edit.look_lut = LookLut {
                 lut: LutChoice::Named("Mono".into()),
                 strength: 0.6,
+                preserve_luminance: false,
             };
             show_looks(&st, &st.develop.edit.look_lut, &app);
             st.develop.look = resolve(

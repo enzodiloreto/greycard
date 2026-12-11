@@ -4404,6 +4404,7 @@ mod tests {
         let named = |n: &str| LookLut {
             lut: LutChoice::Named(n.into()),
             strength: 0.6,
+            preserve_luminance: false,
         };
         let mut sidecar = Sidecar::default();
         let mut e = Edit {

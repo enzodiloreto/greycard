@@ -11,7 +11,7 @@
 // moves it into a group or out; one on a group's header renames it.
 
 import { Theme, MenuFit } from "../theme.slint";
-import { Tips, TipArea, Section, PanelButton, ScrollPane } from "../controls.slint";
+import { Tips, TipArea, Section, PanelButton, ScrollPane, EditSlider, Steps } from "../controls.slint";
 import { PresetRow } from "../structs.slint";
 
 // The list's new words, in one place for their review. The group
@@ -52,6 +52,7 @@ export component PresetsSection inherits Section {
     /// The groups there are, for the Move to group menu.
     in property <[string]> groups;
     callback preset-applied(int);
+    callback preset-hovered(int);
     callback preset-deleted(int);
     callback preset-import();
     callback preset-save-open();
@@ -170,6 +171,11 @@ export component PresetsSection inherits Section {
                             }
                         }
                         property <bool> skip;
+                        changed has-hover => {
+                            if (!row.header && root.selected >= 0) {
+                                root.preset-hovered(self.has-hover ? row.index : -1);
+                            }
+                        }
                         // With no frame a preset row is not laid over
                         // anything, and still has its menu and star.
                         mouse-cursor: row.header || root.selected >= 0 ? MouseCursor.pointer : MouseCursor.default;
@@ -391,6 +397,9 @@ export component PresetPickerSection inherits Section {
     in property <[PresetRow]> rows;
     /// Name of the last preset applied to the open frame (empty if none/reset).
     in property <string> active-preset;
+    in-out property <float> preset-amount: 1.0;
+    in property <bool> preset-amount-active;
+    callback preset-amount-changed(float);
     callback preset-picked(int);
     callback preset-palette-open();
     callback preset-save-open();
@@ -459,6 +468,18 @@ export component PresetPickerSection inherits Section {
             enabled: root.selected >= 0;
             clicked => { root.preset-save-open(); }
         }
+    }
+    if root.preset-amount-active: EditSlider {
+        label: @tr("Amount");
+        minimum: 0;
+        maximum: 2;
+        default: 1;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.preset-amount;
+        scale: 100;
+        text: round(root.preset-amount * 100) + "%";
+        changed(v) => { root.preset-amount-changed(v); }
     }
     if root.preset-names.length == 0: HorizontalLayout {
         padding-top: Theme.space-1;

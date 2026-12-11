@@ -3,6 +3,7 @@
   "name": "Dramatic BlockBuster-S",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -12,12 +13,13 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
         "contrast": 1.12,
-        "highlights": -0.1,
+        "highlights": -0.10,
         "shadows": -0.08,
         "whites": 0.0,
         "blacks": 0.0
@@ -25,37 +27,45 @@
     },
     "color": {
       "enabled": true,
-      "saturation": 0.0,
-      "vibrance": 0.05
+      "saturation": -0.05,
+      "vibrance": 0.04
     },
     "curves": {
       "enabled": true,
       "parametric": {
         "highlights": -0.05,
-        "lights": 0.03,
+        "lights": 0.04,
         "darks": -0.05,
         "shadows": -0.06,
         "splits": [0.25, 0.5, 0.75]
-      }
+      },
+      "red_green": [[0.0, 0.498], [0.45, 0.50], [1.0, 0.502]],
+      "blue_yellow": [[0.0, 0.504], [0.5, 0.499], [1.0, 0.494]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [0.08, 0.12, -0.1, -0.15, 0.12, 0.1, 0.0, -0.05],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [4.0, -3.0, -8.0, 12.0, -8.0, -10.0, -4.0, 4.0],
+      "saturation": [0.10, 0.14, -0.08, -0.14, 0.14, 0.12, -0.04, -0.04],
+      "luminance": [-0.10, 0.04, 0.0, -0.12, -0.08, -0.14, -0.08, -0.06]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 195.0, "saturation": 0.05 },
+      "shadows": { "hue": 195.0, "saturation": 0.02 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 40.0, "saturation": 0.04 },
+      "highlights": { "hue": 38.0, "saturation": 0.02 },
       "balance": 0.0
     },
     "grain": {
       "enabled": true,
-      "amount": 0.15,
-      "size": 0.4,
-      "kind": "cubic"
+      "amount": 0.18,
+      "size": 0.36,
+      "kind": "tabular"
+    },
+    "halation": {
+      "enabled": true,
+      "amount": 0.14,
+      "radius": 0.35,
+      "threshold": 0.90
     }
   }
 }

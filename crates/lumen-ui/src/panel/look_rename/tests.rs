@@ -100,6 +100,7 @@ fn named(name: &str) -> LookLut {
     LookLut {
         lut: LutChoice::Named(name.into()),
         strength: 0.8,
+        preserve_luminance: false,
     }
 }
 

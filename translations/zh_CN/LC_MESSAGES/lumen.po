@@ -9109,3 +9109,27 @@ msgstr ""
 #: crates/lumen-ui/src/keys.rs:440
 msgid "Brush flow / patch opacity, less and more"
 msgstr ""
+
+#: crates/lumen-slint/ui/panel/assets.slint:360
+msgid "Preserve luminance"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/assets.slint:374
+msgid "Export .cube LUT..."
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/edit.slint:842
+msgid "Halation"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/edit.slint:855
+msgid "Halation radius"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/edit.slint:868
+msgid "Halation threshold"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/assets.rs:2496
+msgid "Export .cube LUT"
+msgstr ""

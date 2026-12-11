@@ -3,6 +3,7 @@
   "name": "Muted Slide",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -11,43 +12,46 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
-        "contrast": 1.1,
-        "highlights": -0.35,
-        "shadows": -0.1,
+        "contrast": 1.10,
+        "highlights": -0.32,
+        "shadows": -0.08,
         "whites": 0.0,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": -0.45,
+      "saturation": -0.42,
       "vibrance": 0.0
     },
     "curves": {
       "enabled": true,
       "parametric": {
-        "highlights": -0.25,
-        "lights": 0.05,
+        "highlights": -0.22,
+        "lights": 0.04,
         "darks": -0.05,
-        "shadows": -0.05,
+        "shadows": -0.04,
         "splits": [0.25, 0.5, 0.75]
-      }
+      },
+      "rgb": [[0.0, 0.01], [0.15, 0.135], [0.5, 0.50], [0.85, 0.87], [1.0, 0.99]],
+      "blue_yellow": [[0.0, 0.512], [0.5, 0.50], [1.0, 0.492]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, -4.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [-0.25, -0.2, -0.15, -0.1, -0.05, -0.15, -0.15, -0.25],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [-2.0, 0.0, -5.0, 8.0, -6.0, -6.0, 0.0, -2.0],
+      "saturation": [-0.24, -0.20, -0.16, -0.14, -0.10, -0.16, -0.16, -0.24],
+      "luminance": [-0.14, 0.0, -0.02, -0.12, -0.08, -0.14, -0.10, -0.10]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 200.0, "saturation": 0.03 },
+      "shadows": { "hue": 205.0, "saturation": 0.025 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 55.0, "saturation": 0.015 },
+      "highlights": { "hue": 52.0, "saturation": 0.015 },
       "balance": 0.0
     }
   }

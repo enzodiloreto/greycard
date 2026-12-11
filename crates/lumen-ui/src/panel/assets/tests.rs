@@ -2306,6 +2306,7 @@ fn the_look_list_sets_a_fitted_look_aside_under_the_profiles_curve() {
         let look = LookLut {
             lut: LutChoice::Named(chosen.into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         show_looks(&state.borrow(), &look, &app);
         let off = |name: &str| {

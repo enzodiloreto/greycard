@@ -3,6 +3,7 @@
   "name": "Forte Chrome",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -11,43 +12,46 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
         "contrast": 1.18,
-        "highlights": 0.1,
-        "shadows": -0.15,
-        "whites": 0.05,
+        "highlights": 0.06,
+        "shadows": -0.14,
+        "whites": 0.04,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": 0.3,
-      "vibrance": 0.2
+      "saturation": 0.34,
+      "vibrance": 0.24
     },
     "curves": {
       "enabled": true,
       "parametric": {
-        "highlights": 0.1,
+        "highlights": 0.08,
         "lights": 0.05,
         "darks": -0.08,
-        "shadows": -0.12,
+        "shadows": -0.10,
         "splits": [0.25, 0.5, 0.75]
-      }
+      },
+      "red_green": [[0.0, 0.506], [0.5, 0.502], [1.0, 0.5]],
+      "blue_yellow": [[0.0, 0.514], [0.5, 0.498], [1.0, 0.490]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [0.25, 0.15, 0.05, 0.2, 0.2, 0.25, 0.15, 0.2],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [-4.0, -2.0, -4.0, 8.0, -4.0, -6.0, 4.0, -4.0],
+      "saturation": [0.24, 0.12, 0.08, 0.20, 0.18, 0.24, 0.14, 0.18],
+      "luminance": [-0.18, -0.02, -0.04, -0.16, -0.12, -0.22, -0.14, -0.12]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 230.0, "saturation": 0.02 },
+      "shadows": { "hue": 235.0, "saturation": 0.02 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 45.0, "saturation": 0.02 },
+      "highlights": { "hue": 42.0, "saturation": 0.02 },
       "balance": 0.0
     }
   }

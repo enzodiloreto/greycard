@@ -753,6 +753,9 @@ export component GrainSection inherits Section {
     in-out property <float> grain-size;
     in-out property <float> grain-roughness;
     in-out property <string> grain-kind;
+    in-out property <float> halation-amount;
+    in-out property <float> halation-radius;
+    in-out property <float> halation-threshold;
     // A mask's own Grain names the mask it is under, as the other
     // sections of its look do; empty for the picture's. A mask's is an
     // Amount alone, -100 to +100, added to the picture's under the
@@ -833,6 +836,43 @@ export component GrainSection inherits Section {
         equal-width: true;
         current <=> root.grain-kind;
         selected(k) => { root.view-changed(); }
+    }
+    if !root.local: Rectangle { height: Theme.space-1; }
+    if !root.local: halation-amount-slider := EditSlider {
+        label: @tr("Halation");
+        minimum: 0;
+        maximum: 1;
+        default: 0;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.halation-amount;
+        scale: 100;
+        text: round(root.halation-amount * 100) + "%";
+        changed(v) => { root.view-changed(); }
+    }
+    if !root.local && root.halation-amount > 0: halation-radius-slider := EditSlider {
+        label: @tr("Halation radius");
+        minimum: 0;
+        maximum: 1;
+        default: 0.35;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.halation-radius;
+        scale: 100;
+        text: round(root.halation-radius * 100) + "";
+        changed(v) => { root.view-changed(); }
+    }
+    if !root.local && root.halation-amount > 0: halation-threshold-slider := EditSlider {
+        label: @tr("Halation threshold");
+        minimum: 0.5;
+        maximum: 0.99;
+        default: 0.80;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.halation-threshold;
+        scale: 100;
+        text: round(root.halation-threshold * 100) + "%";
+        changed(v) => { root.view-changed(); }
     }
 }
 

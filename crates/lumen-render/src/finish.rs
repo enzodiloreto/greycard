@@ -88,6 +88,9 @@ pub struct Baked {
     /// ([`lumen_edit::Grain::acting`]). The grain itself comes in by
     /// the pixel ([`finish_pixel_with`]).
     pub grain: f32,
+    /// Global only: optical highlight halation applied in display-linear
+    /// working RGB right before grain and output encoding.
+    pub halation: lumen_edit::Halation,
 }
 
 /// What the finish is handed. A raw's develop is a scene, which the
@@ -370,6 +373,7 @@ impl Baked {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: look.grain.acting(),
+            halation: lumen_edit::Halation::default(),
         }
     }
 
@@ -387,6 +391,7 @@ impl Baked {
             output_sharpen: edit.output_sharpen,
             vignette_shown: edit.vignette.on_display(),
             grain: edit.grain.acting(),
+            halation: edit.halation,
             ..Self::of(&edit.look())
         }
     }
@@ -2930,6 +2935,80 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
     let w = image.width;
     let h = image.height;
     let mut out = vec![T::default(); w * h * N];
+    // Optical highlight halation is a spatial blur over the display-linear
+    // frame right before grain + output encoding; only allocated when enabled.
+    if !global.halation.is_off() {
+        let mut display = vec![[0.0f32; 3]; w * h];
+        let mut shares = vec![1.0f32; if grain_shared { w * h } else { 0 }];
+        let step = if need_ref || need_mean {
+            band.max(1)
+        } else {
+            h.max(1)
+        };
+        for y0 in (0..h).step_by(step) {
+            let y1 = (y0 + step).min(h);
+            let bref = BandRef::build(image, source, y0, y1, reach, need_ref, need_wide, need_mean);
+            let disp_slice = &mut display[y0 * w..y1 * w];
+            let in_slice = &image.data[y0 * w * 3..y1 * w * 3];
+            if grain_shared {
+                let share_slice = &mut shares[y0 * w..y1 * w];
+                disp_slice
+                    .par_chunks_mut(w)
+                    .zip(share_slice.par_chunks_mut(w))
+                    .zip(in_slice.par_chunks(w * 3))
+                    .enumerate()
+                    .for_each(|(dy, ((row_d, row_s), row_in))| {
+                        let y = y0 + dy;
+                        let mut on = Vec::with_capacity(locals.len());
+                        for (x, ((d, s), px)) in row_d
+                            .iter_mut()
+                            .zip(row_s.iter_mut())
+                            .zip(row_in.as_chunks::<3>().0)
+                            .enumerate()
+                        {
+                            let (c, _, share) = display_at(x, y, px, &bref, &mut on);
+                            *d = c;
+                            *s = share;
+                        }
+                    });
+            } else {
+                disp_slice
+                    .par_chunks_mut(w)
+                    .zip(in_slice.par_chunks(w * 3))
+                    .enumerate()
+                    .for_each(|(dy, (row_d, row_in))| {
+                        let y = y0 + dy;
+                        let mut on = Vec::with_capacity(locals.len());
+                        for (x, (d, px)) in
+                            row_d.iter_mut().zip(row_in.as_chunks::<3>().0).enumerate()
+                        {
+                            let (c, _, _) = display_at(x, y, px, &bref, &mut on);
+                            *d = c;
+                        }
+                    });
+            }
+        }
+        crate::halation::apply_in_place(&mut display, w, h, global.halation);
+        out.par_chunks_mut(w * N)
+            .zip(display.par_chunks(w))
+            .enumerate()
+            .for_each(|(y, (row_out, row_d))| {
+                for (x, (o, &c)) in row_out
+                    .as_chunks_mut::<N>()
+                    .0
+                    .iter_mut()
+                    .zip(row_d)
+                    .enumerate()
+                {
+                    let mut grain = frame(x, y).1;
+                    if grain_shared {
+                        grain = grain_scaled(grain, shares[y * w + x]);
+                    }
+                    *o = encode(finish_pixel_output(c, global, grain, to_out), x, y);
+                }
+            });
+        return out;
+    }
     // The picture's sharpen and the masks' shares of it, their terms,
     // and whether a mask's share makes each pixel's amounts its own.
     // Held at zero under AgX's rail, as before the gamut op.
@@ -3568,6 +3647,7 @@ mod tests {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: 0.0,
+            halation: lumen_edit::Halation::default(),
         };
         finish_pixel(px, &global, &[], m)
     }
@@ -3598,6 +3678,7 @@ mod tests {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: 0.0,
+            halation: lumen_edit::Halation::default(),
         }
     }
 
@@ -4722,6 +4803,7 @@ mod tests {
                 output_sharpen: OutputSharpen::default(),
                 vignette_shown: false,
                 grain: 0.0,
+                halation: lumen_edit::Halation::default(),
             };
             let mut last = -1.0;
             for i in 0..=1400 {
@@ -5407,6 +5489,7 @@ mod tests {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: 0.0,
+            halation: lumen_edit::Halation::default(),
         };
         let g = guide.map(|g| (g.at(x as f32 + 0.5, y as f32 + 0.5), g.range));
         let px = image.pixel(x, y);
@@ -6512,6 +6595,7 @@ mod tests {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: 0.0,
+            halation: lumen_edit::Halation::default(),
         };
         let m = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let out = finish_pixel(px, &global, &[], &m);
@@ -6560,6 +6644,7 @@ mod tests {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: 0.0,
+            halation: lumen_edit::Halation::default(),
         };
         let bare = Baked {
             tint: idle,
@@ -6650,6 +6735,7 @@ mod tests {
             output_sharpen: OutputSharpen::default(),
             vignette_shown: false,
             grain: 0.0,
+            halation: lumen_edit::Halation::default(),
         };
         let local = Baked {
             tint,

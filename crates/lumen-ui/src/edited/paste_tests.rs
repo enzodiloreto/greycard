@@ -355,6 +355,7 @@ fn a_tile_is_marked_while_its_picture_is_behind_its_edit_and_where_it_failed() {
         e.look_lut = lumen_edit::LookLut {
             lut: lumen_edit::look::LutChoice::Named("Not here at all".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         st.sidecars[2].record(e);
         assert!(crate::sidecars::save_sidecar(&mut st, 2));
@@ -660,6 +661,7 @@ fn the_open_frame_s_keep_that_cannot_be_made_wears_the_warning() {
     lost.look_lut = lumen_edit::LookLut {
         lut: lumen_edit::look::LutChoice::Named("Not here at all".into()),
         strength: 1.0,
+        preserve_luminance: false,
     };
     // Opened under `edit`, its develop landed, then saved: the keep
     // finds the develop of the edit saved in hand.

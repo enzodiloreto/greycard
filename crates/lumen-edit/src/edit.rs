@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use lumen_core::develop::DevelopSettings;
 use lumen_core::develop::denoise::{DenoiseOptions, Strength};
 
+use crate::halation;
 use crate::{
     BlackWhite, Camera, Color, Curves, Demosaic, Detail, DisplayCurve, Geometry, Grading, Lens,
     Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen, Result, Sharpen, Tint,
@@ -83,6 +84,11 @@ pub struct Edit {
     pub vignette: vignette::Vignette,
     /// The grain over the frame as shown.
     pub grain: grain::Grain,
+    /// Optical highlight halation (red-orange scatter around bright
+    /// highlights). Left out of sidecars when off so existing sidecars and
+    /// develop keys remain unchanged.
+    #[serde(default, skip_serializing_if = "halation::Halation::is_off")]
+    pub halation: halation::Halation,
     #[serde(deserialize_with = "crate::meta::newer_loose")]
     pub demosaic: Demosaic,
     /// The learned highlight fill, by the name of the version the edit
@@ -669,6 +675,7 @@ impl Default for Edit {
             geometry: Geometry::default(),
             vignette: vignette::Vignette::default(),
             grain: grain::Grain::default(),
+            halation: halation::Halation::default(),
             adjustments: Vec::new(),
             demosaic: Demosaic::default(),
             highlight_fill: None,

@@ -859,6 +859,7 @@ mod tests {
             bright.look_lut = lumen_edit::LookLut {
                 lut: lumen_edit::look::LutChoice::Named("Not here at all".into()),
                 strength: 1.0,
+                preserve_luminance: false,
             };
             rig.save(&bright, 0);
             rig.kept();

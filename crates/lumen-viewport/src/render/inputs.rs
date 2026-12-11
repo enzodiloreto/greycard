@@ -155,6 +155,7 @@ impl Renderer {
     /// scopes bin, so a change is a new picture to them.
     pub fn set_look(&mut self, look: Option<&lut::Look>) {
         let was = self.look.params;
+        let was_preserve = self.look.max[3];
         match look {
             Some(look) => {
                 let table = &look.lut;
@@ -181,7 +182,9 @@ impl Renderer {
                 let mut min = pad(table.domain_min);
                 min[3] = if look.is_grey() { 1.0 } else { 0.0 };
                 self.look.min = min;
-                self.look.max = pad(table.domain_max);
+                let mut max = pad(table.domain_max);
+                max[3] = if look.preserve_luminance { 1.0 } else { 0.0 };
+                self.look.max = max;
                 self.look.to_lut = row(look.to_lut());
                 self.look.from_lut = row(look.from_lut());
             }
@@ -199,9 +202,10 @@ impl Renderer {
                     self.look.of = None;
                 }
                 self.look.params = [0.0, 2.0, 0.0, 0.0];
+                self.look.max[3] = 0.0;
             }
         }
-        if was != self.look.params {
+        if was != self.look.params || was_preserve != self.look.max[3] {
             self.scopes.output_changed();
             self.redraw = true;
         }

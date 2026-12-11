@@ -454,6 +454,10 @@ pub(crate) struct Develop {
     /// The presets, as the store lists them, and the store.
     pub(crate) presets: Vec<Entry>,
     pub(crate) preset_store: Option<preset::Store>,
+    /// Pre-preset edit snapshot for the live `0%–200%` Preset Amount slider.
+    pub(crate) preset_base: Option<(lumen_edit::Preset, lumen_edit::Edit)>,
+    /// Non-destructive live hover preview edit when resting over a preset row.
+    pub(crate) preset_preview: Option<lumen_edit::Edit>,
     /// The favorite presets and the list's folded sections, as the
     /// settings keep them (`panel::preset_list`).
     pub(crate) preset_favorites: Vec<String>,

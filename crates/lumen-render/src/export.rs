@@ -2049,6 +2049,7 @@ mod tests {
                 look_lut: LookLut {
                     lut: look.map_or(LutChoice::None, |n| LutChoice::Named(n.into())),
                     strength: 1.0,
+                    preserve_luminance: false,
                 },
                 ..Default::default()
             };

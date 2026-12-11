@@ -3,53 +3,63 @@
   "name": "Backlight-N",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
     "mixer",
-    "grading"
+    "grading",
+    "grain"
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
-        "contrast": 0.9,
-        "highlights": -0.15,
-        "shadows": 0.25,
+        "contrast": 0.92,
+        "highlights": -0.16,
+        "shadows": 0.24,
         "whites": -0.05,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": -0.05,
-      "vibrance": 0.15
+      "saturation": -0.04,
+      "vibrance": 0.14
     },
     "curves": {
       "enabled": true,
       "parametric": {
-        "highlights": -0.1,
-        "lights": 0.05,
-        "darks": 0.08,
-        "shadows": 0.15,
+        "highlights": -0.10,
+        "lights": 0.04,
+        "darks": 0.06,
+        "shadows": 0.12,
         "splits": [0.25, 0.5, 0.75]
       },
-      "rgb": [[0.0, 0.03], [1.0, 1.0]]
+      "rgb": [[0.0, 0.02], [0.14, 0.135], [0.5, 0.515], [0.88, 0.90], [1.0, 0.99]],
+      "blue_yellow": [[0.0, 0.504], [0.5, 0.494], [1.0, 0.476]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [0.05, 0.08, 0.03, 0.0, -0.05, -0.1, 0.0, 0.03],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [3.0, 1.0, -5.0, 8.0, -4.0, -5.0, 0.0, 2.0],
+      "saturation": [0.04, 0.06, 0.02, -0.06, -0.06, -0.10, -0.04, 0.02],
+      "luminance": [-0.06, 0.04, 0.02, -0.08, -0.04, -0.08, -0.04, -0.02]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 35.0, "saturation": 0.04 },
+      "shadows": { "hue": 35.0, "saturation": 0.03 },
       "midtones": { "hue": 40.0, "saturation": 0.02 },
-      "highlights": { "hue": 45.0, "saturation": 0.03 },
-      "balance": 0.0
+      "highlights": { "hue": 46.0, "saturation": 0.04 },
+      "balance": 0.05
+    },
+    "halation": {
+      "enabled": true,
+      "amount": 0.16,
+      "radius": 0.40,
+      "threshold": 0.90
     }
   }
 }

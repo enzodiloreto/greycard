@@ -3,6 +3,7 @@
   "name": "Astia",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -12,50 +13,53 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
         "contrast": 0.98,
-        "highlights": -0.35,
-        "shadows": -0.05,
-        "whites": -0.08,
+        "highlights": -0.32,
+        "shadows": -0.04,
+        "whites": -0.06,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": 0.05,
+      "saturation": 0.04,
       "vibrance": 0.08
     },
     "curves": {
       "enabled": true,
       "parametric": {
-        "highlights": -0.25,
+        "highlights": -0.22,
         "lights": 0.02,
         "darks": -0.02,
-        "shadows": -0.03,
+        "shadows": -0.02,
         "splits": [0.25, 0.5, 0.75]
-      }
+      },
+      "rgb": [[0.0, 0.008], [0.15, 0.145], [0.5, 0.505], [0.85, 0.875], [1.0, 0.99]],
+      "blue_yellow": [[0.0, 0.506], [0.5, 0.50], [1.0, 0.494]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [-0.05, -0.08, 0.0, 0.08, 0.05, 0.1, 0.0, -0.03],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [2.0, 1.0, -3.0, 5.0, -4.0, -4.0, 0.0, 2.0],
+      "saturation": [-0.04, -0.06, 0.0, 0.06, 0.04, 0.08, 0.0, -0.02],
+      "luminance": [-0.08, 0.05, 0.02, -0.08, -0.04, -0.10, -0.06, -0.02]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 200.0, "saturation": 0.015 },
+      "shadows": { "hue": 202.0, "saturation": 0.015 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 55.0, "saturation": 0.015 },
+      "highlights": { "hue": 52.0, "saturation": 0.015 },
       "balance": 0.0
     },
     "grain": {
       "enabled": true,
       "amount": 0.08,
-      "size": 0.3,
-      "kind": "cubic"
+      "size": 0.25,
+      "kind": "tabular"
     }
   }
 }

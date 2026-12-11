@@ -458,6 +458,7 @@ mod tests {
             let look = LookLut {
                 lut: LutChoice::Named("Film/Kodak/Portra".into()),
                 strength: 1.0,
+                preserve_luminance: false,
             };
             look_under_in(&dir, &look, curve).map(|l| l.lut.data[0])
         };
@@ -466,6 +467,7 @@ mod tests {
         let look = LookLut {
             lut: LutChoice::Named("Film/Kodak/Portra".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         assert!(is_there_in(&dir, &look));
         lumen_core::testing::remove_dir_retry(&dir);
@@ -678,6 +680,7 @@ mod tests {
             let look = LookLut {
                 lut: LutChoice::Named(name.into()),
                 strength: 1.0,
+                preserve_luminance: false,
             };
             look_under_in(&dir, &look, curve).map(|l| l.lut.data[0])
         };
@@ -693,6 +696,7 @@ mod tests {
         let named = |name: &str| LookLut {
             lut: LutChoice::Named(name.into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         assert!(is_there_in(&dir, &named("R6")));
         assert!(is_there_in(&dir, &named("Film")));

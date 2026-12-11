@@ -3,6 +3,7 @@
   "name": "Smoky Color-S",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -12,14 +13,15 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
-        "contrast": 0.94,
-        "highlights": -0.3,
+        "contrast": 0.95,
+        "highlights": -0.28,
         "shadows": 0.08,
-        "whites": -0.12,
+        "whites": -0.10,
         "blacks": 0.0
       }
     },
@@ -31,32 +33,33 @@
     "curves": {
       "enabled": true,
       "parametric": {
-        "highlights": -0.2,
+        "highlights": -0.18,
         "lights": 0.0,
-        "darks": 0.03,
-        "shadows": 0.06,
+        "darks": 0.02,
+        "shadows": 0.05,
         "splits": [0.25, 0.5, 0.75]
       },
-      "rgb": [[0.0, 0.045], [1.0, 1.0]]
+      "rgb": [[0.0, 0.022], [0.15, 0.145], [0.5, 0.50], [0.88, 0.885], [1.0, 0.98]],
+      "blue_yellow": [[0.0, 0.510], [0.5, 0.502], [1.0, 0.494]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [-0.18, -0.22, -0.1, -0.05, 0.0, 0.05, -0.05, -0.15],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [2.0, 0.0, -4.0, 8.0, -6.0, -6.0, 0.0, 0.0],
+      "saturation": [-0.18, -0.22, -0.12, -0.08, -0.02, 0.04, -0.06, -0.16],
+      "luminance": [-0.10, 0.0, -0.02, -0.10, -0.06, -0.12, -0.08, -0.08]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 210.0, "saturation": 0.02 },
+      "shadows": { "hue": 212.0, "saturation": 0.02 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 50.0, "saturation": 0.015 },
+      "highlights": { "hue": 48.0, "saturation": 0.015 },
       "balance": 0.0
     },
     "grain": {
       "enabled": true,
-      "amount": 0.12,
-      "size": 0.35,
-      "kind": "cubic"
+      "amount": 0.14,
+      "size": 0.34,
+      "kind": "tabular"
     }
   }
 }

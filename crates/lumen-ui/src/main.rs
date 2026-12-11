@@ -1124,6 +1124,8 @@ impl State {
                 encoded_lut_for: None,
                 presets: Vec::new(),
                 preset_store: None,
+                preset_base: None,
+                preset_preview: None,
                 preset_favorites: Vec::new(),
                 preset_folds: Vec::new(),
                 preset_group_asked: None,

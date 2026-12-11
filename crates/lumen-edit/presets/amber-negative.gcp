@@ -3,6 +3,7 @@
   "name": "Nostalgic Neg.",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -12,50 +13,52 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
-        "contrast": 0.92,
-        "highlights": -0.15,
-        "shadows": 0.15,
-        "whites": 0.0,
+        "contrast": 0.94,
+        "highlights": -0.16,
+        "shadows": 0.14,
+        "whites": -0.04,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": -0.08,
-      "vibrance": 0.15
+      "saturation": -0.12,
+      "vibrance": 0.10
     },
     "curves": {
       "enabled": true,
       "parametric": {
         "highlights": -0.08,
-        "lights": 0.03,
+        "lights": 0.02,
         "darks": 0.02,
-        "shadows": 0.1,
+        "shadows": 0.08,
         "splits": [0.25, 0.5, 0.75]
       },
-      "rgb": [[0.0, 0.05], [1.0, 1.0]]
+      "rgb": [[0.0, 0.025], [0.14, 0.13], [0.5, 0.51], [0.88, 0.89], [1.0, 0.98]],
+      "blue_yellow": [[0.0, 0.506], [0.45, 0.492], [1.0, 0.472]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [0.05, 0.12, 0.1, -0.15, -0.2, -0.25, -0.1, -0.05],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [4.0, -2.0, -8.0, 12.0, -6.0, -8.0, 0.0, 2.0],
+      "saturation": [0.02, 0.08, 0.04, -0.18, -0.22, -0.26, -0.14, -0.08],
+      "luminance": [-0.10, 0.03, 0.0, -0.12, -0.08, -0.14, -0.08, -0.06]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 40.0, "saturation": 0.06 },
-      "midtones": { "hue": 45.0, "saturation": 0.03 },
-      "highlights": { "hue": 50.0, "saturation": 0.05 },
-      "balance": -0.1
+      "shadows": { "hue": 38.0, "saturation": 0.04 },
+      "midtones": { "hue": 42.0, "saturation": 0.03 },
+      "highlights": { "hue": 48.0, "saturation": 0.05 },
+      "balance": -0.05
     },
     "grain": {
       "enabled": true,
-      "amount": 0.22,
-      "size": 0.45,
+      "amount": 0.24,
+      "size": 0.44,
       "kind": "cubic"
     }
   }

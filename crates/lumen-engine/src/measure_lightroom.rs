@@ -373,6 +373,7 @@ pub(crate) fn look_for(
                 &LookLut {
                     lut: LutChoice::Named(name.clone()),
                     strength: 1.0,
+                    preserve_luminance: false,
                 },
                 curve,
             )
@@ -1286,6 +1287,7 @@ fn frame(
         edit.look_lut = LookLut {
             lut: LutChoice::Named(look.clone()),
             strength: 1.0,
+            preserve_luminance: false,
         };
     }
     let export = match read_export(&pair.export) {

@@ -60,6 +60,7 @@ fn finishes() -> Vec<(Edit, finish::Source)> {
                         LutChoice::None
                     },
                     strength: 1.0,
+                    preserve_luminance: false,
                 },
                 ..Default::default()
             };

@@ -819,6 +819,7 @@ mod tests {
         let named = |n: &str| lumen_edit::look::LookLut {
             lut: lumen_edit::look::LutChoice::Named(n.into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         {
             let mut e = st.sidecars[1].current().clone();
@@ -863,6 +864,7 @@ mod tests {
                             if i == 1 { "Mono" } else { "Neon" }.into(),
                         ),
                         strength: 1.0,
+                        preserve_luminance: false,
                     }
                 }
                 sidecar.record(e);
@@ -972,6 +974,7 @@ mod tests {
             st.develop.edit.look_lut = lumen_edit::look::LookLut {
                 lut: lumen_edit::look::LutChoice::Named("Neon".into()),
                 strength: 1.0,
+                preserve_luminance: false,
             };
             let look = st.develop.edit.look_lut.clone();
             {

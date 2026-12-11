@@ -110,6 +110,7 @@ fn a_renamed_look_makes_its_run_again_parents_and_all() {
         e.look_lut = LookLut {
             lut: LutChoice::Named(name.into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         e
     };
@@ -343,6 +344,7 @@ fn a_renamed_look_makes_again_only_what_was_made_from_it() {
         e.look_lut = LookLut {
             lut: LutChoice::Named(name.into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         e
     };

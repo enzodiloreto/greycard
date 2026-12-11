@@ -1296,6 +1296,7 @@ mod tests {
         edit.look_lut = LookLut {
             lut: LutChoice::Named("Fitted".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         assert!(look_missing(&edit, &stores), "no table for per channel");
         edit.camera.tone_curve = true;
@@ -1696,6 +1697,7 @@ mod tests {
         lost.look_lut = lumen_edit::LookLut {
             lut: lumen_edit::look::LutChoice::Named("Not here at all".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         for f in [&a, &b] {
             save(&f.path, &lost);
@@ -1827,6 +1829,7 @@ mod tests {
         lost.look_lut = lumen_edit::LookLut {
             lut: lumen_edit::look::LutChoice::Named("Not here at all".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         lumen_edit::Sidecar {
             line: lumen_edit::Line::of(lost, 0).unwrap(),

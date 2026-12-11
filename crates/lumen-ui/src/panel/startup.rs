@@ -1672,9 +1672,10 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                         renderer,
                     );
                     renderer.set_look(look.as_ref());
+                    let view_edit = st.develop.preset_preview.as_ref().unwrap_or(&edit);
                     let view = develop_view(
                         &app,
-                        &edit,
+                        view_edit,
                         Drawn {
                             zoom,
                             center: st.develop.center,
@@ -2977,6 +2978,7 @@ pub(crate) fn develop_view(app: &App, edit: &Edit, d: Drawn) -> View {
         display_curve,
         vignette,
         grain,
+        halation,
         output_sharpen,
         ..
     } = View::with_look(edit);
@@ -2995,6 +2997,7 @@ pub(crate) fn develop_view(app: &App, edit: &Edit, d: Drawn) -> View {
         curves,
         vignette,
         grain,
+        halation,
         output_sharpen,
         matrix: edit.geometry.matrix(),
         persp: edit.geometry.perspective(sw, sh),

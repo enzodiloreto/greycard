@@ -260,6 +260,7 @@ fn load(dirs: &[PathBuf], store: Option<&Path>) -> Result<(Vec<Frame>, usize)> {
                         let look = LookLut {
                             lut: LutChoice::Named(name.clone()),
                             strength: 1.0,
+                            preserve_luminance: false,
                         };
                         lumen_edit_io::looks::look_under_in(store, &look, curve)
                             .filter(|l| !l.is_off())

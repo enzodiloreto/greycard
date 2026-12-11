@@ -90,6 +90,10 @@ pub struct LookLut {
     pub lut: LutChoice,
     /// 0 for none of the table, 1 for the whole of it.
     pub strength: f32,
+    /// When true, preserve the pre-LUT linear luminance so the LUT shifts
+    /// color/hue without crushing shadows or blowing highlights.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preserve_luminance: bool,
 }
 
 impl Default for LookLut {
@@ -99,6 +103,7 @@ impl Default for LookLut {
             // A look chosen is a look wanted; the slider is there to
             // take it back, not to have to be found first.
             strength: 1.0,
+            preserve_luminance: false,
         }
     }
 }
@@ -143,7 +148,9 @@ impl LookLut {
         let LutChoice::Named(name) = &self.lut else {
             return None;
         };
-        loader.look(name, self.strength, curve)
+        loader
+            .look(name, self.strength, curve)
+            .map(|l| l.with_preserve_luminance(self.preserve_luminance))
     }
 }
 
@@ -1868,6 +1875,7 @@ mod tests {
             look_lut: LookLut {
                 lut: LutChoice::Named("Slide Warm".into()),
                 strength: 0.6,
+                preserve_luminance: false,
             },
             ..crate::Edit::default()
         };
@@ -1888,6 +1896,7 @@ mod tests {
             look_lut: LookLut {
                 lut: LutChoice::Named("Slide Warm".into()),
                 strength: 0.4,
+                preserve_luminance: false,
             },
             ..crate::Edit::default()
         };

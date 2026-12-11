@@ -3,6 +3,7 @@
   "name": "Bloom",
   "sections": [
     "light",
+    "display-curve",
     "color",
     "black-and-white",
     "curves",
@@ -11,20 +12,21 @@
   ],
   "edit": {
     "version": 3,
+    "display_curve": "agx",
     "light": {
       "enabled": true,
       "exposure": 0.0,
       "tone": {
         "contrast": 0.96,
-        "highlights": -0.2,
-        "shadows": 0.22,
+        "highlights": -0.20,
+        "shadows": 0.20,
         "whites": -0.05,
         "blacks": 0.0
       }
     },
     "color": {
       "enabled": true,
-      "saturation": 0.05,
+      "saturation": 0.04,
       "vibrance": 0.12
     },
     "curves": {
@@ -32,22 +34,24 @@
       "parametric": {
         "highlights": -0.15,
         "lights": 0.03,
-        "darks": 0.06,
-        "shadows": 0.12,
+        "darks": 0.05,
+        "shadows": 0.10,
         "splits": [0.25, 0.5, 0.75]
-      }
+      },
+      "rgb": [[0.0, 0.012], [0.14, 0.135], [0.5, 0.51], [0.88, 0.895], [1.0, 0.99]],
+      "blue_yellow": [[0.0, 0.510], [0.5, 0.502], [1.0, 0.504]]
     },
     "mixer": {
       "enabled": true,
-      "hue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-      "saturation": [0.0, 0.03, 0.05, 0.12, 0.1, 0.18, 0.05, 0.05],
-      "luminance": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      "hue": [2.0, 0.0, -4.0, 6.0, -6.0, -5.0, 2.0, 0.0],
+      "saturation": [0.0, 0.02, 0.04, 0.10, 0.08, 0.16, 0.04, 0.04],
+      "luminance": [-0.06, 0.03, 0.02, -0.08, -0.04, -0.10, -0.06, -0.04]
     },
     "grading": {
       "enabled": true,
-      "shadows": { "hue": 220.0, "saturation": 0.035 },
+      "shadows": { "hue": 218.0, "saturation": 0.025 },
       "midtones": { "hue": 0.0, "saturation": 0.0 },
-      "highlights": { "hue": 200.0, "saturation": 0.02 },
+      "highlights": { "hue": 200.0, "saturation": 0.015 },
       "balance": 0.0
     }
   }

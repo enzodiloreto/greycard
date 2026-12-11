@@ -245,6 +245,7 @@ mod tests {
         edit.look_lut = LookLut {
             lut: LutChoice::Named("Fitted".into()),
             strength: 1.0,
+            preserve_luminance: false,
         };
         let missing = develop_key_in(&edit, Some(&looks), Some(&profiles), None);
         assert_ne!(plain, missing, "the name is in the edit");

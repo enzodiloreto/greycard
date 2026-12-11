@@ -438,6 +438,7 @@ pub(crate) fn tree(edit: &Edit) -> Value {
         geometry => geometry_tree,
         vignette => vignette_tree,
         grain => grain_tree,
+        halation => halation_tree,
         demosaic => en_of(demosaic_enum),
         highlight_fill,
         camera => camera_tree,
@@ -631,7 +632,20 @@ fn look_lut_tree(l: &LookLut) -> Value {
     take!(l, LookLut {
         lut => en_of(lut_choice_enum),
         strength,
+        preserve_luminance,
     })
+}
+
+fn halation_tree(h: &crate::Halation) -> Value {
+    take!(
+        h,
+        crate::Halation {
+            enabled,
+            amount,
+            radius,
+            threshold,
+        }
+    )
 }
 
 fn lens_tree(l: &Lens) -> Value {

@@ -59,6 +59,28 @@ pub fn choose_open(
     );
 }
 
+/// Ask the desktop for a file path to save to: `start` is the folder,
+/// `name` is the suggested filename, and `filter` is a label + globs.
+pub fn choose_save(
+    title: impl Into<String>,
+    start: PathBuf,
+    name: impl Into<String>,
+    filter: (String, Vec<String>),
+    done: impl FnOnce(Result<Option<PathBuf>>) + Send + 'static,
+) {
+    ask(
+        Ask {
+            title: title.into(),
+            folder: start,
+            name: Some(name.into()),
+            filter,
+            directory: false,
+            multiple: false,
+        },
+        move |picked| done(picked.map(|p| p.into_iter().next())),
+    );
+}
+
 /// Ask for files to open, the same way, as many as the user picks:
 /// `done` gets them, none when the user canceled.
 pub fn choose_open_many(

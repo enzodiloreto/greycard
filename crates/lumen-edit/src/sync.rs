@@ -5837,6 +5837,7 @@ mod tests {
             look_lut: LookLut {
                 lut: LutChoice::Named(look.into()),
                 strength: 1.0,
+                preserve_luminance: false,
             },
             ..exposed(stops)
         };
@@ -5910,6 +5911,7 @@ mod tests {
             look_lut: LookLut {
                 lut: LutChoice::Named(look.into()),
                 strength: 1.0,
+                preserve_luminance: false,
             },
             ..exposed(stops)
         };

@@ -2022,6 +2022,9 @@ export component App inherits Window {
     // Whether a drag on the chosen shape's body is moving it.
     out property <bool> mask-body-moving: view.mask-body-moving;
     in-out property <float> grain-amount: 0;
+    in-out property <float> halation-amount: 0;
+    in-out property <float> halation-radius: 0.35;
+    in-out property <float> halation-threshold: 0.80;
     in-out property <float> grain-size: 0.5;
     in-out property <float> grain-roughness: 0.5;
     in-out property <string> grain-kind: "Cubic";
@@ -2495,6 +2498,12 @@ export component App inherits Window {
     // warning when the chosen table is not there or will not read.
     in-out property <string> look-name: "none";
     in-out property <float> look-strength: 1.0;
+    in-out property <bool> look-preserve-luminance: false;
+    callback look-export-cube();
+    in-out property <float> preset-amount: 1.0;
+    in-out property <bool> preset-amount-active: false;
+    callback preset-amount-changed(float);
+    callback preset-hovered(int);
     in property <[LookRow]> look-rows;
     /// The chosen table is off for this picture: what it was fitted
     /// under, and the refit's button when the camera match fitted it.
@@ -4984,6 +4993,9 @@ export component App inherits Window {
                                     rows: root.preset-menu-rows;
                                     active-preset: root.active-preset;
                                     picker-shown <=> root.preset-picker-shown;
+                                    preset-amount <=> root.preset-amount;
+                                    preset-amount-active: root.preset-amount-active;
+                                    preset-amount-changed(v) => { root.preset-amount-changed(v); }
                                     menu-opening => { keys.focus(); }
                                     preset-palette-open => { root.preset-palette-open = true; }
                                     preset-save-open => { root.preset-save-open(); }
@@ -5001,6 +5013,8 @@ export component App inherits Window {
                                     collapsed-look <=> root.collapsed-look;
                                     look-name <=> root.look-name;
                                     look-strength <=> root.look-strength;
+                                    look-preserve-luminance <=> root.look-preserve-luminance;
+                                    look-export-cube => { root.look-export-cube(); }
                                     look-rows: root.look-rows;
                                     look-mismatch: root.look-mismatch;
                                     look-refit: root.look-refit;
@@ -5557,6 +5571,9 @@ export component App inherits Window {
                                     grain-size <=> root.grain-size;
                                     grain-roughness <=> root.grain-roughness;
                                     grain-kind <=> root.grain-kind;
+                                    halation-amount <=> root.halation-amount;
+                                    halation-radius <=> root.halation-radius;
+                                    halation-threshold <=> root.halation-threshold;
                                     view-changed => { root.view-changed(); }
                                 }
                                 if section == "proof" && root.shown-tab == "Develop": ProofSection {
@@ -6708,6 +6725,7 @@ export component App inherits Window {
                                 menu-shown => { return root.menu-shown(); }
                                 confirm-remove <=> root.preset-confirm-remove;
                                 preset-applied(a) => { root.preset-applied(a); }
+                                preset-hovered(a) => { root.preset-hovered(a); }
                                 preset-deleted(a) => { root.preset-deleted(a); }
                                 preset-import => { root.preset-import(); }
                                 preset-save-open => { root.preset-save-open(); }

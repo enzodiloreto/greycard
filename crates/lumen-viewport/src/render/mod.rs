@@ -29,6 +29,7 @@ pub mod magnify;
 pub(crate) mod minify;
 mod osharp;
 pub use lend::STAND_IN_SIDE;
+mod halation;
 mod peaking;
 pub mod reduce;
 #[cfg(test)]
@@ -175,6 +176,7 @@ pub struct View {
     pub weigh_share: bool,
     pub vignette: Vignette,
     pub grain: Grain,
+    pub halation: lumen_edit::Halation,
     /// The unsharp mask on the finished picture, its radius in the
     /// window's pixels under 1:1 and the full-size picture's past it
     /// (`osharp`).
@@ -266,6 +268,7 @@ impl View {
             weigh_share: false,
             vignette: Vignette::default(),
             grain: Grain::default(),
+            halation: lumen_edit::Halation::default(),
             output_sharpen: OutputSharpen::default(),
             warn: Warn::default(),
             peaking: None,
@@ -293,6 +296,7 @@ impl View {
             display_curve: edit.display_curve,
             vignette: edit.vignette,
             grain: edit.grain,
+            halation: edit.halation,
             output_sharpen: edit.output_sharpen,
             ..View::blank()
         }
@@ -396,6 +400,8 @@ pub struct Renderer {
     redraw: bool,
     /// The peaking passes, made the first time peaking is on.
     peaking: Option<peaking::Peaking>,
+    /// The halation passes, made the first time halation is on.
+    halation: Option<halation::HalationPass>,
     /// The display table carries the proof's gamut marks.
     gamut_marks: bool,
     /// The most taps a side the view averages over a pixel below 1:1
@@ -759,6 +765,7 @@ impl Renderer {
             drawn: None,
             redraw: true,
             peaking: None,
+            halation: None,
             gamut_marks: false,
             most_taps: minify::MOST_TAPS,
             osharp,

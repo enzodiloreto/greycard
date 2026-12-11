@@ -8449,6 +8449,7 @@ fn case_fields(case: &Case, seen: &mut Moved) {
         // A mark on a copy that waits on the frame's shape, never
         // developed.
         unturned: _,
+        halation: _,
     } = edit;
     light_fields(seen, "light", light, true);
     for c in lumen_edit::DisplayCurve::ALL {

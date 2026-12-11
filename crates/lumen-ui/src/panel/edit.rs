@@ -830,6 +830,13 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
         roughness: read_roughness(app.get_grain_roughness(), base.grain.roughness),
         kind: lumen_edit::grain::Kind::from_name(app.get_grain_kind().as_str()).unwrap_or_default(),
     };
+    let hal_amt = app.get_halation_amount().clamp(0.0, 1.0);
+    edit.halation = lumen_edit::Halation {
+        enabled: hal_amt > 0.0,
+        amount: hal_amt,
+        radius: app.get_halation_radius().clamp(0.0, 1.0),
+        threshold: app.get_halation_threshold().clamp(0.5, 0.99),
+    };
     edit.output_sharpen = lumen_edit::OutputSharpen {
         enabled: app.get_output_sharpen_enabled(),
         amount: app.get_output_sharpen_amount(),
@@ -880,6 +887,7 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
     }
     edit.look_lut.lut = lumen_edit::look::LutChoice::from_name(app.get_look_name().as_str());
     edit.look_lut.strength = app.get_look_strength().clamp(0.0, 1.0);
+    edit.look_lut.preserve_luminance = app.get_look_preserve_luminance();
     edit.retouch.enabled = app.get_retouch_enabled();
     edit
 }
@@ -1117,6 +1125,10 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     app.set_grain_size(edit.grain.size);
     app.set_grain_roughness(edit.grain.roughness);
     app.set_grain_kind(edit.grain.kind.name().into());
+    app.set_halation_amount(edit.halation.effective_amount());
+    app.set_halation_radius(edit.halation.radius);
+    app.set_halation_threshold(edit.halation.threshold);
+    app.set_look_preserve_luminance(edit.look_lut.preserve_luminance);
     app.set_output_sharpen_enabled(edit.output_sharpen.enabled);
     app.set_output_sharpen_amount(edit.output_sharpen.amount);
     app.set_output_sharpen_radius(edit.output_sharpen.radius);
