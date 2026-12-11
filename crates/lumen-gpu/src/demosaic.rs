@@ -604,10 +604,10 @@ impl Context {
         // Two staging buffers for a band's interior, made once for the
         // run, so a band runs while the one before it is unpacked.
         let staging: [wgpu::Buffer; 2] = std::array::from_fn(|_| {
-            buffer(
+            self.staging_buffer(
                 "demosaic read back",
                 step as u64 * row_bytes,
-                U::COPY_DST | U::MAP_READ,
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             )
         });
         let mut up = 0u64;
@@ -721,6 +721,9 @@ impl Context {
             }
         }
         drop(submit);
+        for buffer in staging {
+            self.staging_return(buffer);
+        }
         self.count_demosaic_traffic(false, up);
         self.count_demosaic_traffic(true, (out.len() * 4) as u64);
         Ok(out)

@@ -381,6 +381,10 @@ pub struct Context {
     /// error naming the loss, or the device's lost callback on a device
     /// of our own.
     lost: Arc<AtomicBool>,
+    /// Staging buffers a readback left unmapped, kept for the next
+    /// one (`Context::staging_buffer` in transfer.rs): the two
+    /// band-sized buffers every readback re-created per call.
+    staging_pool: Mutex<Vec<(wgpu::BufferUsages, wgpu::Buffer)>>,
 }
 
 impl Context {
@@ -482,6 +486,7 @@ impl Context {
             denoise_pace: denoise::Pace::default(),
             demosaic_traffic: Default::default(),
             lost: Arc::new(AtomicBool::new(false)),
+            staging_pool: Mutex::new(Vec::new()),
         })
     }
 

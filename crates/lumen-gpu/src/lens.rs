@@ -221,12 +221,11 @@ impl Context {
         // Two staging buffers, so a band is drawn and copied while the
         // one before it is unpacked.
         let staging: [wgpu::Buffer; 2] = std::array::from_fn(|_| {
-            self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("lens read back"),
-                size: u64::from(row) * u64::from(band),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            })
+            self.staging_buffer(
+                "lens read back",
+                u64::from(row) * u64::from(band),
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            )
         });
         let width = w as usize;
         let mut out = vec![0f32; width * h as usize * 3];
@@ -307,6 +306,9 @@ impl Context {
             if let Some(rx) = next {
                 pending = rx;
             }
+        }
+        for buffer in staging {
+            self.staging_return(buffer);
         }
         Ok(out)
     }

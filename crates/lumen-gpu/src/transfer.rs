@@ -286,6 +286,49 @@ impl Context {
     /// a row of `out` and that row's layers, `region.row_bytes()` bytes
     /// each. The device copies the next band while the CPU unpacks
     /// this one.
+    /// A staging buffer for a readback band, pooled across calls on
+    /// this context: every band readback (the picture download,
+    /// demosaic, lens) re-created two band-sized buffers per call.
+    /// A pooled buffer is handed out only unmapped, at the caller's
+    /// usage and at least `size` bytes; the caller gives it back
+    /// with [`Context::staging_return`] once unmapped with no map
+    /// pending. A caller that returns early by dropping it loses
+    /// the reuse and nothing else.
+    pub(crate) fn staging_buffer(
+        &self,
+        label: &str,
+        size: u64,
+        usage: wgpu::BufferUsages,
+    ) -> wgpu::Buffer {
+        let hit = {
+            let mut pool = self.staging_pool.lock().unwrap_or_else(|e| e.into_inner());
+            pool.iter()
+                .position(|(u, b)| *u == usage && b.size() >= size)
+                .map(|i| pool.swap_remove(i).1)
+        };
+        hit.unwrap_or_else(|| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        })
+    }
+
+    /// Give a staging buffer back to the pool for the next readback,
+    /// while the pool holds under 256MB. The buffer must be
+    /// unmapped with no map pending; anything else is dropped.
+    pub(crate) fn staging_return(&self, buffer: wgpu::Buffer) {
+        let usage = buffer.usage();
+        let size = buffer.size();
+        let mut pool = self.staging_pool.lock().unwrap_or_else(|e| e.into_inner());
+        let held: u64 = pool.iter().map(|(_, b)| b.size()).sum();
+        if held + size <= 256 << 20 {
+            pool.push((usage, buffer));
+        }
+    }
+
     pub(crate) fn read_region<T: Send>(
         &self,
         texture: &wgpu::Texture,
@@ -300,11 +343,15 @@ impl Context {
             return Ok(());
         }
         let bands = Bands::new(region);
-        let staging = bands.staging(
-            &self.device,
-            "read back",
-            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        );
+        let staging: Vec<wgpu::Buffer> = (0..bands.count().min(2))
+            .map(|_| {
+                self.staging_buffer(
+                    "read back",
+                    bands.bytes(bands.rows),
+                    wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                )
+            })
+            .collect();
         let row_bytes = region.row_bytes();
         let layers = region.layers as usize;
         let submit = |k: usize| {
@@ -342,6 +389,9 @@ impl Context {
                     });
             }
             buffer.unmap();
+        }
+        for buffer in staging {
+            self.staging_return(buffer);
         }
         Ok(())
     }
