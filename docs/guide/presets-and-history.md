@@ -1,8 +1,9 @@
 # Presets, history and several frames
 
-This chapter covers the left panel's **NAVIGATOR**, **PRESETS**,
-**SNAPSHOTS** and **HISTORY** sections, versions of a frame, and how
-to give one edit to many frames at once.
+This chapter covers the left panel's **NAVIGATOR**, **SNAPSHOTS**
+and **HISTORY** sections, the **PRESETS** section at the top of the
+develop panel, versions of a frame, and how to give one edit to many
+frames at once.
 
 ## The navigator
 
@@ -20,17 +21,32 @@ and sliders of the frame's edit and leaves the rest alone.
 
 ### Applying a preset
 
-Click a preset's name in **PRESETS**. It lands as one step in the
-history, so Ctrl+Z takes it back whole. With several frames selected,
-it lands on each of them (see
-[Several frames at once](#several-frames-at-once)).
+Click a preset's name in **PRESETS**, at the top of the develop
+panel under **LOOK**. It lands as one step in the history, so
+Ctrl+Z takes it back whole. With several frames selected, it lands
+on each of them (see
+[Several frames at once](#several-frames-at-once)). Running the
+pointer over a name previews it on the open frame; **Ctrl+P** opens
+a palette you can type into to pick one. The same list is where you
+manage them — favorites, groups, removing, importing and saving
+them.
 
-For a hand already on the develop panel, the same presets are a
-dropdown in a **PRESETS** section at the top of Develop, above
-**LOOK**: choose one there and it lands the same way. The left
-panel's list remains the place to manage them — favorites, groups,
-removing, importing and saving — and holds every preset even where
-the menu, past what the window holds, stops short.
+#### How much of a preset
+
+While a preset stands on the frame, an **Amount** slider (0 to
+200%) sits under **PRESETS**. It blends what the preset carries —
+its continuous values — between the edit the frame had before the
+preset landed and the preset itself, so 50% is halfway and 150%
+pushes past the preset. What a preset does not carry keeps the
+frame's own value at every amount, and its switches and choices
+(display curve, grain kind, a look's file) take the preset's at any
+amount over 0. At 0% the frame is as it was before the preset, in
+this session; applying a preset again lands at the full 100%. The
+amount is saved with the edit, and Match Previous carries it to
+the next frame; a sync or a paste keeps each frame's own amount.
+To blend to a new amount after reopening a frame, apply the preset
+again first — the edit it was first blended from is kept only for
+the session that applied it.
 
 lumen comes with fourteen film presets:
 
@@ -270,10 +286,15 @@ balance on".
   one, as long as you have not left it since. Marks on other frames
   are left for Cull and the library. Out of Cull
   the **Undo** and **Redo** buttons step the edit alone.
-- **\\** (backslash) shows the frame as it was, its Original, under the
+- **\\** (backslash), or the **Before** button at the develop
+  panel's head, shows the frame as it was, its Original, under the
   edit's crop and at the same zoom, and the status line says
   "Original". Press it again, or press any other key or change
   anything, to see the edit.
+- **|** (the bar key), or the **Split** button, puts the Original
+  on one side of a draggable divider against the edit on the other,
+  at the same zoom and center. Press it again to take the divider
+  away.
 - **Reset to Original**, in the section's head while the edit is not
   the Original, puts the edit back there as one step, "Reset to
   Original", which Ctrl+Z takes back. It is there with the section

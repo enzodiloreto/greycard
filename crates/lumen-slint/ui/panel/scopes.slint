@@ -48,6 +48,10 @@ export component PanelHead inherits VerticalLayout {
     in property <bool> can-redo;
     callback undo();
     callback redo();
+    /// The frame's Original stands in the viewport (the Backslash
+    /// key's state): the Before button is lit while it does.
+    in property <bool> original-on;
+    callback original-asked();
     /// How many frames are selected, the one on screen among them:
     /// over one, the Sync button, Ctrl+Shift+S's sheet.
     in property <int> set-count;
@@ -130,6 +134,15 @@ export component PanelHead inherits VerticalLayout {
                 enabled: root.can-redo;
                 width: Theme.control-height + Theme.space-2;
                 clicked => { root.redo(); }
+            }
+            before-button := PanelButton {
+                text: @tr("Before");
+                accessible-role: button;
+                accessible-label: @tr("Before: show the Original, as the Backslash key does");
+                accessible-action-default => { root.original-asked(); }
+                primary: root.original-on;
+                width: Theme.control-height + Theme.space-2;
+                clicked => { root.original-asked(); }
             }
         }
         if !root.shot-folded: Rectangle { height: Theme.space-1; }

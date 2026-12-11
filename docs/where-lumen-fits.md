@@ -93,7 +93,7 @@ is in `roadmap.md`; nothing planned is counted as done.
 | Retouch | remove, generative | heal, clone | limited | retouch | spot removal | heal, clone, learned fill |
 | Library | the catalog is the truth | sessions and catalogs | weak | database plus sidecars | file browser | folders as truth, index as cache; browsable offline, archive backup; edits on two computers joined through the archive; collections by content, surviving a move |
 | Culling speed | fast, embedded previews | fast | slow | slow | slow | fast, from the embedded JPEG, or a local preview for an offline or network drive |
-| Tethering | basic | the reference | none | gphoto2 | none | planned |
+| Tethering | basic | the reference | none | gphoto2 | none | none |
 | Stacking | HDR, panorama | none | none | none | none | HDR, panorama, and focus, each to a linear DNG from the frame menu |
 | License | subscription | subscription or perpetual | perpetual | GPL | GPL | GPL-3.0-or-later |
 | Linux | no | no | no | yes | yes | yes, first |
@@ -179,8 +179,6 @@ Built, as of 0.14.0:
   check that can be turned off. Every word of the window in a
   translator's catalog: English, French, and Dutch, and drafts in nine more
   languages.
-
-Planned: tethering.
 
 The reasoning behind every choice is in `docs/notes/`, one numbered
 section a file with `docs/notes.md` as the index, and the plan is

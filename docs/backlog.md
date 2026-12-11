@@ -327,8 +327,6 @@ Requests nobody has agreed to yet. A line here is not a promise.
       (discussions 45 and 161)
 - [ ] A relative sync: the change, not the value, applied across the
       selected frames (issue 106)
-- [ ] A strength for a preset, 0 to 100, taking each slider it carries
-      part way from the frame's value (issue 222)
 
 ### Library, sidecars, culling, and search
 

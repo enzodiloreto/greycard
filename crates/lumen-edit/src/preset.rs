@@ -1037,136 +1037,546 @@ impl Preset {
         for p in &self.parts {
             p.copy(&self.edit, onto);
         }
+        onto.preset_amount = 1.0;
     }
 
     /// Apply this preset onto `base` scaled by `amount` (`0.0` restores
     /// `base`, `1.0` matches [`Self::apply`], up to `2.0` pushes the
-    /// preset's continuous deltas further). Non-continuous choices
-    /// (display curve, LUT file, B&W mode, grain kind) take effect when
-    /// `amount > 0.0` and revert to `base` at `0.0`.
+    /// carried continuous values further). Only what the preset
+    /// carries blends: a section or part it does not carry keeps
+    /// `base`'s value at every amount, and within a carried section
+    /// the continuous fields blend while the switches and choices
+    /// (display curve, LUT file, B&W mode, grain kind) take the
+    /// preset's at any amount over `0.0`. The amount itself is kept
+    /// on the result ([`Edit::preset_amount`]).
     pub fn apply_at_amount(&self, onto: &mut Edit, base: &Edit, amount: f32) {
         let t = amount.clamp(0.0, 2.0);
         *onto = base.clone();
+        onto.preset_amount = t;
         if t <= 0.0 {
             return;
         }
         self.apply(onto);
+        onto.preset_amount = t;
         if (t - 1.0).abs() < 1e-6 {
             return;
         }
-        let blend = |a: f32, b: f32, lo: f32, hi: f32| (a + (b - a) * t).clamp(lo, hi);
-        // Light
-        onto.light.exposure = blend(base.light.exposure, onto.light.exposure, -5.0, 5.0);
-        onto.light.tone.contrast = blend(
-            base.light.tone.contrast,
-            onto.light.tone.contrast,
-            0.25,
-            2.5,
-        );
-        onto.light.tone.highlights = blend(
-            base.light.tone.highlights,
-            onto.light.tone.highlights,
-            -1.0,
-            1.0,
-        );
-        onto.light.tone.shadows =
-            blend(base.light.tone.shadows, onto.light.tone.shadows, -1.0, 1.0);
-        onto.light.tone.whites = blend(base.light.tone.whites, onto.light.tone.whites, -1.0, 1.0);
-        onto.light.tone.blacks = blend(base.light.tone.blacks, onto.light.tone.blacks, -1.0, 1.0);
-        // Color
-        onto.color.saturation = blend(base.color.saturation, onto.color.saturation, -1.0, 1.0);
-        onto.color.vibrance = blend(base.color.vibrance, onto.color.vibrance, -1.0, 1.0);
-        // Curves (parametric + point curves scaled relative to base/neutral)
-        onto.curves.parametric.highlights = blend(
-            base.curves.parametric.highlights,
-            onto.curves.parametric.highlights,
-            -1.0,
-            1.0,
-        );
-        onto.curves.parametric.lights = blend(
-            base.curves.parametric.lights,
-            onto.curves.parametric.lights,
-            -1.0,
-            1.0,
-        );
-        onto.curves.parametric.darks = blend(
-            base.curves.parametric.darks,
-            onto.curves.parametric.darks,
-            -1.0,
-            1.0,
-        );
-        onto.curves.parametric.shadows = blend(
-            base.curves.parametric.shadows,
-            onto.curves.parametric.shadows,
-            -1.0,
-            1.0,
-        );
+        self.blend_carried(base, onto, t);
+    }
+
+    /// Blend, between `base` and what [`Self::apply`] laid on `onto`,
+    /// the continuous fields of the sections and parts this preset
+    /// carries, at `t` (1 is the applied edit, 2 twice as far). The
+    /// field lists mirror [`Section::copy`] and [`Part::copy`]: what
+    /// those lay discretely (switches, choices, a mask's own look)
+    /// stays as the application left it.
+    fn blend_carried(&self, base: &Edit, onto: &mut Edit, t: f32) {
+        fn blend(a: f32, b: f32, t: f32, lo: f32, hi: f32) -> f32 {
+            (a + (b - a) * t).clamp(lo, hi)
+        }
+        fn blend_hue(a: f32, b: f32, t: f32) -> f32 {
+            let d = (b - a + 540.0).rem_euclid(360.0) - 180.0;
+            (a + d * t).rem_euclid(360.0)
+        }
+        fn blend_wheel(hue: &mut f32, sat: &mut f32, base_hue: f32, base_sat: f32, t: f32) {
+            *hue = blend_hue(base_hue, *hue, t);
+            *sat = blend(base_sat, *sat, t, 0.0, 1.0);
+        }
         let scale_diag = |pts: &mut [crate::curve::Point], orig: &[crate::curve::Point]| {
             if pts.len() == orig.len() {
                 for (p, o) in pts.iter_mut().zip(orig) {
-                    p[1] = blend(o[1], p[1], 0.0, 1.0);
+                    p[1] = blend(o[1], p[1], t, 0.0, 1.0);
                 }
             } else {
                 for p in pts.iter_mut() {
-                    p[1] = blend(p[0], p[1], 0.0, 1.0);
+                    p[1] = blend(p[0], p[1], t, 0.0, 1.0);
                 }
             }
         };
-        scale_diag(&mut onto.curves.rgb, &base.curves.rgb);
-        scale_diag(&mut onto.curves.red, &base.curves.red);
-        scale_diag(&mut onto.curves.green, &base.curves.green);
-        scale_diag(&mut onto.curves.blue, &base.curves.blue);
         let scale_flat = |pts: &mut [crate::curve::Point], orig: &[crate::curve::Point]| {
             if pts.len() == orig.len() {
                 for (p, o) in pts.iter_mut().zip(orig) {
-                    p[1] = blend(o[1], p[1], 0.0, 1.0);
+                    p[1] = blend(o[1], p[1], t, 0.0, 1.0);
                 }
             } else {
                 for p in pts.iter_mut() {
-                    p[1] = blend(0.5, p[1], 0.0, 1.0);
+                    p[1] = blend(0.5, p[1], t, 0.0, 1.0);
                 }
             }
         };
-        scale_flat(&mut onto.curves.red_green, &base.curves.red_green);
-        scale_flat(&mut onto.curves.blue_yellow, &base.curves.blue_yellow);
-        // Mixer
-        for k in 0..8 {
-            onto.mixer.hue[k] = blend(base.mixer.hue[k], onto.mixer.hue[k], -45.0, 45.0);
-            onto.mixer.saturation[k] = blend(
-                base.mixer.saturation[k],
-                onto.mixer.saturation[k],
-                -1.0,
+        fn lens(b: &crate::Lens, o: &mut crate::Lens, t: f32) {
+            o.manual = blend(b.manual, o.manual, t, -2.0, 2.0);
+            o.scale = blend(b.scale, o.scale, t, 0.1, 4.0);
+            o.ca_red = blend(b.ca_red, o.ca_red, t, -0.25, 0.25);
+            o.ca_blue = blend(b.ca_blue, o.ca_blue, t, -0.25, 0.25);
+            o.defringe_radius = blend(b.defringe_radius, o.defringe_radius, t, 0.0, 64.0);
+            o.defringe_threshold = blend(b.defringe_threshold, o.defringe_threshold, t, 0.0, 10.0);
+            o.defringe_purple_center = blend(
+                b.defringe_purple_center,
+                o.defringe_purple_center,
+                t,
+                -360.0,
+                720.0,
+            );
+            o.defringe_purple_width = blend(
+                b.defringe_purple_width,
+                o.defringe_purple_width,
+                t,
+                -360.0,
+                720.0,
+            );
+            o.defringe_purple_amount = blend(
+                b.defringe_purple_amount,
+                o.defringe_purple_amount,
+                t,
+                0.0,
                 1.0,
             );
-            onto.mixer.luminance[k] =
-                blend(base.mixer.luminance[k], onto.mixer.luminance[k], -1.0, 1.0);
+            o.defringe_green_center = blend(
+                b.defringe_green_center,
+                o.defringe_green_center,
+                t,
+                -360.0,
+                720.0,
+            );
+            o.defringe_green_width = blend(
+                b.defringe_green_width,
+                o.defringe_green_width,
+                t,
+                -360.0,
+                720.0,
+            );
+            o.defringe_green_amount = blend(
+                b.defringe_green_amount,
+                o.defringe_green_amount,
+                t,
+                0.0,
+                1.0,
+            );
         }
-        // Grading
-        onto.grading.shadows.saturation = blend(
-            base.grading.shadows.saturation,
-            onto.grading.shadows.saturation,
-            0.0,
-            1.0,
-        );
-        onto.grading.midtones.saturation = blend(
-            base.grading.midtones.saturation,
-            onto.grading.midtones.saturation,
-            0.0,
-            1.0,
-        );
-        onto.grading.highlights.saturation = blend(
-            base.grading.highlights.saturation,
-            onto.grading.highlights.saturation,
-            0.0,
-            1.0,
-        );
-        onto.grading.balance = blend(base.grading.balance, onto.grading.balance, -1.0, 1.0);
-        // B&W, Vignette, Grain, Halation, LOOK strength
-        onto.bw.strength = blend(base.bw.strength, onto.bw.strength, 0.0, 1.0);
-        onto.vignette.amount = blend(base.vignette.amount, onto.vignette.amount, -1.0, 1.0);
-        onto.grain.amount = blend(base.grain.amount, onto.grain.amount, 0.0, 1.0);
-        onto.halation.amount = blend(base.halation.amount, onto.halation.amount, 0.0, 1.0);
-        onto.look_lut.strength = blend(base.look_lut.strength, onto.look_lut.strength, 0.0, 1.0);
+        for s in &self.sections {
+            match s {
+                Section::Light => {
+                    onto.light.exposure =
+                        blend(base.light.exposure, onto.light.exposure, t, -5.0, 5.0);
+                    let (b, o) = (&base.light.tone, &mut onto.light.tone);
+                    o.contrast = blend(b.contrast, o.contrast, t, 0.25, 2.5);
+                    o.highlights = blend(b.highlights, o.highlights, t, -1.0, 1.0);
+                    o.midtones = blend(b.midtones, o.midtones, t, -1.0, 1.0);
+                    o.shadows = blend(b.shadows, o.shadows, t, -1.0, 1.0);
+                    o.whites = blend(b.whites, o.whites, t, -1.0, 1.0);
+                    o.blacks = blend(b.blacks, o.blacks, t, -1.0, 1.0);
+                }
+                Section::WhiteBalance => {
+                    fn pair(a: f64, b: f64, t: f32, lo: f64, hi: f64) -> f64 {
+                        (a + (b - a) * t as f64).clamp(lo, hi)
+                    }
+                    match (&base.white_balance, &mut onto.white_balance) {
+                        (
+                            crate::WhiteBalance::Custom {
+                                temperature: bt,
+                                tint: bi,
+                            },
+                            crate::WhiteBalance::Custom {
+                                temperature: ot,
+                                tint: oi,
+                            },
+                        ) => {
+                            *ot = pair(*bt, *ot, t, 1000.0, 40000.0);
+                            *oi = pair(*bi, *oi, t, -0.3, 0.3);
+                        }
+                        (
+                            crate::WhiteBalance::Offset {
+                                mired: bm,
+                                tint: bi,
+                            },
+                            crate::WhiteBalance::Offset {
+                                mired: om,
+                                tint: oi,
+                            },
+                        ) => {
+                            *om = pair(*bm, *om, t, -200.0, 200.0);
+                            *oi = pair(*bi, *oi, t, -0.3, 0.3);
+                        }
+                        _ => {}
+                    }
+                }
+                Section::Noise => {
+                    onto.noise.strength =
+                        blend(base.noise.strength, onto.noise.strength, t, 0.0, 5.0);
+                }
+                Section::Detail => {
+                    let (b, o) = (&base.detail, &mut onto.detail);
+                    o.texture = blend(b.texture, o.texture, t, -1.0, 1.0);
+                    o.clarity = blend(b.clarity, o.clarity, t, -1.0, 1.0);
+                    o.structure = blend(b.structure, o.structure, t, -1.0, 1.0);
+                    o.dehaze = blend(b.dehaze, o.dehaze, t, -1.0, 1.0);
+                    o.sharpen = blend(b.sharpen, o.sharpen, t, -1.0, 1.0);
+                    o.output_sharpen = blend(b.output_sharpen, o.output_sharpen, t, -1.0, 2.0);
+                }
+                Section::Sharpen => {
+                    onto.sharpen.radius =
+                        blend(base.sharpen.radius, onto.sharpen.radius, t, 0.0, 10.0);
+                    onto.sharpen.threshold =
+                        blend(base.sharpen.threshold, onto.sharpen.threshold, t, 0.0, 2.0);
+                }
+                Section::OutputSharpen => {
+                    let (b, o) = (&base.output_sharpen, &mut onto.output_sharpen);
+                    o.amount = blend(b.amount, o.amount, t, 0.0, 2.0);
+                    o.radius = blend(b.radius, o.radius, t, 0.5, 3.0);
+                    o.threshold = blend(b.threshold, o.threshold, t, 0.0, 0.1);
+                }
+                Section::Curves => {
+                    let (b, o) = (&base.curves, &mut onto.curves);
+                    o.parametric.highlights = blend(
+                        b.parametric.highlights,
+                        o.parametric.highlights,
+                        t,
+                        -1.0,
+                        1.0,
+                    );
+                    o.parametric.lights =
+                        blend(b.parametric.lights, o.parametric.lights, t, -1.0, 1.0);
+                    o.parametric.darks =
+                        blend(b.parametric.darks, o.parametric.darks, t, -1.0, 1.0);
+                    o.parametric.shadows =
+                        blend(b.parametric.shadows, o.parametric.shadows, t, -1.0, 1.0);
+                    scale_diag(&mut o.rgb, &b.rgb);
+                    scale_diag(&mut o.red, &b.red);
+                    scale_diag(&mut o.green, &b.green);
+                    scale_diag(&mut o.blue, &b.blue);
+                    scale_flat(&mut o.red_green, &b.red_green);
+                    scale_flat(&mut o.blue_yellow, &b.blue_yellow);
+                }
+                Section::Mixer => {
+                    for k in 0..8 {
+                        onto.mixer.hue[k] =
+                            blend(base.mixer.hue[k], onto.mixer.hue[k], t, -45.0, 45.0);
+                        onto.mixer.saturation[k] = blend(
+                            base.mixer.saturation[k],
+                            onto.mixer.saturation[k],
+                            t,
+                            -1.0,
+                            1.0,
+                        );
+                        onto.mixer.luminance[k] = blend(
+                            base.mixer.luminance[k],
+                            onto.mixer.luminance[k],
+                            t,
+                            -1.0,
+                            1.0,
+                        );
+                    }
+                }
+                Section::Color => {
+                    onto.color.saturation =
+                        blend(base.color.saturation, onto.color.saturation, t, -1.0, 1.0);
+                    onto.color.vibrance =
+                        blend(base.color.vibrance, onto.color.vibrance, t, -1.0, 1.0);
+                }
+                Section::BlackWhite => {
+                    onto.bw.strength = blend(
+                        base.bw.strength,
+                        onto.bw.strength,
+                        t,
+                        0.0,
+                        crate::bw::STRENGTH_MAX,
+                    );
+                    for k in 0..onto.bw.weights.len() {
+                        onto.bw.weights[k] =
+                            blend(base.bw.weights[k], onto.bw.weights[k], t, -1.0, 1.0);
+                    }
+                }
+                Section::Grading => {
+                    let (b, o) = (&base.grading, &mut onto.grading);
+                    blend_wheel(
+                        &mut o.shadows.hue,
+                        &mut o.shadows.saturation,
+                        b.shadows.hue,
+                        b.shadows.saturation,
+                        t,
+                    );
+                    blend_wheel(
+                        &mut o.midtones.hue,
+                        &mut o.midtones.saturation,
+                        b.midtones.hue,
+                        b.midtones.saturation,
+                        t,
+                    );
+                    blend_wheel(
+                        &mut o.highlights.hue,
+                        &mut o.highlights.saturation,
+                        b.highlights.hue,
+                        b.highlights.saturation,
+                        t,
+                    );
+                    o.balance = blend(b.balance, o.balance, t, -1.0, 1.0);
+                }
+                Section::Tint => {
+                    onto.tint.hue = blend_hue(base.tint.hue, onto.tint.hue, t);
+                    onto.tint.amount = blend(base.tint.amount, onto.tint.amount, t, 0.0, 1.0);
+                }
+                Section::Look => {
+                    onto.look_lut.strength =
+                        blend(base.look_lut.strength, onto.look_lut.strength, t, 0.0, 1.0);
+                }
+                Section::Lens => lens(&base.lens, &mut onto.lens, t),
+                Section::Vignette => {
+                    let (b, o) = (&base.vignette, &mut onto.vignette);
+                    o.amount = blend(b.amount, o.amount, t, -1.0, 1.0);
+                    o.midpoint = blend(b.midpoint, o.midpoint, t, 0.0, 1.0);
+                    o.feather = blend(b.feather, o.feather, t, 0.0, 2.0);
+                    o.roundness = blend(b.roundness, o.roundness, t, -1.0, 1.0);
+                }
+                Section::Grain => {
+                    onto.grain.amount = blend(
+                        base.grain.amount,
+                        onto.grain.amount,
+                        t,
+                        0.0,
+                        crate::grain::AMOUNT_MAX,
+                    );
+                    onto.grain.size = blend(base.grain.size, onto.grain.size, t, 0.0, 50.0);
+                    onto.grain.roughness =
+                        blend(base.grain.roughness, onto.grain.roughness, t, 0.0, 1.0);
+                    onto.halation.amount =
+                        blend(base.halation.amount, onto.halation.amount, t, 0.0, 1.0);
+                    onto.halation.radius =
+                        blend(base.halation.radius, onto.halation.radius, t, 0.0, 1.0);
+                    onto.halation.threshold = blend(
+                        base.halation.threshold,
+                        onto.halation.threshold,
+                        t,
+                        0.0,
+                        1.0,
+                    );
+                }
+                Section::DisplayCurve
+                | Section::Demosaic
+                | Section::Camera
+                | Section::Crop
+                | Section::Adjustments => {}
+            }
+        }
+        for p in &self.parts {
+            if let Some(k) = MIXER_PARTS.iter().position(|&x| x == *p) {
+                onto.mixer.hue[k] = blend(base.mixer.hue[k], onto.mixer.hue[k], t, -45.0, 45.0);
+                onto.mixer.saturation[k] = blend(
+                    base.mixer.saturation[k],
+                    onto.mixer.saturation[k],
+                    t,
+                    -1.0,
+                    1.0,
+                );
+                onto.mixer.luminance[k] = blend(
+                    base.mixer.luminance[k],
+                    onto.mixer.luminance[k],
+                    t,
+                    -1.0,
+                    1.0,
+                );
+                continue;
+            }
+            match p {
+                Part::LightExposure => {
+                    onto.light.exposure =
+                        blend(base.light.exposure, onto.light.exposure, t, -5.0, 5.0);
+                }
+                Part::LightContrast => {
+                    onto.light.tone.contrast = blend(
+                        base.light.tone.contrast,
+                        onto.light.tone.contrast,
+                        t,
+                        0.25,
+                        2.5,
+                    );
+                }
+                Part::LightHighlights => {
+                    onto.light.tone.highlights = blend(
+                        base.light.tone.highlights,
+                        onto.light.tone.highlights,
+                        t,
+                        -1.0,
+                        1.0,
+                    );
+                }
+                Part::LightMidtones => {
+                    onto.light.tone.midtones = blend(
+                        base.light.tone.midtones,
+                        onto.light.tone.midtones,
+                        t,
+                        -1.0,
+                        1.0,
+                    );
+                }
+                Part::LightShadows => {
+                    onto.light.tone.shadows = blend(
+                        base.light.tone.shadows,
+                        onto.light.tone.shadows,
+                        t,
+                        -1.0,
+                        1.0,
+                    );
+                }
+                Part::LightWhites => {
+                    onto.light.tone.whites =
+                        blend(base.light.tone.whites, onto.light.tone.whites, t, -1.0, 1.0);
+                }
+                Part::LightBlacks => {
+                    onto.light.tone.blacks =
+                        blend(base.light.tone.blacks, onto.light.tone.blacks, t, -1.0, 1.0);
+                }
+                Part::ColorSaturation => {
+                    onto.color.saturation =
+                        blend(base.color.saturation, onto.color.saturation, t, -1.0, 1.0);
+                }
+                Part::ColorVibrance => {
+                    onto.color.vibrance =
+                        blend(base.color.vibrance, onto.color.vibrance, t, -1.0, 1.0);
+                }
+                Part::CurvesParametric => {
+                    let (b, o) = (&base.curves.parametric, &mut onto.curves.parametric);
+                    o.highlights = blend(b.highlights, o.highlights, t, -1.0, 1.0);
+                    o.lights = blend(b.lights, o.lights, t, -1.0, 1.0);
+                    o.darks = blend(b.darks, o.darks, t, -1.0, 1.0);
+                    o.shadows = blend(b.shadows, o.shadows, t, -1.0, 1.0);
+                }
+                Part::CurvesRgb => scale_diag(&mut onto.curves.rgb, &base.curves.rgb),
+                Part::CurvesRed => scale_diag(&mut onto.curves.red, &base.curves.red),
+                Part::CurvesGreen => scale_diag(&mut onto.curves.green, &base.curves.green),
+                Part::CurvesBlue => scale_diag(&mut onto.curves.blue, &base.curves.blue),
+                Part::CurvesRedGreen => {
+                    scale_flat(&mut onto.curves.red_green, &base.curves.red_green)
+                }
+                Part::CurvesBlueYellow => {
+                    scale_flat(&mut onto.curves.blue_yellow, &base.curves.blue_yellow)
+                }
+                Part::BlackWhiteWeights => {
+                    for k in 0..onto.bw.weights.len() {
+                        onto.bw.weights[k] =
+                            blend(base.bw.weights[k], onto.bw.weights[k], t, -1.0, 1.0);
+                    }
+                }
+                Part::BlackWhiteStrength => {
+                    onto.bw.strength = blend(
+                        base.bw.strength,
+                        onto.bw.strength,
+                        t,
+                        0.0,
+                        crate::bw::STRENGTH_MAX,
+                    );
+                }
+                Part::GradingShadows => {
+                    blend_wheel(
+                        &mut onto.grading.shadows.hue,
+                        &mut onto.grading.shadows.saturation,
+                        base.grading.shadows.hue,
+                        base.grading.shadows.saturation,
+                        t,
+                    );
+                }
+                Part::GradingMidtones => {
+                    blend_wheel(
+                        &mut onto.grading.midtones.hue,
+                        &mut onto.grading.midtones.saturation,
+                        base.grading.midtones.hue,
+                        base.grading.midtones.saturation,
+                        t,
+                    );
+                }
+                Part::GradingHighlights => {
+                    blend_wheel(
+                        &mut onto.grading.highlights.hue,
+                        &mut onto.grading.highlights.saturation,
+                        base.grading.highlights.hue,
+                        base.grading.highlights.saturation,
+                        t,
+                    );
+                }
+                Part::GradingBalance => {
+                    onto.grading.balance =
+                        blend(base.grading.balance, onto.grading.balance, t, -1.0, 1.0);
+                }
+                Part::LensManualChromaticAberration => {
+                    onto.lens.ca_red = blend(base.lens.ca_red, onto.lens.ca_red, t, -0.25, 0.25);
+                    onto.lens.ca_blue = blend(base.lens.ca_blue, onto.lens.ca_blue, t, -0.25, 0.25);
+                }
+                Part::LensDistortion => {
+                    onto.lens.manual = blend(base.lens.manual, onto.lens.manual, t, -2.0, 2.0);
+                }
+                Part::LensScale => {
+                    onto.lens.scale = blend(base.lens.scale, onto.lens.scale, t, 0.1, 4.0);
+                }
+                Part::LensDefringe => lens(&base.lens, &mut onto.lens, t),
+                Part::DetailTexture => {
+                    onto.detail.texture =
+                        blend(base.detail.texture, onto.detail.texture, t, -1.0, 1.0);
+                }
+                Part::DetailClarity => {
+                    onto.detail.clarity =
+                        blend(base.detail.clarity, onto.detail.clarity, t, -1.0, 1.0);
+                }
+                Part::DetailStructure => {
+                    onto.detail.structure =
+                        blend(base.detail.structure, onto.detail.structure, t, -1.0, 1.0);
+                }
+                Part::DetailDehaze => {
+                    onto.detail.dehaze =
+                        blend(base.detail.dehaze, onto.detail.dehaze, t, -1.0, 1.0);
+                }
+                Part::VignetteAmount => {
+                    onto.vignette.amount =
+                        blend(base.vignette.amount, onto.vignette.amount, t, -1.0, 1.0);
+                }
+                Part::VignetteMidpoint => {
+                    onto.vignette.midpoint =
+                        blend(base.vignette.midpoint, onto.vignette.midpoint, t, 0.0, 1.0);
+                }
+                Part::VignetteFeather => {
+                    onto.vignette.feather =
+                        blend(base.vignette.feather, onto.vignette.feather, t, 0.0, 2.0);
+                }
+                Part::VignetteRoundness => {
+                    onto.vignette.roundness = blend(
+                        base.vignette.roundness,
+                        onto.vignette.roundness,
+                        t,
+                        -1.0,
+                        1.0,
+                    );
+                }
+                Part::GrainAmount => {
+                    onto.grain.amount = blend(
+                        base.grain.amount,
+                        onto.grain.amount,
+                        t,
+                        0.0,
+                        crate::grain::AMOUNT_MAX,
+                    );
+                }
+                Part::GrainSize => {
+                    onto.grain.size = blend(base.grain.size, onto.grain.size, t, 0.0, 50.0);
+                }
+                Part::GrainRoughness => {
+                    onto.grain.roughness =
+                        blend(base.grain.roughness, onto.grain.roughness, t, 0.0, 1.0);
+                }
+                Part::LensProfile
+                | Part::LensVignetting
+                | Part::LensChromaticAberration
+                | Part::GrainKind => {}
+                Part::MixerRed
+                | Part::MixerOrange
+                | Part::MixerYellow
+                | Part::MixerGreen
+                | Part::MixerAqua
+                | Part::MixerBlue
+                | Part::MixerPurple
+                | Part::MixerMagenta => {
+                    unreachable!("a band, blended above")
+                }
+            }
+        }
     }
 
     /// This preset with its camera's tone curve switch kept only where
@@ -1939,7 +2349,78 @@ pub const SUPERSEDED: [(&str, &str); 13] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Learned, WhiteBalance};
+    use crate::{DisplayCurve, Learned, WhiteBalance};
+
+    /// An amount blends only what the preset carries, halfway at a
+    /// half, and the edit keeps the amount it was laid at.
+    #[test]
+    fn an_amount_blends_only_what_the_preset_carries() {
+        let mut look = Edit::default();
+        look.detail.clarity = 0.8;
+        look.detail.texture = -0.4;
+        look.white_balance = WhiteBalance::Custom {
+            temperature: 7500.0,
+            tint: 0.1,
+        };
+        look.color.saturation = -0.6;
+        let preset = Preset::from_edit("Half", &look, &[Section::Detail, Section::WhiteBalance]);
+
+        let mut base = Edit::default();
+        base.color.saturation = 0.3;
+        base.display_curve = DisplayCurve::Agx;
+        base.white_balance = WhiteBalance::Custom {
+            temperature: 5500.0,
+            tint: 0.0,
+        };
+        let mut half = base.clone();
+        preset.apply_at_amount(&mut half, &base, 0.5);
+        assert_eq!(half.preset_amount, 0.5);
+        assert_eq!(half.detail.clarity, 0.4);
+        assert_eq!(half.detail.texture, -0.2);
+        // Not carried: the base's own values stand at every amount.
+        assert_eq!(half.color.saturation, 0.3);
+        assert_eq!(half.display_curve, DisplayCurve::Agx);
+        match half.white_balance {
+            WhiteBalance::Custom { temperature, tint } => {
+                assert_eq!(temperature, 6500.0);
+                assert_eq!(tint, 0.05);
+            }
+            other => panic!("the carried white balance, got {other:?}"),
+        }
+
+        let mut none = base.clone();
+        preset.apply_at_amount(&mut none, &base, 0.0);
+        assert_eq!(none.detail, base.detail);
+        assert_eq!(none.white_balance, base.white_balance);
+        assert_eq!(none.preset_amount, 0.0);
+
+        let mut whole = base.clone();
+        preset.apply(&mut whole);
+        let mut at_one = base.clone();
+        preset.apply_at_amount(&mut at_one, &base, 1.0);
+        assert_eq!(at_one, whole);
+
+        let mut twice = base.clone();
+        preset.apply_at_amount(&mut twice, &base, 2.0);
+        assert_eq!(twice.detail.clarity, 1.0);
+        assert_eq!(twice.preset_amount, 2.0);
+    }
+
+    /// The full amount is the default and stays out of a sidecar;
+    /// any other amount is written and read back.
+    #[test]
+    fn the_amount_is_left_out_of_a_sidecar_at_the_full_amount() {
+        let json = serde_json::to_string(&Edit::default()).unwrap();
+        assert!(!json.contains("preset_amount"), "{json}");
+        let e = Edit {
+            preset_amount: 0.25,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains("\"preset_amount\":0.25"), "{json}");
+        let back: Edit = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.preset_amount, 0.25);
+    }
 
     /// The highlight fill goes with the Demosaic section and with no
     /// other section or part: a preset, a copy sheet, a paste, or a

@@ -1662,6 +1662,53 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                     // until it is, the curve editor takes no histogram
                     // of it.
                     let own = crate::panel::viewport::own_develop(st).is_some();
+                    // The split view's before side: the true Original,
+                    // as the Backslash key shows it, at this zoom and
+                    // center under this geometry. Worked out here,
+                    // before the renderer is borrowed out of the state
+                    // below, which the draw at the split needs free.
+                    let before_view = if app.get_split_compare()
+                        && !app.get_cull_mode()
+                        && !app.get_grid_open()
+                    {
+                        (|| {
+                            let orig = crate::panel::original::under_geometry(
+                                crate::panel::reset::original_of(st, st.current?)?,
+                                &edit,
+                            );
+                            let okey = crate::panel::color::white_key(&orig.white_balance);
+                            let owhite = if st.develop.held.is_some() {
+                                WhiteBase::IDENTITY.matrix
+                            } else {
+                                preview_white(st, okey)
+                            };
+                            let oshift = crate::panel::color::local_white_shift(st, okey);
+                            let (olocals, _) = crate::panel::mask::bake_drawn(
+                                st,
+                                &orig,
+                                sh / sw.max(1.0),
+                                oshift.as_ref(),
+                            );
+                            Some(develop_view(
+                                &app,
+                                &orig,
+                                Drawn {
+                                    zoom,
+                                    center: st.develop.center,
+                                    target: st.develop.target,
+                                    source: (sw, sh),
+                                    frame,
+                                    white: owhite,
+                                    locals: olocals,
+                                    kind,
+                                    tone: profile_tone(st, &orig),
+                                    lag,
+                                },
+                            ))
+                        })()
+                    } else {
+                        None
+                    };
                     let Some(renderer) = st.develop.renderer.as_mut() else {
                         return;
                     };
@@ -1728,22 +1775,33 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                             (vw, vh, view.clone())
                         };
                     let (texture, drew) = if split_on {
-                        let mut before_view = render_view.clone();
-                        before_view.light = lumen_edit::Light::default();
-                        before_view.mixer = lumen_edit::Mixer::default();
-                        before_view.color = lumen_edit::Color::default();
-                        before_view.bw = lumen_edit::BlackWhite::default();
-                        before_view.tint = lumen_edit::Tint::default();
-                        before_view.curves = lumen_edit::Curves::default().bake();
-                        before_view.vignette = lumen_edit::Vignette::default();
-                        before_view.grain = lumen_edit::Grain::default();
-                        before_view.halation = lumen_edit::Halation::default();
-                        before_view.output_sharpen = lumen_edit::OutputSharpen::default();
-                        before_view.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-                        before_view.locals.clear();
-                        before_view.show_mask = None;
-                        before_view.show_sharpen = false;
-                        before_view.peaking = None;
+                        // The before side is the true Original, as the
+                        // Backslash key shows it: the same develop the
+                        // key swaps in, at this zoom and center, under
+                        // this geometry. No original to show (no frame),
+                        // the view falls back to the reset fields.
+                        let before_view = match before_view {
+                            Some(v) => v,
+                            None => {
+                                let mut v = render_view.clone();
+                                v.light = lumen_edit::Light::default();
+                                v.mixer = lumen_edit::Mixer::default();
+                                v.color = lumen_edit::Color::default();
+                                v.bw = lumen_edit::BlackWhite::default();
+                                v.tint = lumen_edit::Tint::default();
+                                v.curves = lumen_edit::Curves::default().bake();
+                                v.vignette = lumen_edit::Vignette::default();
+                                v.grain = lumen_edit::Grain::default();
+                                v.halation = lumen_edit::Halation::default();
+                                v.output_sharpen = lumen_edit::OutputSharpen::default();
+                                v.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+                                v.locals.clear();
+                                v.show_mask = None;
+                                v.show_sharpen = false;
+                                v.peaking = None;
+                                v
+                            }
+                        };
                         renderer.render_split(rw, rh, &before_view, &render_view, app.get_split_x())
                     } else {
                         renderer.render(rw, rh, &render_view)

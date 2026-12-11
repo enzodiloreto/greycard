@@ -263,6 +263,10 @@ pub(crate) const TABLE: &[Group] = &[
                 &["V"],
                 marked::tr!("In Cull, compare two or four frames"),
             ),
+            line(
+                &["|"],
+                marked::tr!("Split view: the Original against the edit, and back"),
+            ),
             shown(
                 &["Return"],
                 "Enter",
@@ -293,6 +297,7 @@ pub(crate) const TABLE: &[Group] = &[
             line(&["F11"], marked::tr!("Full screen, and back")),
             act("zoom-1to1", &["Space"], marked::tr!("Fit or 1:1")),
             act("zoom-3to1", &["Z"], marked::tr!("Fit or 3:1")),
+            line(&["Ctrl+0"], marked::tr!("Fit the picture (zoom to fit)")),
             act(
                 "mat",
                 &["F"],
@@ -330,7 +335,7 @@ pub(crate) const TABLE: &[Group] = &[
             // With Shift too: a hand that holds it for the stars of
             // another application still flags.
             shown(
-                &["P", "X", "U", "Shift+P", "Shift+X", "Shift+U"],
+                &["P", "X", "U", "Shift+X", "Shift+U"],
                 "P, X, U",
                 marked::tr!("Pick, reject, unflag"),
             ),
@@ -403,6 +408,11 @@ pub(crate) const TABLE: &[Group] = &[
                 "sync",
                 &["Ctrl+Shift+S"],
                 marked::tr!("Sync the selected frames to the open one"),
+            ),
+            act(
+                "match-previous",
+                &["Shift+P"],
+                marked::tr!("Match the previous photo's settings, in the Loupe"),
             ),
             act("crop", &["R"], marked::tr!("Crop, and Done")),
             act(
@@ -505,6 +515,10 @@ pub(crate) const TABLE: &[Group] = &[
                 marked::tr!("Export with the last settings"),
             ),
             act("settings", &["Ctrl+,"], marked::tr!("Settings")),
+            line(
+                &["Ctrl+P"],
+                marked::tr!("The preset palette: type to pick a preset for the open frame"),
+            ),
             act("keys", &["?"], marked::tr!("The keys sheet")),
             // Not on a Mac (`NOT_MAC`).
             line(&["Ctrl+Q"], marked::tr!("Quit")),

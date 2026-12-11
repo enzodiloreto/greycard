@@ -576,7 +576,6 @@ What we mean to build, in no order within a theme.
 - [ ] A folder emptied on disk told from an unmounted drive: the
       mount points recorded when indexed, and only those kept when
       empty (issue 430; a library schema change)
-- [ ] Camera tethering
 - [ ] A root on a bare mount point dimmed in the window: its look
       has no connection to the library's recorded mount points
       (§771, issue 231)

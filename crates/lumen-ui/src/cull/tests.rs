@@ -899,7 +899,11 @@ const STALE: &[u8] = br#"{"saved": 1}"#;
 fn a_newer_build_s_orphan_is_neither_written_over_nor_taken_away() {
     let (dir, rejects) = shoot_with_rejects("newer-orphan");
     let hidden = lumen_edit::SIDECAR_FOLDER;
-    let newer = r#"{"floors": {"read": 10, "write": 19}, "current": {"version": 19}}"#;
+    let newer = format!(
+        r#"{{"floors": {{"read": 10, "write": {}}}}}, "current": {{"version": {}}}}}"#,
+        lumen_edit::levels::KNOWN + 1,
+        lumen_edit::levels::KNOWN + 1
+    );
     for (name, orphan, body) in [
         ("A.CR3", rejects.join("A.CR3.gcd"), newer.as_bytes()),
         (

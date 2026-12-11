@@ -152,6 +152,17 @@ pub struct Edit {
         deserialize_with = "crate::meta::loose_turn"
     )]
     pub placed_under: u8,
+    /// How much of the last preset laid on this edit stands, 0 to 2:
+    /// 1, the preset in full, is the default and is left out of a
+    /// sidecar there. Set by a preset's apply at an amount
+    /// (`Preset::apply_at_amount`) and carried from frame to frame by
+    /// a sync or a match-previous, as part of the edit; it is no
+    /// section or part, so no preset a person saves carries it, and
+    /// a preset applied again lands at the full amount. Re-blending
+    /// to another amount needs the frame the preset was laid on,
+    /// which only the session that laid it holds.
+    #[serde(default = "full_amount", skip_serializing_if = "amount_is_full")]
+    pub preset_amount: f32,
     /// A copy shown with its masks or patches still where they were
     /// placed under another turn, for want of the frame's shape
     /// ([`crate::Line::current_waits`], §724), and every edit made from
@@ -163,6 +174,14 @@ pub struct Edit {
 
 fn is_unturned(turn: &u8) -> bool {
     *turn == 0
+}
+
+fn full_amount() -> f32 {
+    1.0
+}
+
+fn amount_is_full(amount: &f32) -> bool {
+    *amount == 1.0
 }
 
 /// The part of an edit that is a look: what the viewport and the
@@ -684,6 +703,7 @@ impl Default for Edit {
             lift: None,
             own_render: None,
             placed_under: 0,
+            preset_amount: 1.0,
             unturned: false,
         }
     }

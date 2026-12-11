@@ -99,6 +99,9 @@ pub(crate) const LATER: &[(&str, u32, &str)] = &[
     ("geometry.shear", 16, "0.0"),
     ("own_render", 17, "null"),
     ("geometry.past_edge", 18, "false"),
+    ("preset_amount", 19, "1.0"),
+    ("halation", 20, "{}"),
+    ("look.preserve_luminance", 21, "false"),
 ];
 
 /// What a reader fills at 10, and the variants at 10: with their paths
@@ -447,6 +450,7 @@ pub(crate) fn tree(edit: &Edit) -> Value {
         lift,
         own_render,
         placed_under,
+        preset_amount,
     } never { unturned })
 }
 
@@ -987,6 +991,14 @@ pub(crate) fn edits() -> Vec<(&'static str, Edit)> {
         tone_curve: true,
     };
     e.placed_under = 1;
+    e.preset_amount = 0.5;
+    e.halation = crate::Halation {
+        enabled: true,
+        amount: 0.5,
+        radius: 0.5,
+        threshold: 0.6,
+    };
+    e.look_lut.preserve_luminance = true;
     let a = &mut e.adjustments[0];
     a.opacity = 0.5;
     a.mask.refine = 0.25;
@@ -1541,6 +1553,9 @@ fn an_edit_without_a_lift_keeps_its_floor_and_writes_none() {
         e.geometry.shear = 0.0;
         e.own_render = None;
         e.geometry.past_edge = false;
+        e.preset_amount = 1.0;
+        e.halation = crate::Halation::default();
+        e.look_lut.preserve_luminance = false;
         assert!(crate::levels::write_floor([&e]) < 13, "{name}");
         let json = serde_json::to_value(&e).unwrap();
         assert!(json.get("lift").is_none(), "{name}");

@@ -8481,6 +8481,7 @@ fn case_fields(case: &Case, seen: &mut Moved) {
         // developed.
         unturned: _,
         halation: _,
+        preset_amount: _,
     } = edit;
     light_fields(seen, "light", light, true);
     for c in lumen_edit::DisplayCurve::ALL {

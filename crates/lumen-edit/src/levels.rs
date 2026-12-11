@@ -99,6 +99,28 @@ pub const LEVELS: &[Level] = &[
         name: "geometry.past_edge",
         holds: |e| e.geometry.past_edge,
     },
+    // 2026-12-11: the amount a preset was laid at (Edit::preset_amount),
+    // away from the full amount. A build at 18 reads the edit at the
+    // full amount, shows the preset stronger than it stands, and
+    // would drop the field.
+    Level {
+        level: 19,
+        name: "preset_amount",
+        holds: |e| e.preset_amount != 1.0,
+    },
+    // The halation section as a whole, and the look's preserve-
+    // luminance switch: both landed with the 0.20 film work without
+    // their levels; the debt is paid here (2026-12-11).
+    Level {
+        level: 20,
+        name: "halation",
+        holds: |e| e.halation != crate::Halation::default(),
+    },
+    Level {
+        level: 21,
+        name: "look.preserve_luminance",
+        holds: |e| e.look_lut.preserve_luminance,
+    },
 ];
 
 /// A level a field outside every state holds: the meta, a line's
@@ -330,5 +352,36 @@ mod tests {
         edit.geometry.angle = 5.0;
         edit.geometry.crop = Some(crate::geometry::Crop::of([0.1, 0.1, 0.5, 0.5]));
         assert_eq!(write_floor([&edit]), 13);
+    }
+
+    /// An edit laid at other than a preset's full amount holds level
+    /// 19; one at the full amount holds nothing of it.
+    #[test]
+    fn a_halation_holds_level_20() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[9].holds)(&e));
+        e.halation.amount = 0.5;
+        assert!((LEVELS[9].holds)(&e));
+    }
+
+    #[test]
+    fn a_preserve_luminance_holds_level_21() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[10].holds)(&e));
+        e.look_lut.preserve_luminance = true;
+        assert!((LEVELS[10].holds)(&e));
+    }
+
+    #[test]
+    fn a_preset_amount_holds_level_19() {
+        let mut edit = Edit::default();
+        assert_eq!(write_floor([&edit]), VERSION);
+        edit.preset_amount = 0.5;
+        assert_eq!(write_floor([&edit]), 19);
+        assert!((LEVELS[8].holds)(&edit));
+        edit.grain.roughness = 0.8;
+        assert_eq!(write_floor([&edit]), 19);
+        edit.preset_amount = 1.0;
+        assert_eq!(write_floor([&edit]), 11);
     }
 }

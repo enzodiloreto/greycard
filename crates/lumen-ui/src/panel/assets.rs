@@ -2525,6 +2525,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             next.halation = prev.halation;
             next.look_lut = prev.look_lut;
             next.camera = prev.camera;
+            next.preset_amount = prev.preset_amount;
             let recorded = st
                 .line_mut(c)
                 .is_some_and(|mut line| line.record_as(next, Some("Match Previous".into())));

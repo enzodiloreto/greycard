@@ -4116,8 +4116,11 @@ export component App inherits Window {
             if (chord == "Shift+P") {
                 if (!root.sheet-open() && !root.grid-open && !root.cull-mode && root.selected >= 0 && root.has-previous) {
                     root.match-previous();
+                    return accept;
                 }
-                return accept;
+                // Not the Loupe's Match Previous here: fall through,
+                // where in the grid and in Cull Shift+P is still Pick
+                // (the culling keys below).
             }
             // Sync settings: Lightroom's Ctrl+Shift+S. The bare S is
             // the proof, and Ctrl+S nothing yet, so this one reads
@@ -4557,6 +4560,8 @@ export component App inherits Window {
                     can-redo: root.can-redo && !root.frozen;
                     undo => { root.undo-edit(); }
                     redo => { root.redo-edit(); }
+                    original-on: root.original-on;
+                    original-asked => { root.original-key(); }
                     set-count: root.set-count;
                     sync-asked => { root.sync-open-asked(); }
                     sync-now-asked => {
