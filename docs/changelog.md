@@ -3,6 +3,16 @@
 What's new in each version, newest first. Each item links to the
 design note behind it.
 
+## 0.23.0
+
+### Develop
+
+- Point Color works properly with several picked colors at once, each
+  point showing a swatch dot in its picked color, and the section
+  resets from its header like every other section.
+- The presets panel is polished.
+- The split before/after view keeps its zoom correctly.
+
 ## 0.14.1
 
 ### Develop
