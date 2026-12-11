@@ -130,8 +130,10 @@ export global SliderKeys {
     in-out property <int> passed: 0;
     in-out property <KeyEvent> passed-key;
     // True while any EditSlider pointer drag is active, so undo coalescing
-    // waits for release instead of splitting a single drag into multiple steps.
+    // waits for release instead of splitting a single drag into multiple steps,
+    // and the viewport can render at half linear resolution for iGPU smoothness.
     in-out property <bool> dragging: false;
+    callback drag-ended();
 }
 
 // The reading of typed numbers, one place for every field: the Rust

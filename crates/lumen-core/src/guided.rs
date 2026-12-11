@@ -21,6 +21,9 @@ use rayon::prelude::*;
 /// every sum in its own order, so the answer is the serial one's bits.
 pub fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     assert_eq!(src.len(), w * h);
+    if w == 0 || h == 0 {
+        return Vec::new();
+    }
     let mut rows = vec![0.0f32; w * h];
     rows.par_chunks_mut(w).zip(src.par_chunks(w)).for_each_init(
         || vec![0.0f32; w + 1],
@@ -36,43 +39,33 @@ pub fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
             }
         },
     );
-    // Down the columns in parallel 64-column strips: each column is summed
-    // in the exact same top-to-bottom order as the serial pass (bit-identical),
-    // without allocating a full-plane `w * (h + 1)` prefix buffer.
-    const BAND: usize = 64;
-    let bands: Vec<Vec<f32>> = (0..w.div_ceil(BAND))
-        .into_par_iter()
-        .map(|band| {
-            let x0 = band * BAND;
-            let bw = BAND.min(w - x0);
-            let mut prefix = vec![0.0f32; bw * (h + 1)];
-            for y in 0..h {
-                let (above, here) = prefix.split_at_mut((y + 1) * bw);
-                let above = &above[y * bw..];
-                let row = &rows[y * w + x0..][..bw];
-                for x in 0..bw {
-                    here[x] = above[x] + row[x];
-                }
-            }
-            let mut out = vec![0.0f32; bw * h];
-            for (y, line) in out.chunks_exact_mut(bw).enumerate() {
-                let a = y.saturating_sub(r);
-                let b = (y + r + 1).min(h);
-                let n = (b - a) as f32;
-                let (lo, hi) = (&prefix[a * bw..(a + 1) * bw], &prefix[b * bw..(b + 1) * bw]);
-                for (o, (l, u)) in line.iter_mut().zip(lo.iter().zip(hi)) {
-                    *o = (u - l) / n;
-                }
-            }
-            out
-        })
-        .collect();
+    // In-place top-to-bottom column prefix sum directly inside `rows`
+    // (row `y` holds prefix[y + 1]): 100% contiguous row-major access,
+    // zero extra `w * (h + 1)` allocation, and bit-identical to the
+    // serial prefix sum.
+    for y in 1..h {
+        let (done, rest) = rows.split_at_mut(y * w);
+        let prev = &done[(y - 1) * w..];
+        let curr = &mut rest[..w];
+        for (c, &p) in curr.iter_mut().zip(prev) {
+            *c += p;
+        }
+    }
     let mut out = vec![0.0f32; w * h];
     out.par_chunks_mut(w).enumerate().for_each(|(y, line)| {
-        for (band, values) in bands.iter().enumerate() {
-            let x0 = band * BAND;
-            let bw = BAND.min(w - x0);
-            line[x0..x0 + bw].copy_from_slice(&values[y * bw..][..bw]);
+        let a = y.saturating_sub(r);
+        let b = (y + r + 1).min(h);
+        let n = (b - a) as f32;
+        let hi = &rows[(b - 1) * w..b * w];
+        if a == 0 {
+            for (o, &u) in line.iter_mut().zip(hi) {
+                *o = u / n;
+            }
+        } else {
+            let lo = &rows[(a - 1) * w..a * w];
+            for (o, (&u, &l)) in line.iter_mut().zip(hi.iter().zip(lo)) {
+                *o = (u - l) / n;
+            }
         }
     });
     out

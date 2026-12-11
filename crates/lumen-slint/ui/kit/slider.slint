@@ -641,7 +641,10 @@ export component EditSlider inherits Rectangle {
             root.fine-held = e.modifiers.shift;
             if (e.kind == PointerEventKind.down) { root.downs += 1; }
             if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
-                SliderKeys.dragging = false;
+                if (SliderKeys.dragging) {
+                    SliderKeys.dragging = false;
+                    SliderKeys.drag-ended();
+                }
                 root.dragging = false;
                 return;
             }

@@ -496,6 +496,14 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
             });
         });
     }
+    {
+        let weak = app.as_weak();
+        app.global::<crate::SliderKeys>().on_drag_ended(move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().request_redraw();
+            }
+        });
+    }
     // The camera profile directory read, on a thread nothing waits
     // for: a tree of thousands read cold would hold the window for a
     // moment the user sees. What it lists is held, and an open shows
@@ -1700,7 +1708,21 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                             app.set_nav_height(bottom - top);
                         }
                     }
-                    let (texture, drew) = renderer.render(vw, vh, &view);
+                    // During an active slider drag on large/HiDPI viewports, render
+                    // at 0.5x linear resolution (4x fewer pixels and 4x less memory
+                    // bandwidth — critical on integrated GPUs) with matching scaled
+                    // zoom; `SliderKeys.drag-ended` immediately redraws at full 1x
+                    // resolution on pointer release.
+                    let (texture, drew) =
+                        if app.global::<crate::SliderKeys>().get_dragging() && vw > 640 && vh > 360
+                        {
+                            let (rw, rh) = ((vw / 2).max(1), (vh / 2).max(1));
+                            let mut drag_view = view.clone();
+                            drag_view.zoom *= rw as f32 / vw as f32;
+                            renderer.render(rw, rh, &drag_view)
+                        } else {
+                            renderer.render(vw, vh, &view)
+                        };
                     if drew {
                         crate::panel::drag::drawn(|done| renderer.when_done(done));
                     }

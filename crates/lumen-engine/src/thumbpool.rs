@@ -1166,7 +1166,9 @@ fn serve(
             continue;
         }
         let made = if full {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&frame, size)))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::background_pool().install(|| make(&frame, size))
+            }))
         } else {
             // A panic in a lookup is the making's to meet again, and
             // to report.
