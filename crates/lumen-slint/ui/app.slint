@@ -4562,6 +4562,10 @@ export component App inherits Window {
                     sync-now-asked => {
                         if (!root.sheet-open()) { root.sync-quick-asked(); }
                     }
+                    active-preset: root.active-preset;
+                    preset-amount: root.preset-amount;
+                    preset-amount-active: root.preset-amount-active;
+                    preset-palette-open => { root.preset-palette-open = true; }
                 }
                 // The panel in the order a photo is developed, until the
                 // user drags its sections into another, which moves

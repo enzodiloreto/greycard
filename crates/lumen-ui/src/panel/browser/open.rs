@@ -458,6 +458,10 @@ fn pick_pending(st: &mut State, app: &App, i: usize, row: i32) {
     st.develop.generation += 1;
     if st.culling.cull.is_none() {
         let edit = st.line(i).map(|l| l.current().clone()).unwrap_or_default();
+        st.develop.preset_base = None;
+        st.develop.preset_preview = None;
+        app.set_active_preset("".into());
+        app.set_preset_amount_active(false);
         st.develop.target = None;
         st.develop.placing = None;
         app.set_placing("".into());
@@ -734,6 +738,10 @@ pub(crate) fn open_frame(st: &mut State, app: &App, worker: &Worker, i: usize) {
     panel_frame(st, Some(i));
     // Its own white is not known until its decode reads it.
     st.develop.as_shot_white = None;
+    st.develop.preset_base = None;
+    st.develop.preset_preview = None;
+    app.set_active_preset("".into());
+    app.set_preset_amount_active(false);
     crate::panel::color::forget_before_as_shot(st);
     show_edit(st, &edit, app, st.develop.target);
     st.develop.edit = edit.clone();

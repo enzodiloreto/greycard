@@ -54,6 +54,11 @@ export component PanelHead inherits VerticalLayout {
     callback sync-asked();
     /// A middle click on the Sync button: the sync at once.
     callback sync-now-asked();
+    /// Name of the active preset on the open frame (empty if none).
+    in property <string> active-preset;
+    in property <float> preset-amount: 1.0;
+    in property <bool> preset-amount-active;
+    callback preset-palette-open();
 
     // While the vectorscope shows, the shot's lines fold away to make
     // room for its circle; the file's name and the undo buttons stay.
@@ -191,6 +196,52 @@ export component PanelHead inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
+            }
+        }
+    }
+    // Active preset pill: pinned in PanelHead so the photographer always
+    // sees which preset is applied even when PRESETS is collapsed or scrolled
+    // out of sight; clicking opens the Ctrl+P preset palette to switch.
+    if !root.culling && root.active-preset != "": active-preset-pill := Rectangle {
+        height: 22px;
+        border-radius: Theme.radius-sm;
+        background: preset-pill-ta.has-hover ? Theme.hover : Theme.accent-muted;
+        border-width: 1px;
+        border-color: Theme.accent;
+        animate background { duration: Theme.quick; }
+        preset-pill-ta := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            accessible-role: button;
+            accessible-label: root.active-preset;
+            accessible-action-default => { root.preset-palette-open(); }
+            clicked => { root.preset-palette-open(); }
+        }
+        HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            spacing: Theme.space-1;
+            Image {
+                source: @image-url("../icons/bookmark.svg");
+                colorize: Theme.accent-text;
+                width: 11px;
+                height: 11px;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.active-preset;
+                color: Theme.text;
+                font-size: Theme.font-xs;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            if root.preset-amount-active && round(root.preset-amount * 100) != 100: Text {
+                text: round(root.preset-amount * 100) + "%";
+                color: Theme.accent-text;
+                font-size: Theme.font-xs;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
             }
         }
     }
