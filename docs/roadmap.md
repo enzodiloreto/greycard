@@ -355,16 +355,12 @@ What we mean to build, in no order within a theme.
 
 ### Develop tools and film
 
-- [ ] Grain's tone, controls, and shared core, after the field
-      (§856): the field and footprint landed — a multi-scale
-      Gaussian field in three partly correlated layers, melted by
-      the pixel footprint at every zoom. Remaining, from the
-      2026-11-29 measurements (ours then: excess kurtosis 1.8 to
-      5.8 where film's is 0.1 to 0.6, channels correlated at 0.93
-      to 0.99 where film's are at 0.17 to 0.64, a tone weight
-      flooring at 55% where film falls to 20 to 40%): the tone
-      weight and the mean-preserving level cut in a virtual
-      negative's coverage; Roughness' final meaning among the
+- [ ] Grain's controls and shared core, after the field and the
+      tone (§856, §861): the field, the footprint, and the tone
+      have landed — a multi-scale Gaussian field in three partly
+      correlated layers, melted by the pixel footprint, its
+      weight flooring at 30% of peak with a mean-preserving cut
+      in coverage. Remaining: Roughness' final meaning among the
       controls; and a core shared with Spektrafilm, which has the
       variance law and no texture. Wants a step-wedge scan or
       bracketed grey-card scans. Report, figures, and scripts in
@@ -374,14 +370,14 @@ What we mean to build, in no order within a theme.
       an à-trous of two or three passes into the held texture, where
       the two-level mean tried bled lips into skin
 - [ ] A mask's Grain with its own Size and kind (§752)
-- [ ] Point color's remainder, after the points themselves
-      (§857): the reach shown as a mask while it is set; points
-      in a mask, with the look; and the section's header reset.
-      The points land as Lightroom's Color Mixer has them: a
-      color picked with the dropper, its hue, saturation, and
-      luminance shifted, the reach set on each of the three,
-      several points on one frame — one skin tone or one sky
-      without its neighbors (the owner, 2026-11-29)
+- [ ] Point colors in a mask, with the look (§857, §862): the
+      points themselves landed — a color picked with the
+      dropper, its hue, saturation, and luminance shifted, the
+      reach set on each of the three and shown while it is set,
+      several points on one frame; one skin tone or one sky
+      without its neighbors (the owner, 2026-11-29). In a mask
+      they would follow the mask's amount instead of covering
+      the frame
 - [ ] White balance presets from the camera's own, where a maker
       note carries them (Canon, Nikon), under the fixed six (§636)
 - [ ] History said by the setting: a step for each setting touched,
@@ -680,11 +676,11 @@ What we mean to build, in no order within a theme.
       a size cut through a TIFF is never safe, since a zeroed gap can
       make rawler ask for gigabytes, which aborts and no guard catches
 - [ ] The export's finish on the GPU, past the frames it takes
-      today — 8-bit sRGB at full size within the texture limit,
-      identity geometry, halation off (§854, dithered and grey
-      since §858): tiles past the limit, and 16-bit and halation
-      exports on the CPU, which remains the fallback and the
-      reference
+      today — 8-bit sRGB at full size (§854, dithered and grey
+      since §858, tiled past the texture limit since §863),
+      identity geometry, halation off: 16-bit and halation
+      exports, and a guide's or a mask's past the limit, on the
+      CPU, which remains the fallback and the reference
 - [ ] One memory policy: the shelf budget, the focus stack, the
       denoiser's tiles, and the remove each size themselves, HDR and
       panorama check no room, and unified memory is told from

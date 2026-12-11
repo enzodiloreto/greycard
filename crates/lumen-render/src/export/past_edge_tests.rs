@@ -48,7 +48,9 @@ fn rendered(image: &WorkingImage, edit: &lumen_edit::Edit, settings: &Settings) 
         None,
         None,
         None,
+        None,
     )
+    .expect("the tests' finish is given no way to give way")
 }
 
 /// Whether the center of frame pixel `x, y` of `edit` on a `w` by `h`

@@ -256,7 +256,8 @@ struct Params {
     wide_box: [f32; 4],
     /// Picked point colors (§857): per point [hue, chroma, luma,
     /// hue_range], [chroma_range, luma_range, hue_shift, saturation],
-    /// [luminance, 0, 0, 0]; `points.x` the count.
+    /// [luminance, 0, 0, 0]; `points.x` the count, `points.y` the
+    /// reach-on-show point (index + 1, 0 off; §862).
     pts_a: [[f32; 4]; 8],
     pts_b: [[f32; 4]; 8],
     pts_c: [[f32; 4]; 8],
@@ -582,7 +583,12 @@ impl Renderer {
             pts_b[i] = [p.chroma_range, p.luma_range, p.hue_shift, p.saturation];
             pts_c[i] = [p.luminance, 0.0, 0.0, 0.0];
         }
-        let points = [v.point_color.len().min(8) as f32, 0.0, 0.0, 0.0];
+        let points = [
+            v.point_color.len().min(8) as f32,
+            v.point_mask.map(|i| i as f32 + 1.0).unwrap_or(0.0),
+            0.0,
+            0.0,
+        ];
         let params = Params {
             view: [tw as f32, th as f32],
             image,

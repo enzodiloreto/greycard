@@ -1547,7 +1547,9 @@ pub fn make(
         finish.white.as_ref(),
         detail.as_ref().zip(finish.detail.as_ref().map(|p| &p.meta)),
         None,
-    );
+        None,
+    )
+    .expect("the edited thumbnails' finish is given no way to give way");
     let lumen_render::export::Pixels::Eight(rgb) = rendered.pixels else {
         unreachable!("a JPEG's pixels are eight bits")
     };

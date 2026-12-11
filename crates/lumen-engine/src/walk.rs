@@ -3128,19 +3128,29 @@ fn device_run(
             let Buf::Working(input) = &st.buf else {
                 unreachable!("the lens is the working picture's")
             };
-            let mut image: Option<WorkingImage> = None;
-            for c in corrections {
-                let from = image.as_ref().unwrap_or(input);
-                // A correction that moves nothing is a multiply a
-                // pixel, quicker on the CPU than the trip to the device.
-                image = Some(if c.moves() {
-                    ctx.correct_lens(from, c)?.0
-                } else {
-                    lumen_core::develop::lens::correct(from, c).0
-                });
-            }
-            if let Some(image) = image {
+            // A chain with a correction that moves runs resident
+            // (§864): one upload, the corrections chained on device
+            // pictures — a multiply that moves nothing is the
+            // shader's own branch there — and one download, where
+            // each moving correction paid the whole trip before.
+            // A chain of multiplies alone stays the CPU's, quicker
+            // than the trip to the device for it.
+            if corrections.iter().any(|c| c.moves()) {
+                let mut picture = ctx.upload(input)?;
+                for c in corrections {
+                    picture = ctx.correct_lens_image(&picture, c)?;
+                }
+                let image = ctx.download(&picture)?;
                 st.buf = Buf::Working(Arc::new(image));
+            } else {
+                let mut image: Option<WorkingImage> = None;
+                for c in corrections {
+                    let from = image.as_ref().unwrap_or(input);
+                    image = Some(lumen_core::develop::lens::correct(from, c).0);
+                }
+                if let Some(image) = image {
+                    st.buf = Buf::Working(Arc::new(image));
+                }
             }
             walked
                 .seconds

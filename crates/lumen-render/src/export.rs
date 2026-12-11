@@ -989,7 +989,9 @@ pub fn render(
         white,
         detail,
         None,
+        None,
     )
+    .expect("render is given no way to give way")
 }
 
 /// One finished picture's worth of work for a GPU finisher: the
@@ -1059,7 +1061,8 @@ pub fn render_framed(
     white: Option<&lumen_edit::WhiteShift>,
     detail: Option<(&crate::detail::BandImages, &crate::detail::DetailMeta)>,
     gpu: Option<&dyn GpuFinish>,
-) -> Rendered {
+    give_way: Option<&dyn Fn() -> Option<finish::GaveWay>>,
+) -> Result<Rendered, finish::GaveWay> {
     // The file's own curve, each pixel encoded for it as the finish
     // hands it over: a grey space's taken to one channel there, so
     // nothing more of the frame is held than its samples. Eight bits
@@ -1095,20 +1098,21 @@ pub fn render_framed(
                 $gpu,
                 dither,
                 grey,
+                give_way,
                 $encode,
             )
         };
     }
     let (pixels, (width, height), picture) = match settings.format {
         Format::Tiff if grey => {
-            let (p, size, picture) = finished!(|px, _, _| [grey_sample::<u16>(px, &space)], None);
+            let (p, size, picture) = finished!(|px, _, _| [grey_sample::<u16>(px, &space)], None)?;
             (Pixels::Sixteen(p), size, picture)
         }
         _ if grey => {
             let (p, size, picture) = finished!(
                 |px, x, y| [eight(space.recode(0, luma(px)), x, y, 0)],
                 (space == Space::Srgb).then_some(gpu).flatten()
-            );
+            )?;
             (Pixels::Eight(p), size, picture)
         }
         Format::Tiff => {
@@ -1116,7 +1120,7 @@ pub fn render_framed(
                 |px: [f32; 3], _, _| [0, 1, 2]
                     .map(|k| (space.recode(k, px[k]) * 65535.0).round() as u16),
                 None
-            );
+            )?;
             (Pixels::Sixteen(p), size, picture)
         }
         Format::Jpeg | Format::Png | Format::Tiff8 | Format::WebP => {
@@ -1129,16 +1133,16 @@ pub fn render_framed(
             let (p, size, picture) = finished!(
                 |px: [f32; 3], x, y| [0, 1, 2].map(|k| eight(space.recode(k, px[k]), x, y, k)),
                 gpu
-            );
+            )?;
             (Pixels::Eight(p), size, picture)
         }
     };
-    Rendered {
+    Ok(Rendered {
         width,
         height,
         pixels,
         picture,
-    }
+    })
 }
 
 /// A frame's rows of picture: in each, the first pixel and one past
@@ -1174,6 +1178,8 @@ fn picture_rows(
 /// [`render_framed`]'s picture, each output pixel, three channels under
 /// the sRGB curve, encoded into `N` samples by `encode`; and its size.
 // The picture, the edit and its loader, and each plane the develop made.
+type Framed<T> = Result<(Vec<T>, (u32, u32), Option<PictureRows>), finish::GaveWay>;
+
 #[allow(clippy::too_many_arguments)]
 fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
     image: &WorkingImage,
@@ -1192,8 +1198,9 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
     gpu: Option<&dyn GpuFinish>,
     dither: bool,
     grey: bool,
+    give_way: Option<&dyn Fn() -> Option<finish::GaveWay>>,
     encode: impl Fn([f32; 3], usize, usize) -> [T; N] + Sync,
-) -> (Vec<T>, (u32, u32), Option<PictureRows>) {
+) -> Framed<T> {
     let settings = settings.for_edit(edit);
     let settings = &*settings;
     // The picture from before the Detail section, when it came with
@@ -1427,7 +1434,12 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
     };
     // The finisher's turn, where it takes the job: the same pixels
     // the CPU finish below would write, by the device's route. A
-    // job declined falls through to them unchanged.
+    // job declined falls through to them unchanged. Asked to give
+    // way first: a frame the device would finish whole is still one
+    // frame of seconds to what waits behind it (§860).
+    if let Some(gave) = give_way.and_then(|g| g()) {
+        return Err(gave);
+    }
     if let Some(finisher) = gpu {
         let job = GpuJob {
             image,
@@ -1470,7 +1482,7 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
                         (v * 255.0).round().clamp(0.0, 255.0) as u8
                     });
                 }
-                return (bytemuck::cast_vec(gs), (w as u32, h as u32), picture);
+                return Ok((bytemuck::cast_vec(gs), (w as u32, h as u32), picture));
             }
             if dither {
                 // The readback is rounded; dithering the rounded
@@ -1483,7 +1495,7 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
             }
             if bytes.len() == w * h * 3 * std::mem::size_of::<T>() {
                 let pixels: Vec<T> = bytemuck::cast_vec(bytes);
-                return (pixels, (w as u32, h as u32), picture);
+                return Ok((pixels, (w as u32, h as u32), picture));
             }
         }
     }
@@ -1499,15 +1511,16 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
         detail,
         look.as_ref(),
         &m,
+        give_way,
         encode,
-    );
+    )?;
     // The rows the picture's own are in, for a mean taken of it alone
     // (the border's Match); none when every pixel's center is on it.
     let picture = spans.filter(|rows| {
         rows.iter()
             .any(|&(a, b)| a != 0 || b as usize != image.width)
     });
-    (pixels, (image.width as u32, image.height as u32), picture)
+    Ok((pixels, (image.width as u32, image.height as u32), picture))
 }
 
 /// What the finish is handed for a frame, before any pixel goes

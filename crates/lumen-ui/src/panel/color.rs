@@ -125,6 +125,21 @@ pub(crate) fn show_point(app: &App, points: &[lumen_edit::PointColor]) {
     app.set_point_luma_range(p.luma_range);
 }
 
+/// The point whose reach the picture shows in red: the selected
+/// one while **Show reach** is on, and while the dropper is out
+/// for a point color, so a pick is seen as it is made (§862).
+pub(crate) fn point_mask_of(app: &App) -> Option<usize> {
+    let count = app.get_point_count();
+    if count <= 0 {
+        return None;
+    }
+    if app.get_picking() == "PointColor" || app.get_point_show_mask() {
+        Some((app.get_point_selected().max(0) as usize).min(count as usize - 1))
+    } else {
+        None
+    }
+}
+
 /// The wheels' three values as the panel holds them.
 pub(crate) fn grade_values(model: ModelRc<f32>) -> [f32; 3] {
     let mut out = [0.0; 3];

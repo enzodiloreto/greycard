@@ -3117,6 +3117,7 @@ pub(crate) fn develop_view(app: &App, edit: &Edit, d: Drawn) -> View {
         },
         peaking: peaking_of(app),
         show_mask: crate::panel::mask::shown_mask(app, d.target),
+        point_mask: crate::panel::color::point_mask_of(app),
         show_sharpen: app.get_show_sharpen_mask() && app.get_sharpen(),
         mask_alone: false,
         weigh_by: None,

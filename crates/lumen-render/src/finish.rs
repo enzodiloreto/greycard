@@ -2856,8 +2856,23 @@ pub fn finish_reaching<T: Copy + Default + Send>(
         detail,
         look,
         to_out,
+        None,
         |px, _, _| px.map(&quantize),
     )
+    .expect("a finish given no way to give way cannot give way")
+}
+
+/// Why an export's finish stopped in the middle of its pass (§860):
+/// the set was canceled, or a develop or open is waiting behind the
+/// frame and the frame is deferred whole instead of finished. The
+/// interactive job goes first either way; the frame is written
+/// nothing and, deferred, is requeued as it stood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GaveWay {
+    /// A develop or open is waiting: requeue the frame whole.
+    Deferred,
+    /// The export set was canceled: count the frame canceled.
+    Stopped,
 }
 
 /// [`finish_reaching`] with each output pixel, three channels under
@@ -2880,8 +2895,9 @@ pub fn finish_encoded<T: Copy + Default + Send, const N: usize>(
     detail: Option<(&crate::detail::BandImages, &DetailMeta)>,
     look: Option<&lut::Look>,
     to_out: &[[f32; 3]; 3],
+    give_way: Option<&dyn Fn() -> Option<GaveWay>>,
     encode: impl Fn([f32; 3], usize, usize) -> [T; N] + Sync,
-) -> Vec<T> {
+) -> Result<Vec<T>, GaveWay> {
     finish_in_bands(
         SHARPEN_BAND,
         image,
@@ -2895,6 +2911,7 @@ pub fn finish_encoded<T: Copy + Default + Send, const N: usize>(
         detail,
         look,
         to_out,
+        give_way,
         encode,
     )
 }
@@ -2920,8 +2937,15 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
     detail: Option<(&crate::detail::BandImages, &DetailMeta)>,
     look: Option<&lut::Look>,
     to_out: &[[f32; 3]; 3],
+    give_way: Option<&dyn Fn() -> Option<GaveWay>>,
     encode: impl Fn([f32; 3], usize, usize) -> [T; N] + Sync,
-) -> Vec<T> {
+) -> Result<Vec<T>, GaveWay> {
+    // Asked before any band is made, and then between bands below:
+    // a frame of seconds is not one quantum to everything queued
+    // behind it (§860).
+    if let Some(gave) = give_way.and_then(|g| g()) {
+        return Err(gave);
+    }
     // The shader reads MAX_LOCALS masks at most: the plan and each
     // pixel's amounts take the same, or the CPU and the GPU would
     // diverge past sixteen.
@@ -3030,6 +3054,9 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
             h.max(1)
         };
         for y0 in (0..h).step_by(step) {
+            if let Some(gave) = give_way.and_then(|g| g()) {
+                return Err(gave);
+            }
             let y1 = (y0 + step).min(h);
             let bref = BandRef::build(image, source, y0, y1, reach, need_ref, need_wide, need_mean);
             let disp_slice = &mut display[y0 * w..y1 * w];
@@ -3091,7 +3118,7 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
                     *o = encode(finish_pixel_output(c, global, grain, to_out), x, y);
                 }
             });
-        return out;
+        return Ok(out);
     }
     // The picture's sharpen and the masks' shares of it, their terms,
     // and whether a mask's share makes each pixel's amounts its own.
@@ -3108,6 +3135,9 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
                 h.max(1)
             };
             for y0 in (0..h).step_by(step) {
+                if let Some(gave) = give_way.and_then(|g| g()) {
+                    return Err(gave);
+                }
                 let y1 = (y0 + step).min(h);
                 let bref =
                     BandRef::build(image, source, y0, y1, reach, need_ref, need_wide, need_mean);
@@ -3145,6 +3175,9 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
             let reach_rows = plan.reach();
             let (shared, terms) = (plan.shared, plan.terms());
             for y0 in (0..h).step_by(band.max(1)) {
+                if let Some(gave) = give_way.and_then(|g| g()) {
+                    return Err(gave);
+                }
                 let count = band.max(1).min(h - y0);
                 let lo = y0.saturating_sub(reach_rows);
                 let hi = (y0 + count + reach_rows).min(h);
@@ -3244,7 +3277,7 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// The parts of `edit` the viewport cannot show over `shown`'s
@@ -3346,8 +3379,10 @@ mod tests {
                 None,
                 None,
                 &to_out,
+                None,
                 |[r, g, b]: [f32; 3], x, y| [r, g, b, x as f32, y as f32],
             )
+            .unwrap()
         };
         let placed = run(h);
         for (i, px) in placed.as_chunks::<5>().0.iter().enumerate() {
@@ -3425,13 +3460,68 @@ mod tests {
                 None,
                 None,
                 &to_out,
+                None,
                 |px: [f32; 3], _, _| px,
             )
+            .unwrap()
         };
         let masked = run(h);
         assert_ne!(masked, whole);
         assert_eq!(run(7), masked);
         assert_eq!(run(1), masked);
+    }
+
+    /// The finish stops when it is asked to give way — before the
+    /// first band, or partway through, between bands — and runs
+    /// whole when it is not (§860).
+    #[test]
+    fn a_finish_asked_to_give_way_stops_between_bands() {
+        let (w, h) = (16, 40);
+        let mut image = WorkingImage::new(w, h);
+        for (i, v) in image.data.iter_mut().enumerate() {
+            *v = ((i * 2654435761) % 997) as f32 / 997.0 * 0.6 + 0.01;
+        }
+        let global = Baked::global(&Edit::default(), Source::SCENE);
+        let to_out = crate::export::Space::Srgb.matrix();
+        let run = |give_way: Option<&dyn Fn() -> Option<GaveWay>>| {
+            finish_in_bands(
+                7,
+                &image,
+                1.0,
+                None,
+                &global,
+                &[],
+                |x, y| (x as f32 / w as f32, y as f32 / h as f32),
+                |_, _| (0.0, None),
+                None,
+                None,
+                None,
+                &to_out,
+                give_way,
+                |px: [f32; 3], _, _| px,
+            )
+        };
+        let whole = run(None).unwrap();
+        assert_eq!(whole.len(), w * h * 3);
+        let never = || None;
+        assert_eq!(run(Some(&never)).unwrap(), whole);
+        let deferred = || Some(GaveWay::Deferred);
+        assert_eq!(run(Some(&deferred)), Err(GaveWay::Deferred));
+        let stopped = || Some(GaveWay::Stopped);
+        assert_eq!(run(Some(&stopped)), Err(GaveWay::Stopped));
+        // Asked only partway through: still stops, with the same word.
+        // (This edit takes the one-pass path, so the polls are the
+        // entry ask and the pass's own.)
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let partway = || {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 1 {
+                Some(GaveWay::Deferred)
+            } else {
+                None
+            }
+        };
+        assert_eq!(run(Some(&partway)), Err(GaveWay::Deferred));
+        assert!(calls.load(std::sync::atomic::Ordering::SeqCst) >= 2);
     }
 
     /// A camera profile's tone curve takes the display curve's place

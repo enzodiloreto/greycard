@@ -26,6 +26,7 @@ mod export;
 
 #[cfg(test)]
 pub(crate) use export::finisher_for;
+pub(crate) use export::{DEFERRED, STOPPED};
 mod handle;
 #[cfg(test)]
 mod highlight_rounds;
@@ -1296,11 +1297,11 @@ impl FrameDevelop {
         &mut self,
         edit: &Edit,
         settings: &lumen_render::export::Settings,
-    ) -> Result<lumen_render::export::Rendered, lumen_render::geometry::TooLarge> {
+    ) -> anyhow::Result<lumen_render::export::Rendered> {
         for item in &self.left_out {
             tracing::warn!("{item}");
         }
-        crate::finish::render(&self.image, edit, &self.input, settings, None)
+        crate::finish::render(&self.image, edit, &self.input, settings, None, None)
     }
 
     /// What the finish would be handed for `edit` and `settings`,

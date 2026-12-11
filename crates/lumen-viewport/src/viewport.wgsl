@@ -281,7 +281,8 @@ struct Params {
     wide_box: vec4<f32>,
     // Picked point colors (§857): per point [hue, chroma, luma,
     // hue_range], [chroma_range, luma_range, hue_shift, saturation],
-    // [luminance, 0, 0, 0]; points.x the count.
+    // [luminance, 0, 0, 0]; points.x the count, points.y the
+    // reach-on-show point (index + 1, 0 off; §862).
     pts_a: array<vec4<f32>, 8>,
     pts_b: array<vec4<f32>, 8>,
     pts_c: array<vec4<f32>, 8>,
@@ -881,8 +882,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         pre_look.tint = pre_tint;
         c = mix_color(c, pre_look, ab, wide, by_mean, bands);
     }
+    var point_w = 0.0;
     if (p.points.x > 0.5) {
-        c = point_color(c);
+        let pc = point_color(c);
+        c = pc.rgb;
+        point_w = pc.w;
     }
     // #endif
     // The guide is the scene's, before any exposure, as `local_ab`
@@ -1129,6 +1133,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             overlaid = overlaid || weights[k] > 0.0;
         }
     }
+    // The selected picked color's reach, while it is set.
+    if (point_w > 0.0 && !bare) {
+        d = mix(d, vec3<f32>(1.0, 0.15, 0.15), 0.6 * point_w);
+        overlaid = overlaid || point_w > 0.0;
+    }
     // The sharpen's mask on show, the same way.
     if (p.cubic.y > 0.5 && !bare) {
         d = mix(d, vec3<f32>(1.0, 0.15, 0.15), 0.6 * clamp(t4.a, 0.0, 1.0));
@@ -1275,16 +1284,20 @@ fn grain_at(uv: vec2<f32>, aspect: f32) -> vec3<f32> {
 }
 
 // The tonal weighting: peaks at 0.6, in the midtones and upper
-// midtones, easing off towards both ends without going under half
-// its peak, as `Grain::weight` in `grain.rs` has it (see there for
+// midtones, easing off towards both ends to 30% of its peak there
+// (§861), as `Grain::weight` in `grain.rs` has it (see there for
 // why: a scanned negative's grain is flattest in the midtones, not
-// the shadows).
+// the shadows). The cut after it is the same file's coverage cut:
+// per channel, `0.65 + 0.35·4c(1−c)` with `c = 1 − e` the virtual
+// negative's coverage — 1 at mid-grey, never under 65% (§861).
 fn grain_apply(noise: vec3<f32>, e: vec3<f32>) -> vec3<f32> {
     let luma = clamp(0.2126 * e.x + 0.7152 * e.y + 0.0722 * e.z, 0.0, 1.0);
     let r = luma / 0.6;
     let bump = r * sqrt(r) * ((1.0 - luma) / 0.4);
-    let w = 0.12 * 0.8 * (0.55 + 0.45 * bump);
-    return clamp(e + noise * w, vec3<f32>(0.0), vec3<f32>(1.0));
+    let w = 0.12 * 0.8 * (0.30 + 0.70 * bump);
+    let cov = vec3<f32>(1.0) - clamp(e, vec3<f32>(0.0), vec3<f32>(1.0));
+    let cut = 0.65 + 0.35 * (4.0 * cov * (1.0 - cov));
+    return clamp(e + noise * w * cut, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 // The vignette on a display-referred color, as `Vignette::shown` in
@@ -2246,7 +2259,7 @@ fn point_falloff(x: f32) -> f32 {
     return 1.0 - t * t * (3.0 - 2.0 * t);
 }
 
-fn point_color(c: vec3<f32>) -> vec3<f32> {
+fn point_color(c: vec3<f32>) -> vec4<f32> {
     let lms = signed_cbrt(vec3<f32>(dot(p.ok_in0.xyz, c), dot(p.ok_in1.xyz, c), dot(p.ok_in2.xyz, c)));
     let lab = LMS_TO_LAB * lms;
     let chroma = length(lab.yz);
@@ -2255,6 +2268,7 @@ fn point_color(c: vec3<f32>) -> vec3<f32> {
     var shift = 0.0;
     var sat = 0.0;
     var lum = 0.0;
+    var reach = 0.0;
     let n = u32(p.points.x);
     for (var i = 0u; i < n; i = i + 1u) {
         let a = p.pts_a[i];
@@ -2265,6 +2279,9 @@ fn point_color(c: vec3<f32>) -> vec3<f32> {
             * point_falloff(abs(chroma - a.y) / max(b.x, 1e-6))
             * point_falloff(abs(lab.x - a.z) / max(b.y, 1e-6))
             * trust;
+        if (p.points.y > 0.5 && i == u32(p.points.y) - 1u) {
+            reach = w;
+        }
         shift += w * b.z;
         sat += w * b.w;
         lum += w * p.pts_c[i].x;
@@ -2283,7 +2300,8 @@ fn point_color(c: vec3<f32>) -> vec3<f32> {
     let lin = lms2 * lms2 * lms2;
     let out = vec3<f32>(dot(p.ok_out0.xyz, lin), dot(p.ok_out1.xyz, lin), dot(p.ok_out2.xyz, lin));
     let top = max(max(abs(out.x), abs(out.y)), abs(out.z));
-    return select(out, vec3<f32>(0.0), abs(out) < vec3<f32>(RESIDUE * top));
+    let rgb = select(out, vec3<f32>(0.0), abs(out) < vec3<f32>(RESIDUE * top));
+    return vec4<f32>(rgb, reach);
 }
 
 // `SHADE_BLACK` and `SHADE_LIGHT` in `finish.rs`: the light the color

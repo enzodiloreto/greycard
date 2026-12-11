@@ -725,13 +725,7 @@ pub(crate) fn measure_frame_with(
         let mut moved = edit.clone();
         moved.light.exposure += o;
         let render = developed.finish(&moved, &settings)?;
-        Ok::<_, lumen_render::geometry::TooLarge>(pairs_of(
-            &cm::picture_of(&render),
-            own,
-            crop,
-            size,
-            &laid,
-        ))
+        Ok::<_, anyhow::Error>(pairs_of(&cm::picture_of(&render), own, crop, size, &laid))
     };
     let once = at(&mut developed, offset).map_err(|e| e.to_string())?;
     let residual = lumen_match::exposure::offset_stops(&once).ok_or("no flat, unclipped blocks")?;

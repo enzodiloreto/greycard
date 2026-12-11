@@ -76,7 +76,8 @@ pub fn render(
     input: &FinishInput,
     settings: &export::Settings,
     gpu: Option<&dyn export::GpuFinish>,
-) -> Result<export::Rendered, lumen_render::geometry::TooLarge> {
+    give_way: Option<&dyn Fn() -> Option<lumen_render::finish::GaveWay>>,
+) -> anyhow::Result<export::Rendered> {
     let (w, h) = (image.width as f32, image.height as f32);
     let undithered;
     let settings = if input.eight_bit && settings.dither {
@@ -134,7 +135,7 @@ pub fn render(
     // The picture stands for the frame at its own width, as one cut
     // whole stands for itself.
     let own = reduced.map_or(picture.width, |(size, _)| size.0) as f32;
-    Ok(export::render_framed(
+    let rendered = export::render_framed(
         picture,
         own,
         own,
@@ -152,7 +153,15 @@ pub fn render(
         input.white.as_ref(),
         detail.as_ref().zip(planes.map(|p| &p.meta)),
         gpu,
-    ))
+        give_way,
+    )
+    .map_err(|gave| {
+        anyhow::anyhow!(match gave {
+            lumen_render::finish::GaveWay::Deferred => crate::worker::DEFERRED,
+            lumen_render::finish::GaveWay::Stopped => crate::worker::STOPPED,
+        })
+    })?;
+    Ok(rendered)
 }
 
 /// [`render`], then the border and the mark: the file's pixels. A mark
@@ -164,8 +173,9 @@ pub fn finish_file(
     input: &FinishInput,
     settings: &export::Settings,
     gpu: Option<&dyn export::GpuFinish>,
+    give_way: Option<&dyn Fn() -> Option<lumen_render::finish::GaveWay>>,
 ) -> anyhow::Result<export::Rendered> {
-    let mut rendered = render(image, edit, input, settings, gpu)?;
+    let mut rendered = render(image, edit, input, settings, gpu, give_way)?;
     export::border(&mut rendered, settings);
     export::mark(&mut rendered, settings)?;
     Ok(rendered)
@@ -262,8 +272,8 @@ mod tests {
         let uncropped = placed();
         let mut by_crop = uncropped.clone();
         by_crop.geometry.crop = Some(band);
-        let a = render(&image, &uncropped, &framed, &settings, None).unwrap();
-        let b = render(&image, &by_crop, &input(w, h), &settings, None).unwrap();
+        let a = render(&image, &uncropped, &framed, &settings, None, None).unwrap();
+        let b = render(&image, &by_crop, &input(w, h), &settings, None, None).unwrap();
         assert_eq!((a.width, a.height), (120, 80), "3:2, not the whole 4:3");
         assert!(pixels(&a) == pixels(&b), "placed alike");
         let mut whole = uncropped.clone();
@@ -273,9 +283,9 @@ mod tests {
             w: 1.0,
             h: 1.0,
         });
-        let c = render(&image, &whole, &framed, &settings, None).unwrap();
+        let c = render(&image, &whole, &framed, &settings, None, None).unwrap();
         assert_eq!((c.width, c.height), (120, 90), "the whole sensor");
-        let d = render(&image, &uncropped, &input(w, h), &settings, None).unwrap();
+        let d = render(&image, &uncropped, &input(w, h), &settings, None, None).unwrap();
         assert_eq!((d.width, d.height), (120, 90), "no camera frame");
     }
 
@@ -295,8 +305,8 @@ mod tests {
         };
         let mut by_crop = by_aspect.clone();
         by_crop.geometry.crop = Some(by_aspect.geometry.effective_crop(w as f32, h as f32, None));
-        let a = render(&image, &by_aspect, &input(w, h), &settings, None).unwrap();
-        let b = render(&image, &by_crop, &input(w, h), &settings, None).unwrap();
+        let a = render(&image, &by_aspect, &input(w, h), &settings, None, None).unwrap();
+        let b = render(&image, &by_crop, &input(w, h), &settings, None, None).unwrap();
         assert_eq!((a.width, a.height), (120, 80), "3:2, not the whole 4:3");
         assert_eq!((a.width, a.height), (b.width, b.height));
         assert!(pixels(&a) == pixels(&b), "placed alike");
@@ -312,8 +322,8 @@ mod tests {
         let plain = placed();
         let mut own = plain.clone();
         own.geometry.aspect = Aspect::Ratio { w: 3.0, h: 2.0 };
-        let a = render(&image, &plain, &input(w, h), &settings, None).unwrap();
-        let b = render(&image, &own, &input(w, h), &settings, None).unwrap();
+        let a = render(&image, &plain, &input(w, h), &settings, None, None).unwrap();
+        let b = render(&image, &own, &input(w, h), &settings, None, None).unwrap();
         assert_eq!((a.width, a.height), (b.width, b.height));
         assert!(pixels(&a) == pixels(&b));
     }
@@ -341,12 +351,13 @@ mod tests {
         };
         let image = WorkingImage::new(w, h);
         let settings = export::Settings::default();
-        let err = render(&image, &edit, &input(w, h), &settings, None)
+        let err = render(&image, &edit, &input(w, h), &settings, None, None)
             .map(|_| ())
             .unwrap_err();
+        let err = err.downcast::<lumen_render::geometry::TooLarge>().unwrap();
         assert_eq!(err.limit, lumen_render::geometry::MAX_FRAME_PIXELS);
         assert!(err.size.0 * err.size.1 > err.limit, "{err}");
-        let err = finish_file(&image, &edit, &input(w, h), &settings, None)
+        let err = finish_file(&image, &edit, &input(w, h), &settings, None, None)
             .map(|_| ())
             .unwrap_err();
         assert!(
@@ -404,15 +415,16 @@ mod tests {
             }
         }
         let full = export::Settings::default();
-        let err = render(&image, &edit, &input(w, h), &full, None)
+        let err = render(&image, &edit, &input(w, h), &full, None, None)
             .map(|_| ())
             .unwrap_err();
+        let err = err.downcast::<lumen_render::geometry::TooLarge>().unwrap();
         let settings = export::Settings {
             long_edge: Some(512),
             sharpen: export::Sharpen::Off,
             ..Default::default()
         };
-        let out = render(&image, &edit, &input(w, h), &settings, None).unwrap();
+        let out = render(&image, &edit, &input(w, h), &settings, None, None).unwrap();
         let (fw, fh) = (err.size.0 as f64, err.size.1 as f64);
         assert_eq!(out.width, 512, "{err}");
         assert_eq!(out.height, (fh * 512.0 / fw).round() as u32, "{err}");
@@ -454,7 +466,7 @@ mod tests {
             long_edge: Some(512),
             ..Default::default()
         };
-        let s = render(&image, &edit, &input(w, h), &sharpened, None).unwrap();
+        let s = render(&image, &edit, &input(w, h), &sharpened, None, None).unwrap();
         assert_eq!((s.width, s.height), (out.width, out.height));
         assert!(pixels(&s) != p);
     }
@@ -507,9 +519,10 @@ mod tests {
             ..Default::default()
         };
         let input = input(w, h);
+        let ctx = Some(ctx);
         let mut slot = None;
-        let finisher = crate::worker::finisher_for(&Some(ctx), &mut slot)
-            .expect("a finisher for the lent device");
+        let finisher =
+            crate::worker::finisher_for(&ctx, &mut slot).expect("a finisher for the lent device");
         // Probed directly: the job is taken, whole.
         let baked = lumen_render::finish::Baked::global(&edit, input.kind);
         let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -531,8 +544,8 @@ mod tests {
         let bytes = finisher.finish(&job).expect("the device takes the job");
         assert_eq!(bytes.len(), w * h * 3);
         // And through the export, against the CPU's.
-        let cpu = finish_file(&image, &edit, &input, &settings, None).unwrap();
-        let gpu = finish_file(&image, &edit, &input, &settings, Some(finisher)).unwrap();
+        let cpu = finish_file(&image, &edit, &input, &settings, None, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &settings, Some(finisher), None).unwrap();
         let (a, b) = (pixels(&cpu), pixels(&gpu));
         assert_eq!(a.len(), b.len());
         let worst = a
@@ -546,16 +559,16 @@ mod tests {
         let mut halated = edit.clone();
         halated.halation.enabled = true;
         halated.halation.amount = 0.5;
-        let cpu = finish_file(&image, &halated, &input, &settings, None).unwrap();
-        let gpu = finish_file(&image, &halated, &input, &settings, Some(finisher)).unwrap();
+        let cpu = finish_file(&image, &halated, &input, &settings, None, None).unwrap();
+        let gpu = finish_file(&image, &halated, &input, &settings, Some(finisher), None).unwrap();
         assert_eq!(pixels(&cpu), pixels(&gpu), "halation is the CPU's alone");
         // And a resized export, whose means are the fit's.
         let small = export::Settings {
             long_edge: Some(32),
             ..settings.clone()
         };
-        let cpu = finish_file(&image, &edit, &input, &small, None).unwrap();
-        let gpu = finish_file(&image, &edit, &input, &small, Some(finisher)).unwrap();
+        let cpu = finish_file(&image, &edit, &input, &small, None, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &small, Some(finisher), None).unwrap();
         assert_eq!(pixels(&cpu), pixels(&gpu), "a resize is the CPU's alone");
         // Dithered (§858): the GPU's bytes carry the dither on
         // readback — within the same few units, though the
@@ -565,8 +578,8 @@ mod tests {
             dither: true,
             ..settings.clone()
         };
-        let cpu = finish_file(&image, &edit, &input, &dithered, None).unwrap();
-        let gpu = finish_file(&image, &edit, &input, &dithered, Some(finisher)).unwrap();
+        let cpu = finish_file(&image, &edit, &input, &dithered, None, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &dithered, Some(finisher), None).unwrap();
         let (a, b) = (pixels(&cpu), pixels(&gpu));
         assert_eq!(a.len(), b.len());
         let worst = a
@@ -587,8 +600,8 @@ mod tests {
             space: export::Space::GreyGamma22.into(),
             ..settings.clone()
         };
-        let cpu = finish_file(&image, &edit, &input, &grey, None).unwrap();
-        let gpu = finish_file(&image, &edit, &input, &grey, Some(finisher)).unwrap();
+        let cpu = finish_file(&image, &edit, &input, &grey, None, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &grey, Some(finisher), None).unwrap();
         let (a, b) = (pixels(&cpu), pixels(&gpu));
         assert_eq!(a.len(), b.len());
         assert_eq!(a.len(), w * h);
@@ -599,5 +612,29 @@ mod tests {
             .max()
             .unwrap_or(0);
         assert!(worst <= 3, "grey device and CPU finishes differ by {worst}");
+        // Tiled (§863): stand in a device whose largest texture is
+        // smaller than the picture, and it finishes in tiles — each
+        // with its halo, stitched — against the CPU's whole. The
+        // edit's output sharpen, grain and vignette all read across
+        // the seams the tiles would leave.
+        let mut small_slot = None;
+        let _ = crate::worker::finisher_for(&ctx, &mut small_slot)
+            .expect("a finisher for the lent device");
+        small_slot.as_mut().unwrap().most_side = 48;
+        let tiled = small_slot.as_ref().unwrap() as &dyn export::GpuFinish;
+        let cpu = finish_file(&image, &edit, &input, &settings, None, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &settings, Some(tiled), None).unwrap();
+        let (a, b) = (pixels(&cpu), pixels(&gpu));
+        assert_eq!(a.len(), b.len());
+        let worst = a
+            .iter()
+            .zip(b)
+            .map(|(&x, &y)| x.abs_diff(y))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            worst <= 3,
+            "tiled device and CPU finishes differ by {worst}"
+        );
     }
 }

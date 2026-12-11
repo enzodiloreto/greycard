@@ -4553,6 +4553,129 @@ fn point_color_on_the_gpu_is_the_cpus() {
     assert!(apart <= 2.5 / 255.0, "{apart}");
 }
 
+/// The reach-on-show (§862): with a point picked as shown, its own
+/// pixel is painted toward the overlay red by the point's full
+/// weight, and a pixel of a far hue is left alone.
+#[test]
+fn a_shown_point_colors_reach_paints_where_it_acts() {
+    let Some((device, queue)) = device("the point color reach check") else {
+        return;
+    };
+    let image = saturated_frame();
+    let (w, h) = (image.width, image.height);
+    let mut renderer = Renderer::new(&device, &queue);
+    renderer.upload(&Halves::from_image(&image, None));
+    let seen: Vec<f32> = image
+        .data
+        .iter()
+        .map(|v| half::f16::from_f32(*v).to_f32())
+        .collect();
+    let at = |idx: usize| [seen[idx * 3], seen[idx * 3 + 1], seen[idx * 3 + 2]];
+    // A saturated pixel in a flat patch: there the shader's filtered
+    // sample is the texel itself (at an HDR peak it need not be, the
+    // §221 sampling divergence), so the reach's trust is full and
+    // its weight the whole 1.
+    let flat = |x: usize, y: usize| {
+        let c = at(y * w + x);
+        let mut ok = true;
+        for dy in -1isize..=1 {
+            for dx in -1isize..=1 {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let nx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                let ny = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                let n = at(ny * w + nx);
+                ok &= (0..3).all(|k| (n[k] - c[k]).abs() < 0.02);
+            }
+        }
+        ok
+    };
+    let mut home = (0usize, 0usize, f32::MIN);
+    for y in 0..h {
+        for x in 0..w {
+            if !flat(x, y) {
+                continue;
+            }
+            let c = lumen_render::finish::sample(at(y * w + x), None, 0.0).chroma();
+            if c > home.2 {
+                home = (x, y, c);
+            }
+        }
+    }
+    assert!(
+        home.2 > 0.1,
+        "the frame has a saturated flat pixel: {}",
+        home.2
+    );
+    // The center as the finish reads it: at the exposure the finish
+    // puts on the pixel (the source baseline and the slider), not
+    // the raw picture's.
+    let light = lumen_edit::Light::default();
+    let s = lumen_render::finish::sample(
+        at(home.1 * w + home.0),
+        None,
+        Source::SCENE.baseline(&light) + light.exposure,
+    );
+    let edit = lumen_edit::Edit {
+        point_color: vec![lumen_edit::PointColor::picked(
+            s.hue(),
+            s.chroma(),
+            s.lightness,
+        )],
+        ..Default::default()
+    };
+    renderer.set_output(lumen_render::export::Space::Srgb.matrix());
+    let render = |renderer: &mut Renderer, mask: Option<usize>| {
+        let view = View {
+            center: (w as f32 / 2.0, h as f32 / 2.0),
+            plane: (w as f32, h as f32),
+            frame_size: (w as f32, h as f32),
+            point_mask: mask,
+            ..View::with_look(&edit)
+        };
+        let target = renderer.render(w as u32, h as u32, &view).0;
+        renderer.read_back(&target).expect("read back")
+    };
+    let plain = render(&mut renderer, None);
+    let masked = render(&mut renderer, Some(0));
+    // At the picked pixel the weight is the full reach: the overlay
+    // red at 0.6 over the plain render.
+    let p = plain.get_pixel(home.0 as u32, home.1 as u32);
+    let m = masked.get_pixel(home.0 as u32, home.1 as u32);
+    let overlay = [1.0f32, 0.15, 0.15];
+    for k in 0..3 {
+        let want = f32::from(p[k]) / 255.0 * 0.4 + overlay[k] * 0.6;
+        let got = f32::from(m[k]) / 255.0;
+        assert!(
+            (got - want).abs() <= 3.0 / 255.0,
+            "channel {k}: {got} vs {want}"
+        );
+    }
+    // A pixel of a far hue (and some chroma to take) is untouched.
+    let mut far = (0usize, 0usize, f32::MIN);
+    for y in 0..h {
+        for x in 0..w {
+            let s = lumen_render::finish::sample(at(y * w + x), None, 0.0);
+            if s.chroma() > 0.05 {
+                let d = lumen_edit::point_color::hue_distance(s.hue(), edit.point_color[0].hue);
+                if d > far.2 {
+                    far = (x, y, d);
+                }
+            }
+        }
+    }
+    assert!(far.2 > 90.0, "the frame has a far hue: {}", far.2);
+    let p = plain.get_pixel(far.0 as u32, far.1 as u32);
+    let m = masked.get_pixel(far.0 as u32, far.1 as u32);
+    for k in 0..3 {
+        assert!(
+            (i32::from(m[k]) - i32::from(p[k])).abs() <= 1,
+            "far pixel channel {k} moved"
+        );
+    }
+}
+
 /// The black and white's constants in the shader are `bw.rs`'s.
 #[test]
 fn the_shaders_black_and_white_constants_are_the_cpus() {

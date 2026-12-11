@@ -871,3 +871,8 @@ in its section; the roadmap and the changelog only point at it.
 - [§857. Colors picked in the picture, shifted where they lie](notes/857-colors-picked-in-the-picture-shifted-where-they-lie.md) (2026-12-11)
 - [§858. Dithered and grey exports finish on the card too](notes/858-dithered-and-grey-exports-finish-on-the-card-too.md) (2026-12-11)
 - [§859. The binned develop stands in while the full one runs](notes/859-the-binned-develop-stands-in-while-the-full-one-runs.md) (2026-12-11)
+- [§860. The finish gives way between its bands](notes/860-the-finish-gives-way-between-its-bands.md) (2026-12-11)
+- [§861. The grain's tone follows the film](notes/861-the-grains-tone-follows-the-film.md) (2026-12-11)
+- [§862. The point color's reach, shown while it is set](notes/862-the-point-colors-reach-shown-while-it-is-set.md) (2026-12-11)
+- [§863. The finishes past the texture limit go in tiles](notes/863-the-finishes-past-the-texture-limit-go-in-tiles.md) (2026-12-11)
+- [§864. The lens corrections chain on the device](notes/864-the-lens-corrections-chain-on-the-device.md) (2026-12-11)

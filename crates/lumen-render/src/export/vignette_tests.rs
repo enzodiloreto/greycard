@@ -170,8 +170,9 @@ fn the_scene_vignette_renders_as_before() {
 /// in the clamp's place (`crate::gamut`), which moves the bytes of
 /// every finish but AgX's; the place's own change was held to the old
 /// hash before. Taken again for the rebuilt grain field (§856), whose
-/// every grained frame in the scene moves.
-const SCENE_HASH: u64 = 0xf9e7_9e82_e252_833a;
+/// every grained frame in the scene moves, and again for the grain's
+/// tone stage (§861), whose floor and coverage cut move them too.
+const SCENE_HASH: u64 = 0x8fad_e269_5656_17a4;
 
 fn placed(vignette: Vignette, place: Place) -> Vignette {
     Vignette { place, ..vignette }

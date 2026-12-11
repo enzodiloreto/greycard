@@ -3,6 +3,33 @@
 What's new in each version, newest first. Each item links to the
 design note behind it.
 
+## 0.24.0
+
+### Develop
+
+- Grain's tone weight follows the film's: shadows and highlights now
+  carry 30% of the midtone grain instead of 55%, and the level holds
+  at the rails instead of sagging. Every edit with grain renders
+  slightly differently again — it is a process step
+  ([§861](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/861-the-grains-tone-follows-the-film.md)).
+- Point Color shows its reach while it is set: a Show reach toggle
+  paints the selected point's reach over the picture, and the dropper
+  is in hand the reach shows itself — and picks now centre where the
+  finish measures them
+  ([§862](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/862-the-point-colors-reach-shown-while-it-is-set.md)).
+
+### Export & speed
+
+- An export's finish gives way between its bands to a waiting develop
+  or open, instead of making it wait out the whole frame
+  ([§860](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/860-the-finish-gives-way-between-its-bands.md)).
+- Pictures past the graphics card's texture limit now finish on it in
+  tiles instead of falling back to the CPU
+  ([§863](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/863-the-finishes-past-the-texture-limit-go-in-tiles.md)).
+- A lens step's corrections chain on the card with one trip each way
+  instead of one per correction
+  ([§864](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/864-the-lens-corrections-chain-on-the-device.md)).
+
 ## 0.23.0
 
 ### Develop

@@ -42,6 +42,11 @@ struct Params {
 @group(0) @binding(1) var src: texture_2d_array<f32>;
 // One band of rows of the output, from `p.y0`.
 @group(0) @binding(2) var dst: texture_storage_2d<rgba32float, write>;
+// The same band written as a picture's planes (`crate::Image`), for
+// `correct_planes`: a correction chained from another on the device
+// lands in the next correction's source format, no trip through the
+// CPU between them (§864).
+@group(0) @binding(3) var dst3: texture_storage_2d_array<r32float, write>;
 
 // The picture's three planes, a layer each (`crate::Image`).
 fn pixel(at: vec2<i32>) -> vec3<f32> {
@@ -279,18 +284,15 @@ fn channel_at(c: u32, ox: f32, oy: f32) -> f32 {
     return v;
 }
 
-@compute @workgroup_size(16, 16)
-fn correct(@builtin(global_invocation_id) id: vec3<u32>) {
-    let rows = textureDimensions(dst).y;
-    let y = id.y + p.y0;
-    if id.x >= p.size.x || id.y >= rows || y >= p.size.y {
-        return;
-    }
-    let ox = f32(id.x) + 0.5;
+// The corrected pixel at source pixel (`x`, `y`): the one
+// computation both entries store, so a picture corrected on the
+// device stays on it bit for bit either way round.
+fn corrected(x: u32, y: u32) -> vec3<f32> {
+    let ox = f32(x) + 0.5;
     let oy = f32(y) + 0.5;
     var px: vec3<f32>;
     if p.moves == 0u {
-        px = pixel(vec2<i32>(i32(id.x), i32(y)));
+        px = pixel(vec2<i32>(i32(x), i32(y)));
         if p.vignetting != 0u {
             px *= gain_at(ox, oy);
         }
@@ -306,5 +308,28 @@ fn correct(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         px = vec3<f32>(channel_at(0u, ox, oy), channel_at(1u, ox, oy), channel_at(2u, ox, oy));
     }
-    textureStore(dst, vec2(id.x, id.y), vec4(px, 1.0));
+    return px;
+}
+
+@compute @workgroup_size(16, 16)
+fn correct(@builtin(global_invocation_id) id: vec3<u32>) {
+    let rows = textureDimensions(dst).y;
+    let y = id.y + p.y0;
+    if id.x >= p.size.x || id.y >= rows || y >= p.size.y {
+        return;
+    }
+    textureStore(dst, vec2(id.x, id.y), vec4(corrected(id.x, y), 1.0));
+}
+
+@compute @workgroup_size(16, 16)
+fn correct_planes(@builtin(global_invocation_id) id: vec3<u32>) {
+    let rows = textureDimensions(dst3).y;
+    let y = id.y + p.y0;
+    if id.x >= p.size.x || id.y >= rows || y >= p.size.y {
+        return;
+    }
+    let px = corrected(id.x, y);
+    textureStore(dst3, vec2<i32>(i32(id.x), i32(id.y)), 0u, vec4<f32>(px.x, 0.0, 0.0, 0.0));
+    textureStore(dst3, vec2<i32>(i32(id.x), i32(id.y)), 1u, vec4<f32>(px.y, 0.0, 0.0, 0.0));
+    textureStore(dst3, vec2<i32>(i32(id.x), i32(id.y)), 2u, vec4<f32>(px.z, 0.0, 0.0, 0.0));
 }

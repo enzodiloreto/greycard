@@ -2178,11 +2178,13 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     app.invoke_view_changed();
                 }
                 "PointColor" => {
-                    // The picked color as a new point (§857),
+                    // The picked color as a new point (§857 §862),
                     // centered where it was clicked, read at the
-                    // panel's white as the range mask reads its
-                    // color; its shifts start at rest and the
-                    // section's sliders take them from there.
+                    // panel's white and at the finish's exposure —
+                    // the frame's baseline plus the light's — which
+                    // is where the finish measures the reach from;
+                    // its shifts start at rest and the section's
+                    // sliders take them from there.
                     let key = (app.get_as_shot(), app.get_temperature(), app.get_tint());
                     let m = preview_white(&mut st, key);
                     let px: [f32; 3] =
@@ -2193,7 +2195,9 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                             tr!("eight picked colors at most: take one away first").into(),
                         );
                     } else {
-                        let s = finish::sample(px, None, edit.light.effective().exposure);
+                        let stops = st.develop.drawn_kind.lifted(&edit).baseline(&edit.light)
+                            + edit.light.effective().exposure;
+                        let s = finish::sample(px, None, stops);
                         edit.point_color.push(lumen_edit::PointColor::picked(
                             s.hue(),
                             s.chroma(),
@@ -2212,7 +2216,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     let status = app.get_status();
                     app.invoke_stop_placing();
                     app.set_status(status);
-                    app.invoke_view_changed();
+                    app.invoke_develop_changed();
                 }
                 "Mixer" => {
                     let picked = pick_stages(&mut st, &app, px);

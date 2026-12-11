@@ -180,6 +180,9 @@ pub struct View {
     /// Picked point colors (§857), applied after the mixer pass.
     /// Global only: locals keep to the mixer of their masks.
     pub point_color: Vec<lumen_edit::PointColor>,
+    /// While set with a point picked, that point's reach is painted
+    /// over the picture in red, as a mask on show is (§862).
+    pub point_mask: Option<usize>,
     /// The unsharp mask on the finished picture, its radius in the
     /// window's pixels under 1:1 and the full-size picture's past it
     /// (`osharp`).
@@ -273,6 +276,7 @@ impl View {
             grain: Grain::default(),
             halation: lumen_edit::Halation::default(),
             point_color: Vec::new(),
+            point_mask: None,
             output_sharpen: OutputSharpen::default(),
             warn: Warn::default(),
             peaking: None,

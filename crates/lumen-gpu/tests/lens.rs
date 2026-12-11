@@ -293,3 +293,42 @@ fn the_bands_meet_without_a_seam() {
         assert_eq!(banded, whole, "bands of {rows}");
     }
 }
+
+/// §864: correcting from a device picture to a device picture is the
+/// banded correction's own math — the same kernel, the same bands —
+/// bit for bit, and two corrections chained there are the two in
+/// sequence, a multiply that moves nothing among them.
+#[test]
+fn corrections_chain_on_the_device_bit_for_bit() {
+    let Some(ctx) = context() else { return };
+    let image = scene(301, 203);
+    let moving = LensCorrection {
+        distortion: Some(Distortion::Poly3 { k1: -0.06 }),
+        chromatic_aberration: Some(CA),
+        vignetting: Some(VIGNETTING),
+        ..Default::default()
+    };
+    let still = LensCorrection {
+        vignetting: Some(VIGNETTING),
+        ..Default::default()
+    };
+    assert!(moving.moves());
+    assert!(!still.moves());
+    let up = ctx.upload(&image).expect("upload");
+    let one = ctx
+        .correct_lens_image(&up, &moving)
+        .expect("correct on the device");
+    let chained_one = ctx.download(&one).expect("download");
+    let (seq_one, _) = ctx.correct_lens(&image, &moving).expect("correct");
+    assert_eq!(
+        chained_one.data, seq_one.data,
+        "one correction: the planes entry is the banded entry, bit for bit"
+    );
+    let two = ctx.correct_lens_image(&one, &still).expect("correct again");
+    let chained_two = ctx.download(&two).expect("download");
+    let (seq_two, _) = ctx.correct_lens(&seq_one, &still).expect("correct");
+    assert_eq!(
+        chained_two.data, seq_two.data,
+        "two corrections chained on the device are the two in sequence"
+    );
+}

@@ -2188,6 +2188,7 @@ export component App inherits Window {
     in-out property <float> point-hue-range: 40;
     in-out property <float> point-chroma-range: 0.12;
     in-out property <float> point-luma-range: 0.35;
+    in-out property <bool> point-show-mask: false;
     callback point-changed();
     callback point-picked(int);
     callback point-delete();
@@ -5370,6 +5371,7 @@ export component App inherits Window {
                                     point-hue-range <=> root.point-hue-range;
                                     point-chroma-range <=> root.point-chroma-range;
                                     point-luma-range <=> root.point-luma-range;
+                                    point-show-mask <=> root.point-show-mask;
                                     point-changed => { root.point-changed(); }
                                     point-picked(idx) => { root.point-picked(idx); }
                                     point-delete => { root.point-delete(); }

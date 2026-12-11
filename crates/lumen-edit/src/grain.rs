@@ -211,9 +211,12 @@ const GRAIN_PEAK: f32 = 0.6;
 const GRAIN_PEAK_WEIGHT: f32 = 0.8;
 
 /// The floor at the shadow and highlight ends, a fraction of the
-/// peak: never under half, so a sky or a bright face still shows
-/// grain, and deep shadow keeps some too.
-const GRAIN_FLOOR: f32 = 0.55;
+/// peak: a scanned film's grain falls to 20 to 40% of its midtone
+/// strength at the ends (the 2026-11-29 flat-field measurements,
+/// §856), so the floor sits at 30% — a sky or a bright face still
+/// shows grain, and deep shadow keeps some too, without the ends
+/// carrying half the midtones' weight (§861).
+const GRAIN_FLOOR: f32 = 0.30;
 
 /// A hash of a lattice point and a seed to 32 bits. The shader's
 /// `grain_hash` is this, so the two must change together.
@@ -401,7 +404,7 @@ fn lattice(x: f32, y: f32, seed: u32) -> f32 {
 impl Grain {
     /// The grain's weight at an encoded luma: peaks at `GRAIN_PEAK`,
     /// in the midtones and upper midtones, and eases off towards both
-    /// ends without going under half its peak. The shader's
+    /// ends, to `GRAIN_FLOOR` of its peak there (§861). The shader's
     /// `grain_apply` has this same curve.
     ///
     /// A scanned negative is why: perceived grain is noise in density,
@@ -425,14 +428,30 @@ impl Grain {
     }
 
     /// An encoded output value with its grain: `noise` from `at`,
-    /// scaled by `weight`'s tonal curve.
+    /// scaled by `weight`'s tonal curve and cut per channel in the
+    /// virtual negative's coverage.
+    ///
+    /// The cut (§861): the noise is a fluctuation of dye coverage,
+    /// and coverage that saturates towards either rail has less dye
+    /// left to vary — `4c(1−c)`, with `c = 1 − e` the coverage the
+    /// encoded value implies, is that variance's shape. It is cut
+    /// to never under 65% (`0.65 + 0.35·4c(1−c)`), so the ends keep
+    /// grain, and it is exactly 1 at mid-grey. It only scales
+    /// zero-mean noise, so it cannot move the level itself; near a
+    /// rail the smaller centred swing is also clipped less by the
+    /// final clamp, so the mean holds there instead of sagging
+    /// inwards. The shader's `grain_apply` cuts the same way.
     pub fn apply(noise: [f32; 3], e: [f32; 3]) -> [f32; 3] {
         let luma = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
         let w = Self::weight(luma);
+        let cut = |v: f32| {
+            let c = 1.0 - v.clamp(0.0, 1.0);
+            0.65 + 0.35 * (4.0 * c * (1.0 - c))
+        };
         [
-            (e[0] + noise[0] * w).clamp(0.0, 1.0),
-            (e[1] + noise[1] * w).clamp(0.0, 1.0),
-            (e[2] + noise[2] * w).clamp(0.0, 1.0),
+            (e[0] + noise[0] * w * cut(e[0])).clamp(0.0, 1.0),
+            (e[1] + noise[1] * w * cut(e[1])).clamp(0.0, 1.0),
+            (e[2] + noise[2] * w * cut(e[2])).clamp(0.0, 1.0),
         ]
     }
 }
@@ -783,19 +802,25 @@ mod tests {
         assert!(fineness(&tabular, trms) > fineness(&g, rms) * 1.2);
         assert_eq!(Kind::from_name("Tabular"), Some(Kind::Tabular));
         // The weighting: the midtones take more than either end,
-        // neither end under half the peak, and the ends (the curve's
-        // minimum) are the weakest points there are.
+        // the ends sit on the floor (30% of the peak, §861 — film's
+        // measured 20 to 40%), and the ends (the curve's minimum)
+        // are the weakest points there are.
         let peak = Grain::weight(GRAIN_PEAK);
         let dark = Grain::weight(0.05);
         let mid = Grain::weight(0.55);
         let light = Grain::weight(0.95);
         assert!(mid > dark, "{mid} {dark}");
         assert!(mid > light, "{mid} {light}");
-        assert!(dark >= peak * 0.5 - 1e-4, "{dark} {peak}");
-        assert!(light >= peak * 0.5 - 1e-4, "{light} {peak}");
         let (shadow_end, highlight_end) = (Grain::weight(0.0), Grain::weight(1.0));
-        assert!(shadow_end >= peak * 0.5 - 1e-4, "{shadow_end} {peak}");
-        assert!(highlight_end >= peak * 0.5 - 1e-4, "{highlight_end} {peak}");
+        assert!(
+            (shadow_end - peak * GRAIN_FLOOR).abs() < 1e-4,
+            "{shadow_end} {peak}"
+        );
+        assert!(
+            (highlight_end - peak * GRAIN_FLOOR).abs() < 1e-4,
+            "{highlight_end} {peak}"
+        );
+        assert!(dark > shadow_end && light > highlight_end, "{dark} {light}");
         for l in 0..=20 {
             let w = Grain::weight(l as f32 / 20.0);
             assert!(w >= shadow_end.min(highlight_end) - 1e-4, "{l} {w}");
@@ -804,6 +829,51 @@ mod tests {
         let one = [1.0; 3];
         assert_eq!(Grain::apply(one, [1.0; 3]), [1.0; 3]);
         assert_eq!(Grain::apply([-1.0; 3], [0.0; 3]), [0.0; 3]);
+    }
+
+    /// The coverage cut holds the mean at the rails (§861): the
+    /// same noise, cut and uncut, on flat fields near black and
+    /// near white. Uncut, the clamp eats one side of every swing
+    /// and the mean sags inwards; cut, the swing is smaller where
+    /// the virtual negative's coverage saturates and the mean
+    /// stays. At mid-grey the cut is 1 and nothing changes.
+    #[test]
+    fn the_level_cut_holds_the_mean_at_the_rails() {
+        let g = Grain {
+            amount: 1.0,
+            size: 0.5,
+            ..Grain::default()
+        };
+        for e in [0.005f32, 0.995] {
+            let w = Grain::weight(e);
+            let (mut cut_sum, mut plain_sum, mut n) = (0.0f32, 0.0f32, 0u32);
+            for i in 0..120 {
+                for j in 0..120 {
+                    let noise = g.at(i as f32 / 120.0, j as f32 / 120.0, 1.0);
+                    cut_sum += Grain::apply(noise, [e; 3])[0];
+                    plain_sum += (e + noise[0] * w).clamp(0.0, 1.0);
+                    n += 1;
+                }
+            }
+            let cut_err = (cut_sum / n as f32 - e).abs();
+            let plain_err = (plain_sum / n as f32 - e).abs();
+            assert!(plain_err > 0.0015, "e={e} plain_err={plain_err}");
+            assert!(
+                cut_err < plain_err * 0.85,
+                "e={e} cut_err={cut_err} plain_err={plain_err}"
+            );
+            assert!(cut_err < 0.01, "e={e} cut_err={cut_err}");
+        }
+        // Mid-grey: the cut is 1 there, so the application is the
+        // old additive one (to an ulp of the luma sum and of
+        // `0.65 + 0.35`).
+        let noise = [0.3, -0.2, 0.1];
+        let w = Grain::weight(0.5);
+        let got = Grain::apply(noise, [0.5; 3]);
+        for k in 0..3 {
+            let want = (0.5 + noise[k] * w).clamp(0.0, 1.0);
+            assert!((got[k] - want).abs() < 1e-6, "{k} {} {want}", got[k]);
+        }
     }
 
     /// The dyes are only partly correlated, as a scanned negative's

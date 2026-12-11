@@ -17,9 +17,10 @@ use lumen_core::image::WorkingImage;
 use rayon::prelude::*;
 
 use crate::plumbing::{
-    PICTURE, Uniforms, groups, layout, picture_view, pipeline, storage_texture, uniform,
+    PICTURE, PICTURE_LAYERS, PICTURE_OUT, Uniforms, groups, layout, layout_at, picture_texture,
+    picture_view, pipeline, storage_texture, uniform,
 };
-use crate::{Context, Error, Result};
+use crate::{Context, Error, Image, Result};
 
 /// The shader's uniform, laid out as WGSL lays it out.
 #[repr(C)]
@@ -93,6 +94,8 @@ impl Params {
 pub(crate) struct Pipelines {
     layout: wgpu::BindGroupLayout,
     correct: wgpu::ComputePipeline,
+    layout_planes: wgpu::BindGroupLayout,
+    correct_planes: wgpu::ComputePipeline,
 }
 
 impl Pipelines {
@@ -118,9 +121,25 @@ impl Pipelines {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
+        // The planes entry's layout (§864): the same uniform and
+        // source, its output a picture's planes at binding 3 where
+        // the banded entry's texture sits at 2 — one layout per
+        // subset, as `layout_at` is for.
+        let layout_planes = layout_at(
+            device,
+            "lens planes",
+            &[(0, uniform(true)), (1, PICTURE), (3, PICTURE_OUT)],
+        );
+        let pl_planes = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("lens planes"),
+            bind_group_layouts: &[Some(&layout_planes)],
+            ..Default::default()
+        });
         Self {
             correct: pipeline(device, &module, &pl, "correct"),
             layout,
+            correct_planes: pipeline(device, &module, &pl_planes, "correct_planes"),
+            layout_planes,
         }
     }
 }
@@ -169,6 +188,107 @@ impl Context {
         let out = WorkingImage::from_data(image.width, image.height, data)
             .map_err(|e| Error::ReadBack(e.to_string()))?;
         Ok((out, stats))
+    }
+
+    /// [`Context::correct_lens`] from a picture already on the GPU,
+    /// to a picture on the GPU (§864): the correction chained from
+    /// another on the device without the upload and download between
+    /// them a correction in the walk pays today. The same kernel,
+    /// the same bands, the result in the planes the next op reads.
+    pub fn correct_lens_image(&self, src: &Image, correction: &LensCorrection) -> Result<Image> {
+        let (w, h) = (src.width(), src.height());
+        let scale = correction.scale_for(w as f32, h as f32);
+        let params = Params::new(correction, w, h, scale);
+        self.scoped("correcting the lens", || {
+            self.correct_lens_planes(src, params, w, h)
+        })
+    }
+
+    fn correct_lens_planes(&self, src: &Image, params: Params, w: u32, h: u32) -> Result<Image> {
+        let row = (w * 16).div_ceil(256) * 256;
+        let band = (BAND_BYTES / row).clamp(1, h);
+        let bands = h.div_ceil(band);
+        // One band of planes at a time into the whole corrected
+        // picture, as the banded entry reads its band back.
+        let target = picture_texture(
+            &self.device,
+            "lens band planes",
+            (w, band),
+            wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+        );
+        // A corrected picture is the next correction's source, so
+        // it carries what an upload carries beside the storage
+        // binding it is written through.
+        let corrected = picture_texture(
+            &self.device,
+            "lens corrected",
+            (w, h),
+            wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+        );
+        let uniforms = Uniforms::new(&self.device, "lens params", u64::from(bands));
+        let src_view = picture_view(&src.texture);
+        let dst_view = picture_view(&target);
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lens planes"),
+            layout: &self.lens.layout_planes,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniforms.binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&src_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&dst_view),
+                },
+            ],
+        });
+        for i in 0..bands {
+            let y0 = i * band;
+            let rows = band.min(h - y0);
+            let slot = uniforms.push(&self.queue, &Params { y0, ..params });
+            let mut encoder = self.encoder("lens planes");
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&self.lens.correct_planes);
+                pass.set_bind_group(0, &bind, &[slot]);
+                pass.dispatch_workgroups(groups(w, 16), groups(rows, 16), 1);
+            }
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &target,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &corrected,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y: y0, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: rows,
+                    depth_or_array_layers: PICTURE_LAYERS,
+                },
+            );
+            self.queue.submit(Some(encoder.finish()));
+        }
+        Ok(Image {
+            texture: corrected,
+            width: w,
+            height: h,
+            threshold: std::sync::OnceLock::new(),
+        })
     }
 
     fn correct_lens_unscoped(

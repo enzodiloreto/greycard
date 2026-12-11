@@ -6,12 +6,12 @@ use crate::walk::NoLearned;
 /// What an export's walk fails with when its set's cancel stopped it
 /// ([`WorkerModels::stop`]): the worker counts the frame as canceled,
 /// never as failed, and says nothing of it.
-pub(super) const STOPPED: &str = "stopped: the set was canceled";
+pub(crate) const STOPPED: &str = "stopped: the set was canceled";
 
 /// What an export's frame fails with when its walk gave way to an
 /// open or develop queued behind it (§852): nothing is written, and
 /// the frame goes back to the front of the queue whole.
-pub(super) const DEFERRED: &str = "deferred: a develop or open is waiting";
+pub(crate) const DEFERRED: &str = "deferred: a develop or open is waiting";
 
 /// The open file to be written to `path` under `edit` at `turn`:
 /// walked through its stage list for the export from what the window's
@@ -94,7 +94,8 @@ pub(super) fn render_open(
         gpu,
     )?;
     drop(kept);
-    let rendered = timed_finish(&image, edit, &finish, settings, gpu_finish)?;
+    let give_way = models_give_way(models);
+    let rendered = timed_finish(&image, edit, &finish, settings, gpu_finish, Some(&give_way))?;
     left_out.extend(lens_left_out(input, edit, lenses));
     Ok((rendered, left_out))
 }
@@ -333,7 +334,8 @@ pub(super) fn walk_export(
         gpu,
     )?;
     drop(kept);
-    let rendered = timed_finish(&image, edit, &finish, settings, gpu_finish)?;
+    let give_way = models_give_way(models);
+    let rendered = timed_finish(&image, edit, &finish, settings, gpu_finish, Some(&give_way))?;
     Ok((rendered, left_out))
 }
 
@@ -350,8 +352,9 @@ pub(crate) struct GpuFinisher {
     key: usize,
     /// The Renderer, and whether it holds a guide plane.
     inner: std::sync::Mutex<(lumen_viewport::render::Renderer, bool)>,
-    /// The device's largest texture side.
-    most_side: u32,
+    /// The device's largest texture side (pub(crate) so a test can
+    /// stand in a smaller device and tile a small picture, §863).
+    pub(crate) most_side: u32,
 }
 
 impl GpuFinisher {
@@ -392,9 +395,14 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
         // anything the pre-core flagged CPU-only, the masks' bands,
         // a picture the range masks sample, a resize (the shader's
         // means are the texture's own texels), halation (its order
-        // against the output sharpen is the CPU finish's own), a
-        // geometry the picture was cut by, and a picture the device
-        // cannot texture whole. Declining is the CPU finish.
+        // against the output sharpen is the CPU finish's own), and a
+        // geometry the picture was cut by. Past the device's largest
+        // texture the picture finishes in tiles (§863), each rendered
+        // with a halo the marks around it read, and stitched: the
+        // guide and the locals are left to the CPU there, the guide
+        // sampling the whole frame's coordinates and the locals
+        // their placements, neither of which a crop can stand in for.
+        // Declining is the CPU finish.
         let image = job.image;
         let (w, h) = (image.width as u32, image.height as u32);
         if job.cpu_only
@@ -406,16 +414,17 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
                 .edit
                 .geometry
                 .is_identity_on(image.width as f32, image.height as f32, None)
-            || image.width > self.most_side as usize
-            || image.height > self.most_side as usize
         {
+            return None;
+        }
+        let tiled = w > self.most_side || h > self.most_side;
+        if tiled && (job.guide.is_some() || !job.locals.is_empty()) {
             return None;
         }
         let edit = job.edit;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let (renderer, guide_on) = &mut *guard;
-            renderer.upload(&lumen_render::halves::Halves::from_image(image, None));
             renderer.set_detail(None);
             match job.guide {
                 Some((guide, _)) => {
@@ -433,37 +442,127 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
             renderer.set_output(*job.to_out);
             let (sw, sh) = (job.source.0 as f32, job.source.1 as f32);
             let frame = edit.geometry.frame(sw, sh, None);
-            let mut view = lumen_viewport::render::View::with_look(edit);
-            view.matrix = edit.geometry.matrix();
-            view.persp = edit.geometry.perspective(sw, sh);
-            view.plane = edit.geometry.plane_size(sw, sh);
-            view.cubic = edit.geometry.resamples();
-            view.empty_black = edit.geometry.past_edge;
-            // One screen pixel to one source pixel, centred on the
-            // picture: the fit the CPU makes at full size.
-            view.zoom = 1.0;
-            view.center = (sw / 2.0, sh / 2.0);
-            view.frame_origin = frame.origin;
-            view.frame_size = frame.size;
-            // The global white is no preview's: the develop's gains
-            // are in the picture, as the CPU finish has no global
-            // white either; the locals carry their own (§600).
-            view.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-            view.locals = job.locals.to_vec();
-            view.source = job.kind.lifted(edit);
-            view.profile_tone = job.global.profile_curve().cloned();
-            view.halation = lumen_edit::Halation::default();
-            view.warn = lumen_viewport::render::Warn::default();
-            let (target, _) = renderer.render(w, h, &view);
-            let back = renderer.read_back(&target).ok()?;
-            let mut out = Vec::with_capacity(w as usize * h as usize * 3);
-            for px in back.as_raw().as_chunks::<4>().0 {
-                out.extend_from_slice(&px[..3]);
+            let make_view = || {
+                let mut view = lumen_viewport::render::View::with_look(edit);
+                view.matrix = edit.geometry.matrix();
+                view.persp = edit.geometry.perspective(sw, sh);
+                view.plane = edit.geometry.plane_size(sw, sh);
+                view.cubic = edit.geometry.resamples();
+                view.empty_black = edit.geometry.past_edge;
+                // One screen pixel to one source pixel, centred on
+                // the picture: the fit the CPU makes at full size.
+                view.zoom = 1.0;
+                view.center = (sw / 2.0, sh / 2.0);
+                view.frame_origin = frame.origin;
+                view.frame_size = frame.size;
+                // The global white is no preview's: the develop's
+                // gains are in the picture, as the CPU finish has no
+                // global white either; the locals carry their own
+                // (§600).
+                view.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+                view.locals = job.locals.to_vec();
+                view.source = job.kind.lifted(edit);
+                view.profile_tone = job.global.profile_curve().cloned();
+                view.halation = lumen_edit::Halation::default();
+                view.warn = lumen_viewport::render::Warn::default();
+                view
+            };
+            if !tiled {
+                renderer.upload(&lumen_render::halves::Halves::from_image(image, None));
+                let (target, _) = renderer.render(w, h, &make_view());
+                let back = renderer.read_back(&target).ok()?;
+                let mut out = Vec::with_capacity(w as usize * h as usize * 3);
+                for px in back.as_raw().as_chunks::<4>().0 {
+                    out.extend_from_slice(&px[..3]);
+                }
+                return Some(out);
+            }
+            // In tiles (§863): a tile rendered with a halo past its
+            // edges, the halo cropped away from the read-back, so
+            // what reads a pixel's neighbors — the wide mean, the
+            // output sharpen — reads the true ones. The crop uploads
+            // as the whole source stands in the texture (`k` 1, its
+            // own size the full size), and the view is stood on the
+            // full picture: the centre on the crop's middle, the
+            // frame's origin shifted so the source position under a
+            // frame position lands on the crop's texel, as
+            // `source_of` composes them. What is analytic in the
+            // frame's own coordinates — the grain, the vignette —
+            // runs on the full frame throughout.
+            const HALO: u32 = 16;
+            let step = self.most_side.checked_sub(2 * HALO)?;
+            if step == 0 {
+                return None;
+            }
+            let mut out = vec![0u8; w as usize * h as usize * 3];
+            let mut ty = 0;
+            while ty < h {
+                let th = step.min(h - ty);
+                let mut tx = 0;
+                while tx < w {
+                    let tw = step.min(w - tx);
+                    let cx0 = tx.saturating_sub(HALO);
+                    let cy0 = ty.saturating_sub(HALO);
+                    let cx1 = (tx + tw + HALO).min(w);
+                    let cy1 = (ty + th + HALO).min(h);
+                    let (cw, ch) = (cx1 - cx0, cy1 - cy0);
+                    let mut data = vec![0.0f32; cw as usize * ch as usize * 3];
+                    for row in 0..(ch as usize) {
+                        let src = ((cy0 as usize + row) * image.width + cx0 as usize) * 3;
+                        let dst = row * cw as usize * 3;
+                        data[dst..dst + cw as usize * 3]
+                            .copy_from_slice(&image.data[src..src + cw as usize * 3]);
+                    }
+                    let crop =
+                        lumen_core::image::WorkingImage::from_data(cw as usize, ch as usize, data)
+                            .ok()?;
+                    renderer.upload(&lumen_render::halves::Halves::from_image(&crop, None));
+                    let mut view = make_view();
+                    view.center = (cx0 as f32 + cw as f32 / 2.0, cy0 as f32 + ch as f32 / 2.0);
+                    view.frame_origin = (
+                        view.plane.0 / 2.0 - cw as f32 / 2.0 - cx0 as f32,
+                        view.plane.1 / 2.0 - ch as f32 / 2.0 - cy0 as f32,
+                    );
+                    let (target, _) = renderer.render(cw, ch, &view);
+                    let back = renderer.read_back(&target).ok()?;
+                    let raw = back.as_raw();
+                    let (ix, iy) = ((tx - cx0) as usize, (ty - cy0) as usize);
+                    for row in 0..(th as usize) {
+                        let s0 = ((iy + row) * cw as usize + ix) * 4;
+                        let d0 = ((ty as usize + row) * w as usize + tx as usize) * 3;
+                        for col in 0..(tw as usize) {
+                            out[d0 + col * 3..d0 + col * 3 + 3]
+                                .copy_from_slice(&raw[s0 + col * 4..s0 + col * 4 + 3]);
+                        }
+                    }
+                    tx += tw;
+                }
+                ty += th;
             }
             Some(out)
         }))
         .ok()
         .flatten()
+    }
+}
+
+/// The finish's way to give way (§860): the set's cancel, or a
+/// develop or open queued behind the frame, asked between the
+/// finish's bands (and once before its device turn). The pending
+/// flag is taken as it is asked, as the pick loop takes it.
+fn models_give_way<'m>(
+    models: &'m WorkerModels<'_>,
+) -> impl Fn() -> Option<lumen_render::finish::GaveWay> + 'm {
+    let stop = &models.stop;
+    let pending = &models.pending;
+    move || {
+        if stop.is_stopped() {
+            Some(lumen_render::finish::GaveWay::Stopped)
+        } else if pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            Some(lumen_render::finish::GaveWay::Deferred)
+        } else {
+            None
+        }
     }
 }
 
@@ -474,9 +573,10 @@ fn timed_finish(
     finish: &crate::finish::FinishInput,
     settings: &lumen_render::export::Settings,
     gpu_finish: Option<&dyn lumen_render::export::GpuFinish>,
+    give_way: Option<&dyn Fn() -> Option<lumen_render::finish::GaveWay>>,
 ) -> Result<lumen_render::export::Rendered, String> {
     let started = Instant::now();
-    let rendered = crate::finish::finish_file(image, edit, finish, settings, gpu_finish)
+    let rendered = crate::finish::finish_file(image, edit, finish, settings, gpu_finish, give_way)
         .map_err(|e| format!("{e:#}"))?;
     tracing::info!(
         "finished {}x{} for the export in {:.2} s",

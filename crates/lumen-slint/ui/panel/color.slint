@@ -426,6 +426,7 @@ export component PointColorSection inherits Section {
     in-out property <float> point-hue-range;
     in-out property <float> point-chroma-range;
     in-out property <float> point-luma-range;
+    in-out property <bool> point-show-mask;
     callback point-changed();
     callback point-picked(int);
     callback point-delete();
@@ -492,6 +493,19 @@ export component PointColorSection inherits Section {
                 primary: root.picking == "PointColor";
                 clicked => { root.pick-started("PointColor"); }
             }
+        }
+    }
+    if root.has-point: HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: @tr("Show reach");
+            color: Theme.text-helper;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+        }
+        reach-toggle := Toggle {
+            checked <=> root.point-show-mask;
+            toggled => { root.view-changed(); }
         }
     }
     if root.has-point: VerticalLayout {

@@ -77,8 +77,10 @@ fn encoded(image: &WorkingImage, edit: &Edit, settings: &Settings) -> Vec<[f32; 
         None,
         false,
         false,
+        None,
         |px, _, _| px,
-    );
+    )
+    .expect("the tests' finish is given no way to give way");
     floats.as_chunks::<3>().0.to_vec()
 }
 
