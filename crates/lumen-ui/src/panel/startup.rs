@@ -1156,6 +1156,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
         let cpu_ops = cli.cpu_ops;
         let state = state.clone();
         let app_weak = app.as_weak();
+        let last_scope = std::cell::Cell::new(None::<std::time::Instant>);
         app.window()
             .set_rendering_notifier(move |phase, api| match phase {
                 slint::RenderingState::RenderingSetup => {
@@ -1714,16 +1715,39 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                     // bandwidth — critical on integrated GPUs) with matching scaled
                     // zoom; `SliderKeys.drag-ended` immediately redraws at full 1x
                     // resolution on pointer release.
-                    let (texture, drew) =
+                    let split_on =
+                        app.get_split_compare() && !app.get_cull_mode() && !app.get_grid_open();
+                    let (rw, rh, render_view) =
                         if app.global::<crate::SliderKeys>().get_dragging() && vw > 640 && vh > 360
                         {
                             let (rw, rh) = ((vw / 2).max(1), (vh / 2).max(1));
                             let mut drag_view = view.clone();
                             drag_view.zoom *= rw as f32 / vw as f32;
-                            renderer.render(rw, rh, &drag_view)
+                            (rw, rh, drag_view)
                         } else {
-                            renderer.render(vw, vh, &view)
+                            (vw, vh, view.clone())
                         };
+                    let (texture, drew) = if split_on {
+                        let mut before_view = render_view.clone();
+                        before_view.light = lumen_edit::Light::default();
+                        before_view.mixer = lumen_edit::Mixer::default();
+                        before_view.color = lumen_edit::Color::default();
+                        before_view.bw = lumen_edit::BlackWhite::default();
+                        before_view.tint = lumen_edit::Tint::default();
+                        before_view.curves = lumen_edit::Curves::default().bake();
+                        before_view.vignette = lumen_edit::Vignette::default();
+                        before_view.grain = lumen_edit::Grain::default();
+                        before_view.halation = lumen_edit::Halation::default();
+                        before_view.output_sharpen = lumen_edit::OutputSharpen::default();
+                        before_view.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+                        before_view.locals.clear();
+                        before_view.show_mask = None;
+                        before_view.show_sharpen = false;
+                        before_view.peaking = None;
+                        renderer.render_split(rw, rh, &before_view, &render_view, app.get_split_x())
+                    } else {
+                        renderer.render(rw, rh, &render_view)
+                    };
                     if drew {
                         crate::panel::drag::drawn(|done| renderer.when_done(done));
                     }
@@ -1743,7 +1767,19 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                         .filter(|&k| view.locals.get(k).is_some_and(|l| !l.mask.is_empty()));
                     app.set_scope_mask_active(selection.is_some());
                     let weigh_by = selection.filter(|_| app.get_scope_selection());
-                    let (bins, mut in_flight) = renderer.analyze(&view, st.develop.scope, weigh_by);
+                    // During active slider drags, throttle live scope/histogram
+                    // GPU compute to ~16 Hz to reduce iGPU shared-RAM traffic;
+                    // pointer release (`dragging == false`) runs immediately.
+                    let run_scope = !app.global::<crate::SliderKeys>().get_dragging()
+                        || last_scope
+                            .get()
+                            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(60));
+                    let (bins, mut in_flight) = if run_scope {
+                        last_scope.set(Some(std::time::Instant::now()));
+                        renderer.analyze(&view, st.develop.scope, weigh_by)
+                    } else {
+                        (None, false)
+                    };
                     if let Some((taken, bins)) = bins {
                         app.set_scope_picture(scope::draw(taken, bins));
                         clipping_read(&app, bins);

@@ -122,7 +122,10 @@ pub(crate) fn reset_section(
         "sharpen" => edit.sharpen = original.sharpen,
         "output-sharpen" => edit.output_sharpen = original.output_sharpen,
         "vignette" => edit.vignette = original.vignette,
-        "grain" => edit.grain = original.grain,
+        "grain" => {
+            edit.grain = original.grain;
+            edit.halation = original.halation;
+        }
         "demosaic" => {
             edit.demosaic = original.demosaic;
             edit.highlight_fill = original.highlight_fill.clone();
@@ -204,7 +207,7 @@ pub(crate) fn section_at_reset(
         "sharpen" => edit.sharpen == original.sharpen,
         "output-sharpen" => edit.output_sharpen == original.output_sharpen,
         "vignette" => edit.vignette == original.vignette,
-        "grain" => edit.grain == original.grain,
+        "grain" => edit.grain == original.grain && edit.halation == original.halation,
         "demosaic" => {
             edit.demosaic == original.demosaic && edit.highlight_fill == original.highlight_fill
         }

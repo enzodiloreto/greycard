@@ -54,28 +54,30 @@ pub fn apply_in_place(pixels: &mut [[f32; 3]], w: usize, h: usize, halation: Hal
     let weights = gaussian_weights(sigma);
     let r = weights.len() - 1;
 
-    // 1. Extract highlight excess plane
-    let excess: Vec<f32> = pixels
-        .par_iter()
-        .map(|&px| highlight_excess(px, threshold))
-        .collect();
-
-    // 2. Horizontal Gaussian pass
+    // 1. Fused highlight extraction + horizontal Gaussian pass: computes
+    // highlight excess into a per-thread row buffer, avoiding a full-frame
+    // `w * h * 4` allocation (244 MB on 61 MP) and an extra memory pass.
     let mut horiz = vec![0.0f32; w * h];
     horiz
         .par_chunks_mut(w)
-        .zip(excess.par_chunks(w))
-        .for_each(|(dst, src)| {
-            for x in 0..w {
-                let mut acc = weights[0] * src[x];
-                for (d, &wt) in weights.iter().enumerate().skip(1) {
-                    let xl = x.saturating_sub(d);
-                    let xr = (x + d).min(w - 1);
-                    acc += wt * (src[xl] + src[xr]);
+        .zip(pixels.par_chunks(w))
+        .for_each_init(
+            || vec![0.0f32; w],
+            |row_ex, (dst, src_px)| {
+                for (e, &px) in row_ex.iter_mut().zip(src_px) {
+                    *e = highlight_excess(px, threshold);
                 }
-                dst[x] = acc;
-            }
-        });
+                for x in 0..w {
+                    let mut acc = weights[0] * row_ex[x];
+                    for (d, &wt) in weights.iter().enumerate().skip(1) {
+                        let xl = x.saturating_sub(d);
+                        let xr = (x + d).min(w - 1);
+                        acc += wt * (row_ex[xl] + row_ex[xr]);
+                    }
+                    dst[x] = acc;
+                }
+            },
+        );
 
     // 3. Vertical Gaussian pass + additive red-orange emulsion scatter
     let tint = Halation::TINT;

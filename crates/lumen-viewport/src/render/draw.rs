@@ -404,7 +404,8 @@ impl Renderer {
             format: TARGET_FORMAT,
             usage: gpu::TextureUsages::RENDER_ATTACHMENT
                 | gpu::TextureUsages::TEXTURE_BINDING
-                | gpu::TextureUsages::COPY_SRC,
+                | gpu::TextureUsages::COPY_SRC
+                | gpu::TextureUsages::COPY_DST,
             view_formats: &[],
         })
     }
@@ -1439,6 +1440,7 @@ impl Renderer {
             tracing::info!("viewport drawn: {why}");
         }
         self.redraw = false;
+        self.split_drawn = None;
         self.drawn = Some((width, height, v.clone()));
         // For their rasters alone: no sharpen's terms.
         let locals = locals_gpu(&v.locals, self.most_side, None);
@@ -1486,6 +1488,88 @@ impl Renderer {
                     .get_or_insert_with(|| halation::HalationPass::new(&device));
                 hal.encode(&device, &self.queue, &mut encoder, &target, v.halation);
             }
+        }
+        self.queue.submit(Some(encoder.finish()));
+        (target, true)
+    }
+
+    /// Render a vertical Before/After split-screen comparison: left of
+    /// `split_x` (`0.0..=1.0`) shows `before` (Original), right shows `after`.
+    pub fn render_split(
+        &mut self,
+        width: u32,
+        height: u32,
+        before: &View,
+        after: &View,
+        split_x: f32,
+    ) -> (gpu::Texture, bool) {
+        let sx = ((split_x.clamp(0.0, 1.0) * width as f32).round() as u32).min(width);
+        self.sync_sample(after);
+        self.sync_wide(after);
+        let same = !self.redraw
+            && self.split_drawn.as_ref().is_some_and(|(w, h, b, a, x)| {
+                *w == width && *h == height && *x == sx && b == before && a == after
+            });
+        if same && let Some(t) = &self.target {
+            return (t.clone(), false);
+        }
+        self.redraw = false;
+        self.drawn = None;
+        self.split_drawn = Some((width, height, before.clone(), after.clone(), sx));
+        let locals = locals_gpu(&after.locals, self.most_side, None);
+        self.brushes
+            .sync(&self.device, &self.queue, &locals.rasters);
+        self.wide.sync(&self.device, &self.queue, &locals.wide);
+        let target = match &self.target {
+            Some(t) if t.width() == width && t.height() == height => t.clone(),
+            _ => {
+                let t = self.make_target("viewport target", width, height);
+                self.target = Some(t.clone());
+                t
+            }
+        };
+        let split_src = match &self.split_target {
+            Some(t) if t.width() == width && t.height() == height => t.clone(),
+            _ => {
+                let t = self.make_target("viewport split before", width, height);
+                self.split_target = Some(t.clone());
+                t
+            }
+        };
+        let mut encoder = self
+            .device
+            .create_command_encoder(&gpu::CommandEncoderDescriptor {
+                label: Some("viewport split"),
+            });
+        self.draw(&mut encoder, &target, after, true);
+        if !after.halation.is_off() {
+            let device = self.device.clone();
+            let hal = self
+                .halation
+                .get_or_insert_with(|| halation::HalationPass::new(&device));
+            hal.encode(&device, &self.queue, &mut encoder, &target, after.halation);
+        }
+        if sx > 0 {
+            self.draw(&mut encoder, &split_src, before, true);
+            encoder.copy_texture_to_texture(
+                gpu::TexelCopyTextureInfo {
+                    texture: &split_src,
+                    mip_level: 0,
+                    origin: gpu::Origin3d::ZERO,
+                    aspect: gpu::TextureAspect::All,
+                },
+                gpu::TexelCopyTextureInfo {
+                    texture: &target,
+                    mip_level: 0,
+                    origin: gpu::Origin3d::ZERO,
+                    aspect: gpu::TextureAspect::All,
+                },
+                gpu::Extent3d {
+                    width: sx,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
         self.queue.submit(Some(encoder.finish()));
         (target, true)

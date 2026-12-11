@@ -444,6 +444,8 @@ fn pick_pending(st: &mut State, app: &App, i: usize, row: i32) {
         && st.views.pick_pending.as_deref() != st.path_at(c).map(PathBuf::as_path)
     {
         let outgoing = read_edit(app, &st.develop.edit, st.develop.target);
+        st.develop.last_edited = Some(outgoing.clone());
+        app.set_has_previous(true);
         hold_outgoing(st, &outgoing);
         save_edit(st, outgoing);
     }
@@ -580,6 +582,8 @@ pub(crate) fn open_frame(st: &mut State, app: &App, worker: &Worker, i: usize) {
         && st.views.pick_pending.as_deref() != st.path_at(c).map(PathBuf::as_path)
     {
         let outgoing = read_edit(app, &st.develop.edit, st.develop.target);
+        st.develop.last_edited = Some(outgoing.clone());
+        app.set_has_previous(true);
         hold_outgoing(st, &outgoing);
         save_edit(st, outgoing);
     }

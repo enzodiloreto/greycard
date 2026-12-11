@@ -27,6 +27,7 @@ export global PresetWords {
     out property <string> rename-group: @tr("Rename group...");
     out property <string> remove-from-group: @tr("Remove from group");
     out property <string> group-name: @tr("Group name");
+    out property <string> update-current: @tr("Update with current settings");
 }
 
 // A star: Lucide's outline, the one the badges draw filled.
@@ -53,9 +54,17 @@ export component PresetsSection inherits Section {
     in property <[string]> groups;
     callback preset-applied(int);
     callback preset-hovered(int);
+    callback preset-updated(int);
     callback preset-deleted(int);
     callback preset-import();
     callback preset-save-open();
+    callback preset-palette-open();
+    in property <string> active-preset;
+    in-out property <float> preset-amount: 1.0;
+    in property <bool> preset-amount-active;
+    callback preset-amount-changed(float);
+    in-out property <string> filter-text;
+    callback filter-changed(string);
     /// A preset's star clicked, or its menu's favorite item: by its
     /// place in `preset-names`.
     callback favorite-toggled(int);
@@ -90,22 +99,98 @@ export component PresetsSection inherits Section {
     title: @tr("PRESETS");
     icon: @image-url("../icons/bookmark.svg");
     collapsed <=> root.collapsed-presets;
-    shares: true;
     body-spacing: Theme.space-1;
 
-    // The list: a click lays the preset over the edit, as one step;
-    // the bin at the row's end asks to remove it from the store. A
-    // long list scrolls in its own box, as the history does, so the
-    // pane below it keeps its place.
+    // Inline search filter + quick Ctrl+P palette trigger so large preset
+    // collections stay fast and scannable right in the Develop sidebar.
+    if root.preset-names.length > 0: HorizontalLayout {
+        spacing: Theme.space-1;
+        Rectangle {
+            horizontal-stretch: 1;
+            height: Theme.control-height - 4px;
+            border-radius: Theme.radius-sm;
+            background: Theme.base;
+            border-width: 1px;
+            border-color: filter-input.has-focus ? Theme.accent : Theme.border;
+            HorizontalLayout {
+                padding-left: Theme.space-2;
+                padding-right: Theme.space-1;
+                spacing: Theme.space-1;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    filter-input := TextInput {
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
+                        font-size: Theme.font-xs;
+                        color: Theme.text;
+                        text <=> root.filter-text;
+                        edited => { root.filter-changed(self.text); }
+                        accepted => { root.focus-keys(); }
+                    }
+                    if root.filter-text == "": Text {
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
+                        text: @tr("Filter presets...");
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                    }
+                }
+                if root.filter-text != "": TouchArea {
+                    width: 18px;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.filter-text = "";
+                        root.filter-changed("");
+                        root.focus-keys();
+                    }
+                    Text {
+                        text: "×";
+                        font-size: Theme.font-sm;
+                        color: parent.has-hover ? Theme.text : Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        PanelButton {
+            width: Theme.control-height - 4px;
+            height: Theme.control-height - 4px;
+            icon: @image-url("../icons/bookmark.svg");
+            words: @tr("Apply preset (Ctrl+P)");
+            accessible-role: button;
+            accessible-label: @tr("Apply preset (Ctrl+P)");
+            enabled: root.selected >= 0;
+            clicked => { root.preset-palette-open(); }
+        }
+    }
+
+    if root.preset-amount-active: EditSlider {
+        label: @tr("Amount");
+        minimum: 0;
+        maximum: 2;
+        default: 1;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.preset-amount;
+        scale: 100;
+        text: round(root.preset-amount * 100) + "%";
+        changed(v) => { root.preset-amount-changed(v); }
+    }
+
+    // The list: hovering previews non-destructively on the viewport; a click
+    // lays the preset over the edit as one step and activates the Amount slider.
     if root.preset-names.length > 0: box := Rectangle {
-        // As the folders' box: three rows at least, and the pane's
-        // share past them up to the whole list. The pane scrolls
-        // around this section before the box goes under three rows.
-        property <length> floor: min(preset-list.preferred-height, 3 * (Theme.control-height - 8px) + 6px);
-        preferred-height: self.floor;
-        min-height: self.floor;
-        max-height: preset-list.preferred-height;
-        vertical-stretch: 1;
+        property <length> cap: 240px;
+        height: min(preset-list.preferred-height, self.cap);
+        clip: true;
+        border-radius: Theme.radius-sm;
+        background: Theme.base;
+        border-width: 1px;
+        border-color: Theme.border;
         menu := ContextMenuArea {
             width: 0px;
             height: 0px;
@@ -118,6 +203,10 @@ export component PresetsSection inherits Section {
                 if !root.menu-header: MenuItem {
                     title: root.menu-favorite ? PresetWords.remove-favorite : PresetWords.add-favorite;
                     activated => { root.favorite-toggled(root.menu-index); root.menu-done(); }
+                }
+                if !root.menu-header && root.selected >= 0: MenuItem {
+                    title: PresetWords.update-current;
+                    activated => { root.preset-updated(root.menu-index); root.menu-done(); }
                 }
                 if !root.menu-header: Menu {
                     title: PresetWords.move-to-group;
@@ -151,7 +240,9 @@ export component PresetsSection inherits Section {
                 for row in root.rows: Rectangle {
                     height: Theme.control-height - 8px;
                     border-radius: Theme.radius-sm;
-                    background: !row.header && (preset-row.has-hover || root.confirm-remove == row.index)
+                    background: !row.header && (root.active-preset != "" && row.text == root.active-preset)
+                        ? Theme.accent-muted
+                        : !row.header && (preset-row.has-hover || root.confirm-remove == row.index)
                         ? Theme.hover : transparent;
                     animate background { duration: Theme.quick; }
                     preset-row := TouchArea {
@@ -377,118 +468,3 @@ export component PresetsSection inherits Section {
     }
 }
 
-// The Develop tab's quick pick, above LOOK (notes §847): the same
-// presets in one menu, for a hand already on the develop panel. The
-// left pane's list above stays the place to manage them — favorites,
-// groups, removing, importing, saving — and the full list for
-// whatever a menu past what the window holds cannot show. The menu's
-// rows ignore the list's folds (`panel::preset_list::rows` with none),
-// so every preset is in it; a header is a greyed entry, as the mask
-// parts' group names are, and a pick lays the preset over the edit
-// as a row click does, through the same callback.
-export component PresetPickerSection inherits Section {
-    in property <int> selected;
-    in-out property <bool> collapsed-preset-picker;
-    /// Every preset's name, in the store's order: what a row's
-    /// `index` points into, and whether there is anything to pick.
-    in property <[string]> preset-names;
-    /// The menu's rows, headers among the presets ([`PresetRow`]),
-    /// with no section folded.
-    in property <[PresetRow]> rows;
-    /// Name of the last preset applied to the open frame (empty if none/reset).
-    in property <string> active-preset;
-    in-out property <float> preset-amount: 1.0;
-    in property <bool> preset-amount-active;
-    callback preset-amount-changed(float);
-    callback preset-picked(int);
-    callback preset-palette-open();
-    callback preset-save-open();
-    callback menu-opening();
-    /// Raised from Rust, for a snapshot of the menu open.
-    in-out property <bool> picker-shown;
-
-    title: @tr("PRESETS");
-    icon: @image-url("../icons/bookmark.svg");
-    collapsed <=> root.collapsed-preset-picker;
-
-    HorizontalLayout {
-        spacing: Theme.space-1;
-        picker-button := PanelButton {
-            horizontal-stretch: 1;
-            // Raised from Rust, for a snapshot of the menu open.
-            property <bool> want: root.picker-shown;
-            changed want => {
-                if (self.want) {
-                    root.picker-shown = false;
-                    if (self.enabled) {
-                        root.menu-opening();
-                        picker-menu.show({ x: 0, y: self.height });
-                    }
-                }
-            }
-            text: root.active-preset != "" ? root.active-preset : @tr("Apply preset...");
-            words: @tr("Apply preset (Ctrl+P)");
-            has-menu: true;
-            // With no frame a pick lays nothing over, and with no
-            // presets there is nothing to pick: the button is dead
-            // either way, as a row is.
-            enabled: root.selected >= 0 && root.preset-names.length > 0;
-            // Primary click opens the searchable Preset Palette (zero
-            // MenuFit truncation); chevron or right-click still opens
-            // the quick menu.
-            clicked => {
-                root.preset-palette-open();
-            }
-            menu(x, y) => {
-                root.menu-opening();
-                picker-menu.show({ x: x, y: y });
-            }
-            picker-menu := ContextMenuArea {
-                width: 0px;
-                height: 0px;
-                enabled: false;
-                Menu {
-                    // Past what the window holds the menu stops, as
-                    // every list-fed menu does (`MenuFit`); the palette
-                    // (Ctrl+P) and left pane's list reach the rest.
-                    for i in min(root.rows.length, MenuFit.rows(2)): MenuItem {
-                        title: root.rows[i].header && root.rows[i].group == "" ? PresetWords.favorites : root.rows[i].text;
-                        enabled: !root.rows[i].header;
-                        activated => { root.preset-picked(root.rows[i].index); }
-                    }
-                }
-            }
-        }
-        PanelButton {
-            width: Theme.control-height;
-            icon: @image-url("../icons/save.svg");
-            words: @tr("Save...");
-            accessible-role: button;
-            accessible-label: @tr("Save...");
-            enabled: root.selected >= 0;
-            clicked => { root.preset-save-open(); }
-        }
-    }
-    if root.preset-amount-active: EditSlider {
-        label: @tr("Amount");
-        minimum: 0;
-        maximum: 2;
-        default: 1;
-        step: 0.01;
-        steps: Steps.percent;
-        value <=> root.preset-amount;
-        scale: 100;
-        text: round(root.preset-amount * 100) + "%";
-        changed(v) => { root.preset-amount-changed(v); }
-    }
-    if root.preset-names.length == 0: HorizontalLayout {
-        padding-top: Theme.space-1;
-        Text {
-            text: @tr("Save the edit or import a Lightroom preset.");
-            max-height: self.preferred-height;
-            font-size: Theme.font-xs;
-            color: Theme.text-helper;
-            wrap: word-wrap;
-        }
-    }
-}

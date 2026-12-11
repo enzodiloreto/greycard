@@ -116,8 +116,7 @@ pub(crate) fn rows(
 /// Put the rows and the groups on the panel.
 pub(crate) fn show(st: &State, app: &App) {
     let store = st.develop.preset_store.as_ref();
-    // The Develop picker's menu first: the same rows with no section
-    // folded, so a preset in a folded group is still picked there.
+    // Unfolded rows for the Ctrl+P palette.
     let menu_rows = rows(
         store,
         &st.develop.presets,
@@ -125,13 +124,39 @@ pub(crate) fn show(st: &State, app: &App) {
         &[],
     );
     app.set_preset_menu_rows(ModelRc::new(VecModel::from(menu_rows)));
-    let rows = rows(
-        store,
-        &st.develop.presets,
-        &st.develop.preset_favorites,
-        &st.develop.preset_folds,
-    );
-    app.set_preset_list_rows(ModelRc::new(VecModel::from(rows)));
+    let query = app.get_preset_filter();
+    let needle = query.trim().to_lowercase();
+    let list_rows = if needle.is_empty() {
+        rows(
+            store,
+            &st.develop.presets,
+            &st.develop.preset_favorites,
+            &st.develop.preset_folds,
+        )
+    } else {
+        // When filtering, search across all presets (including folded groups)
+        // and show matching rows flat (deduplicating favorites).
+        let all = rows(
+            store,
+            &st.develop.presets,
+            &st.develop.preset_favorites,
+            &[],
+        );
+        let mut seen = std::collections::HashSet::new();
+        all.into_iter()
+            .filter(|r| {
+                !r.header
+                    && seen.insert(r.index)
+                    && (r.text.to_lowercase().contains(&needle)
+                        || r.group.to_lowercase().contains(&needle))
+            })
+            .map(|mut r| {
+                r.under = false;
+                r
+            })
+            .collect()
+    };
+    app.set_preset_list_rows(ModelRc::new(VecModel::from(list_rows)));
     let groups: Vec<SharedString> = store
         .map(|s| s.groups())
         .unwrap_or_default()
@@ -370,6 +395,15 @@ fn sheet_done(st: &mut State, app: &App) {
 }
 
 pub(crate) fn install(app: &App, state: &Rc<Shared>) {
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_preset_filter_changed(move |_query| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            show(&state.borrow(), &app);
+        });
+    }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
         app.on_preset_favorite_toggled(move |i| {
@@ -865,7 +899,6 @@ mod tests {
     /// preset over the edit as a row click in the left pane does.
     #[test]
     fn the_develop_picker_menu_lays_a_preset_over_the_edit() {
-        use slint::platform::PointerEventButton;
         let app = crate::testing::window(1);
         app.window()
             .set_size(slint::LogicalSize::new(1500.0, 950.0));
@@ -909,17 +942,17 @@ mod tests {
         );
         assert_eq!(crate::testing::count_menu_entries(&app, "Picker Portra"), 0);
 
-        // Asked open, as the button opens it: both presets, once
-        // each, and the pick lays the preset over the frame.
-        app.set_preset_picker_shown(true);
-        crate::testing::settle(&app);
-        assert_eq!(crate::testing::count_menu_entries(&app, "Picker Portra"), 1);
-        assert_eq!(crate::testing::count_menu_entries(&app, "In Film"), 1);
-        let item = crate::testing::menu_entries(&app)
-            .into_iter()
-            .find(|e| e.accessible_label().as_deref() == Some("Picker Portra"))
-            .expect("the picker's entry");
-        item.mock_single_click(PointerEventButton::Left);
+        // Inline filter narrows `preset-list-rows` across groups (even folded ones)
+        // and applying a preset lays it over the frame.
+        app.set_preset_filter("Film".into());
+        app.invoke_preset_filter_changed("Film".into());
+        let filtered: Vec<String> = app
+            .get_preset_list_rows()
+            .iter()
+            .map(|r| r.text.to_string())
+            .collect();
+        assert_eq!(filtered, ["In Film".to_string()]);
+        app.invoke_preset_applied(0);
         assert_eq!(state.borrow().sidecars[0].current().light.exposure, 0.5);
         crate::testing::remove_dir_retry(&d);
     }

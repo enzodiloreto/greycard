@@ -1126,6 +1126,7 @@ impl State {
                 preset_store: None,
                 preset_base: None,
                 preset_preview: None,
+                last_edited: None,
                 preset_favorites: Vec::new(),
                 preset_folds: Vec::new(),
                 preset_group_asked: None,

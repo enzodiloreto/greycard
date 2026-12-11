@@ -458,6 +458,8 @@ pub(crate) struct Develop {
     pub(crate) preset_base: Option<(lumen_edit::Preset, lumen_edit::Edit)>,
     /// Non-destructive live hover preview edit when resting over a preset row.
     pub(crate) preset_preview: Option<lumen_edit::Edit>,
+    /// Global develop settings from the previously visited photo for Match Previous (Shift+P).
+    pub(crate) last_edited: Option<lumen_edit::Edit>,
     /// The favorite presets and the list's folded sections, as the
     /// settings keep them (`panel::preset_list`).
     pub(crate) preset_favorites: Vec<String>,

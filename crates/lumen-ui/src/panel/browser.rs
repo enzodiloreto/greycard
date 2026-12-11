@@ -2872,6 +2872,7 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 generation: _,
                 preset_base: _,
                 preset_preview: _,
+                last_edited: _,
             },
     } = st;
     follow_key(stances, was, to);

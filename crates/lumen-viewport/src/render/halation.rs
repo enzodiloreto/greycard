@@ -7,12 +7,14 @@ use super::*;
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct HalationParams {
     size: [u32; 2],
+    half_size: [u32; 2],
     radius: u32,
     _pad: u32,
     amount: f32,
     threshold: f32,
     inv2s2: f32,
     norm: f32,
+    _pad2: [f32; 2],
 }
 
 pub(super) struct HalationPass {
@@ -26,8 +28,10 @@ pub(super) struct HalationPass {
 
 struct Scratch {
     size: (u32, u32),
+    half_size: (u32, u32),
     copy: gpu::Texture,
-    horiz: gpu::Texture,
+    horiz_bg: gpu::BindGroup,
+    blend_bg: gpu::BindGroup,
 }
 
 impl HalationPass {
@@ -181,6 +185,8 @@ impl HalationPass {
             return;
         }
         if self.scratch.as_ref().is_none_or(|s| s.size != (w, h)) {
+            let hw = (w / 2).max(1);
+            let hh = (h / 2).max(1);
             let copy = device.create_texture(&gpu::TextureDescriptor {
                 label: Some("halation copy"),
                 size: gpu::Extent3d {
@@ -198,8 +204,8 @@ impl HalationPass {
             let horiz = device.create_texture(&gpu::TextureDescriptor {
                 label: Some("halation horiz"),
                 size: gpu::Extent3d {
-                    width: w,
-                    height: h,
+                    width: hw,
+                    height: hh,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -209,13 +215,54 @@ impl HalationPass {
                 usage: gpu::TextureUsages::STORAGE_BINDING | gpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
+            let copy_view = copy.create_view(&Default::default());
+            let horiz_view = horiz.create_view(&Default::default());
+            let horiz_bg = device.create_bind_group(&gpu::BindGroupDescriptor {
+                label: Some("halation horiz"),
+                layout: &self.horiz_layout,
+                entries: &[
+                    gpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.uniform.as_entire_binding(),
+                    },
+                    gpu::BindGroupEntry {
+                        binding: 1,
+                        resource: gpu::BindingResource::TextureView(&copy_view),
+                    },
+                    gpu::BindGroupEntry {
+                        binding: 2,
+                        resource: gpu::BindingResource::TextureView(&horiz_view),
+                    },
+                ],
+            });
+            let blend_bg = device.create_bind_group(&gpu::BindGroupDescriptor {
+                label: Some("halation blend"),
+                layout: &self.blend_layout,
+                entries: &[
+                    gpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.uniform.as_entire_binding(),
+                    },
+                    gpu::BindGroupEntry {
+                        binding: 1,
+                        resource: gpu::BindingResource::TextureView(&copy_view),
+                    },
+                    gpu::BindGroupEntry {
+                        binding: 2,
+                        resource: gpu::BindingResource::TextureView(&horiz_view),
+                    },
+                ],
+            });
             self.scratch = Some(Scratch {
                 size: (w, h),
+                half_size: (hw, hh),
                 copy,
-                horiz,
+                horiz_bg,
+                blend_bg,
             });
         }
         let scratch = self.scratch.as_ref().unwrap();
+        let (hw, hh) = scratch.half_size;
         encoder.copy_texture_to_texture(
             target.as_image_copy(),
             scratch.copy.as_image_copy(),
@@ -226,8 +273,8 @@ impl HalationPass {
             },
         );
 
-        let sigma = halation.sigma_px(w.min(h) as f32).max(0.5);
-        let radius = (sigma * 2.5).ceil().clamp(1.0, 64.0) as u32;
+        let sigma = (halation.sigma_px(w.min(h) as f32) * 0.5).max(0.5);
+        let radius = (sigma * 2.5).ceil().clamp(1.0, 32.0) as u32;
         let inv2s2 = -0.5 / (sigma * sigma);
         let mut sum = 1.0f32;
         for d in 1..=radius {
@@ -235,65 +282,27 @@ impl HalationPass {
         }
         let params = HalationParams {
             size: [w, h],
+            half_size: [hw, hh],
             radius,
             _pad: 0,
             amount: halation.effective_amount() * lumen_render::halation::GAIN,
             threshold: halation.threshold.clamp(0.0, 0.99),
             inv2s2,
             norm: 1.0 / sum,
+            _pad2: [0.0; 2],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&params));
 
-        let copy_view = scratch.copy.create_view(&Default::default());
-        let horiz_view = scratch.horiz.create_view(&Default::default());
         let target_view = target.create_view(&Default::default());
-
-        let horiz_bg = device.create_bind_group(&gpu::BindGroupDescriptor {
-            label: Some("halation horiz"),
-            layout: &self.horiz_layout,
-            entries: &[
-                gpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.uniform.as_entire_binding(),
-                },
-                gpu::BindGroupEntry {
-                    binding: 1,
-                    resource: gpu::BindingResource::TextureView(&copy_view),
-                },
-                gpu::BindGroupEntry {
-                    binding: 2,
-                    resource: gpu::BindingResource::TextureView(&horiz_view),
-                },
-            ],
-        });
         {
             let mut cp = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
                 label: Some("halation horiz"),
                 timestamp_writes: None,
             });
             cp.set_pipeline(&self.horiz_pipe);
-            cp.set_bind_group(0, &horiz_bg, &[]);
-            cp.dispatch_workgroups(w.div_ceil(16), h.div_ceil(16), 1);
+            cp.set_bind_group(0, &scratch.horiz_bg, &[]);
+            cp.dispatch_workgroups(hw.div_ceil(16), hh.div_ceil(16), 1);
         }
-
-        let blend_bg = device.create_bind_group(&gpu::BindGroupDescriptor {
-            label: Some("halation blend"),
-            layout: &self.blend_layout,
-            entries: &[
-                gpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.uniform.as_entire_binding(),
-                },
-                gpu::BindGroupEntry {
-                    binding: 1,
-                    resource: gpu::BindingResource::TextureView(&copy_view),
-                },
-                gpu::BindGroupEntry {
-                    binding: 2,
-                    resource: gpu::BindingResource::TextureView(&horiz_view),
-                },
-            ],
-        });
         {
             let mut rp = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
                 label: Some("halation blend"),
@@ -309,7 +318,7 @@ impl HalationPass {
                 ..Default::default()
             });
             rp.set_pipeline(&self.blend_pipe);
-            rp.set_bind_group(0, &blend_bg, &[]);
+            rp.set_bind_group(0, &scratch.blend_bg, &[]);
             rp.draw(0..3, 0..1);
         }
     }

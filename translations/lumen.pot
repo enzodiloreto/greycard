@@ -9173,10 +9173,6 @@ msgstr ""
 msgid "No matching presets."
 msgstr ""
 
-#: crates/lumen-slint/ui/panel/presets.slint:420
-msgid "Apply preset..."
-msgstr ""
-
 #: crates/lumen-slint/ui/panel/presets.slint:421
 msgid "Apply preset (Ctrl+P)"
 msgstr ""
@@ -9211,4 +9207,60 @@ msgstr ""
 
 #: crates/lumen-ui/src/panel/assets.rs:2496
 msgid "Export .cube LUT"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4900
+msgid "Previous"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4901
+msgid "Match previous photo (Shift+P)"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4907
+msgid "Split"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4908
+msgid "Before / After split view (Shift+\\)"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4918
+msgid "Solo"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4919
+msgid "Keep one section open at a time"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/assets.slint:259
+msgid "Filter looks..."
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/presets.slint:30
+msgid "Update with current settings"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/presets.slint:136
+msgid "Filter presets..."
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/viewport.slint:1788
+msgid "Before"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/viewport.slint:1804
+msgid "After"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/assets.rs:2537
+msgid "Matched previous photo"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/assets.rs:2539
+msgid "Already matches previous photo"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/assets.rs:2586
+msgid "Updated preset {name}"
 msgstr ""

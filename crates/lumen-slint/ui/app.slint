@@ -17,7 +17,7 @@ import { CacheLine, GridHead, GridPlace, StripPlace, StripSpan, LightroomRoot, R
 import { CullSection } from "panel/cull.slint";
 import { AdjustmentsList, AdjustmentsSection } from "panel/mask.slint";
 import { CameraSection, LookSection } from "panel/assets.slint";
-import { PresetsSection, PresetPickerSection, PresetWords } from "panel/presets.slint";
+import { PresetsSection, PresetWords } from "panel/presets.slint";
 export { PresetWords }
 import { WhiteBalanceSection, ColorSection, MixerSection, BlackWhiteSection, GradingSection, TintSection } from "panel/color.slint";
 import { CurvesSection } from "panel/curve.slint";
@@ -1603,23 +1603,31 @@ export component App inherits Window {
     in-out property <bool> collapsed-look: false;
     in-out property <bool> collapsed-retouch: false;
     in-out property <bool> collapsed-presets: false;
-    in-out property <bool> collapsed-preset-picker: false;
     // The presets: names to lay over the edit, and the sheet that
     // saves the current edit as one.
     in-out property <[string]> preset-names: [];
     callback preset-applied(int);
+    callback preset-updated(int);
     callback preset-deleted(int);
+    in-out property <string> preset-filter: "";
+    callback preset-filter-changed(string);
+    in-out property <string> look-filter: "";
+    callback look-filter-changed(string);
+    /// Copy global develop settings from the previously edited photo (Shift+P).
+    in-out property <bool> has-previous: false;
+    callback match-previous();
+    /// Draggable Before/After split-screen compare (Shift+\).
+    in-out property <bool> split-compare: false;
+    in-out property <float> split-x: 0.5;
+    callback split-compare-changed();
     /// The row whose bin was clicked, waiting on the Remove that
     /// names it; -1 for none. Nothing is removed until then.
     in-out property <int> preset-confirm-remove: -1;
     /// The list as shown: Favorites, the presets in no group, and each
     /// group, headers among the presets (`panel::preset_list`).
     in property <[PresetRow]> preset-list-rows: [];
-    /// The Develop picker's menu rows: the same, with no section
-    /// folded, so every preset is in the menu.
+    /// All preset rows with no section folded (used by Ctrl+P palette).
     in property <[PresetRow]> preset-menu-rows: [];
-    /// Raised for a snapshot of the picker's menu open.
-    in-out property <bool> preset-picker-shown: false;
     /// Searchable Preset Palette sheet (Ctrl+P or Develop preset bar), and
     /// the name of the last applied preset shown in the Develop preset bar.
     in-out property <bool> preset-palette-open: false;
@@ -4105,6 +4113,12 @@ export component App inherits Window {
                 }
                 return accept;
             }
+            if (chord == "Shift+P") {
+                if (!root.sheet-open() && !root.grid-open && !root.cull-mode && root.selected >= 0 && root.has-previous) {
+                    root.match-previous();
+                }
+                return accept;
+            }
             // Sync settings: Lightroom's Ctrl+Shift+S. The bare S is
             // the proof, and Ctrl+S nothing yet, so this one reads
             // the same to a hand from there.
@@ -4234,6 +4248,14 @@ export component App inherits Window {
             if (chord == "\\" && !root.grid-open && !root.cull-mode
                 && (!root.lightbox || root.lightbox-loupe)) {
                 if (!e.repeat) { root.original-key(); }
+                return accept;
+            }
+            if (chord == "|" && !root.grid-open && !root.cull-mode
+                && (!root.lightbox || root.lightbox-loupe)) {
+                if (!e.repeat) {
+                    root.split-compare = !root.split-compare;
+                    root.split-compare-changed();
+                }
                 return accept;
             }
             if (chord == "Z" && !root.grid-open) { root.zoom-key(3); return accept; }
@@ -4384,6 +4406,9 @@ export component App inherits Window {
                 placeholder: root.placeholder;
                 original: root.original-on;
                 original-off => { root.original-off(); }
+                split-compare: root.split-compare && !root.cull-mode && !root.grid-open;
+                split-x <=> root.split-x;
+                split-x-changed => { root.split-compare-changed(); }
                 compare-tiles: root.compare-tiles;
                 // The badge and the key's word: either Cull's.
                 culling: root.cull-mode;
@@ -4865,6 +4890,40 @@ export component App inherits Window {
                         // both tabs and keep their place, their folds, and their fields'
                         // state across a switch between them. A section of one tab only
                         // holds nothing on the other and takes no room there.
+                        // Quick workflow actions on Develop: Match Previous (Shift+P),
+                        // Before/After Split-Screen (Shift+\), and Solo Mode (accordion).
+                        if root.shown-tab == "Develop": HorizontalLayout {
+                            spacing: Theme.space-1;
+                            padding-bottom: Theme.space-2;
+                            PanelButton {
+                                horizontal-stretch: 1;
+                                text: @tr("Previous");
+                                words: @tr("Match previous photo (Shift+P)");
+                                enabled: root.selected >= 0 && root.has-previous && !root.frozen;
+                                clicked => { root.match-previous(); }
+                            }
+                            PanelButton {
+                                horizontal-stretch: 1;
+                                text: @tr("Split");
+                                words: @tr("Before / After split view (Shift+\\)");
+                                primary: root.split-compare;
+                                enabled: root.selected >= 0;
+                                clicked => {
+                                    root.split-compare = !root.split-compare;
+                                    root.split-compare-changed();
+                                }
+                            }
+                            PanelButton {
+                                horizontal-stretch: 1;
+                                text: @tr("Solo");
+                                words: @tr("Keep one section open at a time");
+                                primary: root.one-section;
+                                clicked => {
+                                    root.one-section = !root.one-section;
+                                    root.one-section-changed();
+                                }
+                            }
+                        }
                         if root.shown-tab == "Develop" || root.shown-tab == "Masks": develop-stack := SectionStack {
                             view: "develop";
                             count: root.develop-order.length;
@@ -4976,30 +5035,48 @@ export component App inherits Window {
                                     renamed => { root.renamed(); }
                                     view-changed => { root.view-changed(); }
                                 }
-                                // The presets' quick pick, above LOOK: one
-                                // menu of every preset, laid over the edit
-                                // by a pick as a left-pane row click does.
-                                // Managing them stays in that list (notes
-                                // §847). Develop's alone, as LOOK is.
-                                if section == "presets" && root.shown-tab == "Develop": PresetPickerSection {
+                                // Unified Presets panel on the right Develop sidebar:
+                                // search filter, live hover preview, 0%-200% Amount slider,
+                                // favorites/groups, Save, Import, and Update with current settings.
+                                if section == "presets" && root.shown-tab == "Develop": presets-section := PresetsSection {
                                     reorderable: develop-stack.movable;
                                     reorder-started => { develop-stack.start(i); }
                                     reorder-moved(x, y) => { develop-stack.move(x, y); }
                                     reorder-ended(commit) => { return develop-stack.end(commit); }
                                     one-of-panel: !root.grid-open;
-                                    collapsed-preset-picker <=> root.collapsed-preset-picker;
-                                    selected: root.selected;
-                                    preset-names: root.preset-names;
-                                    rows: root.preset-menu-rows;
+                                    selected <=> root.selected;
+                                    collapsed-presets <=> root.collapsed-presets;
+                                    preset-names <=> root.preset-names;
+                                    rows: root.preset-list-rows;
+                                    groups: root.preset-groups;
                                     active-preset: root.active-preset;
-                                    picker-shown <=> root.preset-picker-shown;
                                     preset-amount <=> root.preset-amount;
                                     preset-amount-active: root.preset-amount-active;
                                     preset-amount-changed(v) => { root.preset-amount-changed(v); }
-                                    menu-opening => { keys.focus(); }
+                                    filter-text <=> root.preset-filter;
+                                    filter-changed(q) => { root.preset-filter-changed(q); }
                                     preset-palette-open => { root.preset-palette-open = true; }
+                                    ctrl-click-menu: root.ctrl-click-menu;
+                                    favorite-toggled(idx) => { root.preset-favorite-toggled(idx); }
+                                    fold-toggled(k) => { root.preset-fold-toggled(k); }
+                                    moved(idx, g) => { root.preset-moved(idx, g); root.menu-done(); }
+                                    ungrouped(idx) => { root.preset-ungrouped(idx); }
+                                    group-rename(g) => {
+                                        root.preset-group-rename(g);
+                                        if (!root.preset-group-sheet-open) { root.menu-done(); }
+                                    }
+                                    focus-keys => { keys.focus(); }
+                                    menu-done => { root.menu-done(); }
+                                    menu-shown => { return root.menu-shown(); }
+                                    confirm-remove <=> root.preset-confirm-remove;
+                                    preset-applied(a) => { root.preset-applied(a); }
+                                    preset-hovered(a) => { root.preset-hovered(a); }
+                                    preset-updated(a) => { root.preset-updated(a); }
+                                    preset-deleted(a) => { root.preset-deleted(a); }
+                                    preset-import => { root.preset-import(); }
                                     preset-save-open => { root.preset-save-open(); }
-                                    preset-picked(p) => { root.preset-applied(p); root.menu-done(); }
+                                    set-count: root.set-count;
+                                    sync-open-asked => { root.sync-open-asked(); }
                                 }
                                 if section == "look" && root.shown-tab == "Develop": LookSection {
                                     reorderable: develop-stack.movable;
@@ -5014,6 +5091,8 @@ export component App inherits Window {
                                     look-name <=> root.look-name;
                                     look-strength <=> root.look-strength;
                                     look-preserve-luminance <=> root.look-preserve-luminance;
+                                    look-filter <=> root.look-filter;
+                                    look-filter-changed(q) => { root.look-filter-changed(q); }
                                     look-export-cube => { root.look-export-cube(); }
                                     look-rows: root.look-rows;
                                     look-mismatch: root.look-mismatch;
@@ -6672,66 +6751,6 @@ export component App inherits Window {
                             keyword-removed(t) => { root.keyword-removed(t); }
                             keyword-focused => { root.keyword-focused(); }
                             focus-keys => { keys.focus(); }
-                        }
-                        // The presets: a click lays one over the edit, the
-                        // bin removes it, and the edit is saved or a
-                        // Lightroom preset brought in below the list. Not
-                        // in culling, as the snapshots and the history.
-                        // Its share of the pane's height (see `share-folders`):
-                        // the section's own bounds, its weight, how it lies now.
-                        if section == "presets" && !root.grid-open && !root.cull-mode && !root.frozen: Rectangle {
-                            min-height: presets-section.min-height;
-                            preferred-height: presets-section.preferred-height;
-                            max-height: presets-section.max-height;
-                            min-width: presets-section.min-width;
-                            preferred-width: presets-section.preferred-width;
-                            vertical-stretch: root.share-presets;
-                            property <length> grown: self.height - presets-section.preferred-height;
-                            property <length> room: presets-section.max-height - self.height;
-                            // Told only when a gap asks (a hover, a press, or a release): a
-                            // handler on the height itself would lay the section out
-                            // as it is made, and its fold would then move as its list
-                            // first fills.
-                            property <int> asked: root.share-ask;
-                            changed asked => { root.share-laid(2, self.grown, self.room); }
-                            presets-section := PresetsSection {
-                                reorderable: left-stack.movable;
-                                reorder-started => { left-stack.start(i); }
-                                reorder-moved(x, y) => { left-stack.move(x, y); }
-                                reorder-ended(commit) => { return left-stack.end(commit); }
-                                selected <=> root.selected;
-                                collapsed-presets <=> root.collapsed-presets;
-                                preset-names <=> root.preset-names;
-                                rows: root.preset-list-rows;
-                                groups: root.preset-groups;
-                                ctrl-click-menu: root.ctrl-click-menu;
-                                favorite-toggled(i) => { root.preset-favorite-toggled(i); }
-                                fold-toggled(k) => { root.preset-fold-toggled(k); }
-                                // A pick from the Move to group sub-menu, New group...
-                                // too, as the frame menu's New collection...: two
-                                // popups close at once, and `menu-done` gives the keys
-                                // back.
-                                moved(i, g) => { root.preset-moved(i, g); root.menu-done(); }
-                                ungrouped(i) => { root.preset-ungrouped(i); }
-                                // Rename group... is the top menu's: its sheet takes
-                                // the focus itself, which `menu-done`'s timer would
-                                // take back.
-                                group-rename(g) => {
-                                    root.preset-group-rename(g);
-                                    if (!root.preset-group-sheet-open) { root.menu-done(); }
-                                }
-                                focus-keys => { keys.focus(); }
-                                menu-done => { root.menu-done(); }
-                                menu-shown => { return root.menu-shown(); }
-                                confirm-remove <=> root.preset-confirm-remove;
-                                preset-applied(a) => { root.preset-applied(a); }
-                                preset-hovered(a) => { root.preset-hovered(a); }
-                                preset-deleted(a) => { root.preset-deleted(a); }
-                                preset-import => { root.preset-import(); }
-                                preset-save-open => { root.preset-save-open(); }
-                                set-count: root.set-count;
-                                sync-open-asked => { root.sync-open-asked(); }
-                            }
                         }
                         // The snapshots: whole states kept by name. A
                         // click restores one as a step; a double-click

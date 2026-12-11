@@ -1,15 +1,17 @@
-// Optical highlight halation on the GPU: two-pass separable Gaussian blur of
-// bright highlights tinted red-orange and additively blended in linear light.
-// Mirrors `lumen-render/src/halation.rs`.
+// Optical highlight halation on the GPU: half-resolution separable Gaussian
+// blur of bright highlights tinted red-orange and additively blended in linear
+// light (4× less ALU & memory bandwidth on iGPUs with smooth optical bloom).
 
 struct HalationParams {
-    size: vec2<u32>,
-    radius: u32,
+    size: vec2<u32>,      // full target size
+    half_size: vec2<u32>, // 0.5x blur buffer size
+    radius: u32,          // half-res Gaussian tap radius
     _pad: u32,
     amount: f32,
     threshold: f32,
     inv2s2: f32,
     norm: f32,
+    _pad2: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> hp: HalationParams;
@@ -42,7 +44,7 @@ fn lin3_to_srgb(c: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(lin_to_srgb(c.x), lin_to_srgb(c.y), lin_to_srgb(c.z));
 }
 
-fn excess_at(x: i32, y: i32) -> f32 {
+fn excess_full(x: i32, y: i32) -> f32 {
     let cx = clamp(x, 0, i32(hp.size.x) - 1);
     let cy = clamp(y, 0, i32(hp.size.y) - 1);
     let rgb = srgb3_to_lin(textureLoad(src_tex, vec2<i32>(cx, cy), 0).rgb);
@@ -51,24 +53,42 @@ fn excess_at(x: i32, y: i32) -> f32 {
     return clamp((lum - hp.threshold) / span, 0.0, 2.0);
 }
 
+// 2x2 box average of highlight excess at half-res texel (hx, hy).
+fn excess_half(hx: i32, hy: i32) -> f32 {
+    let cx = clamp(hx, 0, i32(hp.half_size.x) - 1) * 2;
+    let cy = clamp(hy, 0, i32(hp.half_size.y) - 1) * 2;
+    return 0.25 * (
+        excess_full(cx, cy)
+        + excess_full(cx + 1, cy)
+        + excess_full(cx, cy + 1)
+        + excess_full(cx + 1, cy + 1)
+    );
+}
+
 @compute @workgroup_size(16, 16)
 fn horiz(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= hp.size.x || gid.y >= hp.size.y) {
+    if (gid.x >= hp.half_size.x || gid.y >= hp.half_size.y) {
         return;
     }
-    let ix = i32(gid.x);
-    let iy = i32(gid.y);
-    var acc = excess_at(ix, iy);
+    let hx = i32(gid.x);
+    let hy = i32(gid.y);
+    var acc = excess_half(hx, hy);
     let r = i32(hp.radius);
     for (var d: i32 = 1; d <= r; d = d + 1) {
         let wt = exp(hp.inv2s2 * f32(d * d));
-        acc += wt * (excess_at(ix - d, iy) + excess_at(ix + d, iy));
+        acc += wt * (excess_half(hx - d, hy) + excess_half(hx + d, hy));
     }
-    textureStore(horiz_out, vec2<i32>(ix, iy), vec4<f32>(acc * hp.norm, 0.0, 0.0, 0.0));
+    textureStore(horiz_out, vec2<i32>(hx, hy), vec4<f32>(acc * hp.norm, 0.0, 0.0, 0.0));
 }
 
 @group(0) @binding(1) var blend_src: texture_2d<f32>;
 @group(0) @binding(2) var horiz_in: texture_2d<f32>;
+
+fn horiz_at(x: i32, y: i32) -> f32 {
+    let cx = clamp(x, 0, i32(hp.half_size.x) - 1);
+    let cy = clamp(y, 0, i32(hp.half_size.y) - 1);
+    return textureLoad(horiz_in, vec2<i32>(cx, cy), 0).r;
+}
 
 @vertex
 fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -81,17 +101,26 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 fn fs_blend(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let ix = clamp(i32(pos.x), 0, i32(hp.size.x) - 1);
     let iy = clamp(i32(pos.y), 0, i32(hp.size.y) - 1);
-    let max_y = i32(hp.size.y) - 1;
-    var acc = textureLoad(horiz_in, vec2<i32>(ix, iy), 0).r;
+    // Bilinear coordinate in half-res space.
+    let fx = pos.x * 0.5 - 0.5;
+    let fy = pos.y * 0.5 - 0.5;
+    let hx0 = i32(floor(fx));
+    let hy0 = i32(floor(fy));
+    let tx = fx - f32(hx0);
+    let ty = fy - f32(hy0);
     let r = i32(hp.radius);
+    var acc = mix(
+        mix(horiz_at(hx0, hy0), horiz_at(hx0 + 1, hy0), tx),
+        mix(horiz_at(hx0, hy0 + 1), horiz_at(hx0 + 1, hy0 + 1), tx),
+        ty,
+    );
     for (var d: i32 = 1; d <= r; d = d + 1) {
         let wt = exp(hp.inv2s2 * f32(d * d));
-        let yt = clamp(iy - d, 0, max_y);
-        let yb = clamp(iy + d, 0, max_y);
-        acc += wt * (
-            textureLoad(horiz_in, vec2<i32>(ix, yt), 0).r
-            + textureLoad(horiz_in, vec2<i32>(ix, yb), 0).r
-        );
+        let top = mix(horiz_at(hx0, hy0 - d), horiz_at(hx0 + 1, hy0 - d), tx);
+        let bot = mix(horiz_at(hx0, hy0 + d), horiz_at(hx0 + 1, hy0 + d), tx);
+        let top1 = mix(horiz_at(hx0, hy0 + 1 - d), horiz_at(hx0 + 1, hy0 + 1 - d), tx);
+        let bot1 = mix(horiz_at(hx0, hy0 + 1 + d), horiz_at(hx0 + 1, hy0 + 1 + d), tx);
+        acc += wt * (mix(top, top1, ty) + mix(bot, bot1, ty));
     }
     let glow = acc * hp.norm * hp.amount;
     let base = textureLoad(blend_src, vec2<i32>(ix, iy), 0);

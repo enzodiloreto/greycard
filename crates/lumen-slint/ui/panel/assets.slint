@@ -183,6 +183,8 @@ export component LookSection inherits Section {
     in-out property <string> look-name;
     in-out property <float> look-strength;
     in-out property <bool> look-preserve-luminance;
+    in-out property <string> look-filter: "";
+    callback look-filter-changed(string);
     callback look-export-cube();
     /// The list: None, then the looks grouped by the body they were
     /// fitted for, the open frame's first, then the general looks.
@@ -216,6 +218,51 @@ export component LookSection inherits Section {
     title: @tr("LOOK");
     icon: @image-url("../icons/film.svg");
     collapsed <=> root.collapsed-look;
+    if root.look-rows.length > 4 || root.look-filter != "": Rectangle {
+        height: Theme.control-height;
+        border-radius: Theme.radius-sm;
+        background: Theme.base;
+        border-width: 1px;
+        border-color: look-filter-input.has-focus ? Theme.focus-ring : Theme.border;
+        HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-1;
+            spacing: Theme.space-1;
+            look-filter-input := TextInput {
+                text <=> root.look-filter;
+                color: Theme.text;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.look-filter-changed(self.text); }
+            }
+            if root.look-filter != "": TouchArea {
+                width: 18px;
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.look-filter = "";
+                    root.look-filter-changed("");
+                }
+                Text {
+                    text: "×";
+                    color: parent.has-hover ? Theme.text : Theme.text-muted;
+                    font-size: Theme.font-sm;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.look-filter == "" && !look-filter-input.has-focus: Text {
+            x: Theme.space-2;
+            width: parent.width - Theme.space-4;
+            height: parent.height;
+            text: @tr("Filter looks...");
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
     // The list: no look first, then the tables
     // the look directory holds, grouped by the
     // body they were fitted for when any was.

@@ -1884,6 +1884,24 @@ pub(crate) fn show_looks(st: &State, chosen: &lumen_edit::look::LookLut, app: &A
         .collect();
     // Rows put up again report no leave for the one under the pointer.
     crate::panel::look_preview::forget(st, app);
+    let look_query = app.get_look_filter();
+    let look_needle = look_query.trim().to_lowercase();
+    let rows = if look_needle.is_empty() {
+        rows
+    } else {
+        rows.into_iter()
+            .filter(|r| {
+                !r.heading
+                    && (r.name == lumen_edit::look::NONE
+                        || r.label.to_lowercase().contains(&look_needle)
+                        || r.name.to_lowercase().contains(&look_needle))
+            })
+            .map(|mut r| {
+                r.depth = 0;
+                r
+            })
+            .collect()
+    };
     app.set_look_rows(ModelRc::new(VecModel::from(rows)));
     // No table for the picture's curve, or one an earlier fit wrote:
     // either way the line over the Refit button, which opens the
@@ -2458,6 +2476,122 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             preset.apply(&mut preview);
             st.develop.preset_preview = Some(preview);
             app.window().request_redraw();
+        });
+    }
+    // Split-screen Before/After compare toggle or divider drag: redraw viewport.
+    {
+        let app_weak = app.as_weak();
+        app.on_split_compare_changed(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.window().request_redraw();
+            }
+        });
+    }
+    // Match Previous Photo (Shift+P / Previous button): copy global develop
+    // settings from the previously visited frame onto the current frame as one
+    // undoable history step (leaving crop/geometry, retouch, lens, noise, and
+    // local masks untouched).
+    {
+        let (state, worker, app_weak) = (state.clone(), worker.clone(), app.as_weak());
+        app.on_match_previous(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let mut st = state.borrow_mut();
+            if crate::panel::queue_view::refused(&st, "match previous") {
+                return;
+            }
+            let Some(c) = st.current else {
+                return;
+            };
+            let Some(prev) = st.develop.last_edited.clone() else {
+                return;
+            };
+            let _ = crate::panel::edit::record_panel(&mut st, &app);
+            let mut next = read_edit(&app, &st.develop.edit, st.develop.target);
+            next.light = prev.light;
+            next.white_balance = prev.white_balance;
+            next.color = prev.color;
+            next.curves = prev.curves;
+            next.mixer = prev.mixer;
+            next.grading = prev.grading;
+            next.tint = prev.tint;
+            next.bw = prev.bw;
+            next.detail = prev.detail;
+            next.sharpen = prev.sharpen;
+            next.output_sharpen = prev.output_sharpen;
+            next.vignette = prev.vignette;
+            next.grain = prev.grain;
+            next.halation = prev.halation;
+            next.look_lut = prev.look_lut;
+            next.camera = prev.camera;
+            let recorded = st
+                .line_mut(c)
+                .is_some_and(|mut line| line.record_as(next, Some("Match Previous".into())));
+            if recorded {
+                st.develop.preset_base = None;
+                st.develop.preset_preview = None;
+                app.set_active_preset("".into());
+                app.set_preset_amount_active(false);
+                crate::panel::history::take_current(&mut st, &app, &worker);
+                app.set_status(tr!("Matched previous photo").into());
+            } else {
+                app.set_status(tr!("Already matches previous photo").into());
+            }
+        });
+    }
+    // Inline filter for LOOK list.
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_look_filter_changed(move |_query| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let st = state.borrow();
+            show_looks(&st, &st.develop.edit.look_lut, &app);
+        });
+    }
+    // Overwrite an existing preset with the current frame's edit while
+    // keeping its name, carried sections/parts, group folder, and star.
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_preset_updated(move |i| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let mut st = state.borrow_mut();
+            if st.current.is_none() {
+                return;
+            }
+            let Some(entry) = st.develop.presets.get(i as usize).cloned() else {
+                return;
+            };
+            let edit = crate::panel::sync::as_source(
+                read_edit(&app, &st.develop.edit, st.develop.target),
+                st.open_mosaic().kind(),
+            );
+            let choice = lumen_edit::preset::Choice {
+                sections: entry.preset.sections.clone(),
+                parts: entry.preset.parts.clone(),
+                masks: None,
+                masks_land: entry.preset.masks,
+            };
+            let mut updated = Preset::from_choice(&entry.preset.name, &edit, &choice);
+            if let Some(path) = st.current.and_then(|c| st.path_at(c)) {
+                updated = crate::preset_fit::curve_fitted(&updated, path);
+            }
+            match updated.save_to(&entry.path) {
+                Ok(()) => {
+                    app.set_status(tr!("Updated preset {name}", name = updated.name).into());
+                }
+                Err(e) => {
+                    tracing::warn!("preset {}: not updated: {e}", updated.name);
+                    app.set_status(
+                        tr!("saving {name}: {why}", name = updated.name, why = e).into(),
+                    );
+                }
+            }
+            refresh_presets(&mut st, &app);
         });
     }
     // Export the current global grade as a 65³ sRGB .cube 3D LUT.
