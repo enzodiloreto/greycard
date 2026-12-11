@@ -1781,7 +1781,12 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                         // this geometry. No original to show (no frame),
                         // the view falls back to the reset fields.
                         let before_view = match before_view {
-                            Some(v) => v,
+                            Some(mut v) => {
+                                if rw != vw {
+                                    v.zoom *= rw as f32 / vw as f32;
+                                }
+                                v
+                            }
                             None => {
                                 let mut v = render_view.clone();
                                 v.light = lumen_edit::Light::default();
@@ -1793,6 +1798,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                                 v.vignette = lumen_edit::Vignette::default();
                                 v.grain = lumen_edit::Grain::default();
                                 v.halation = lumen_edit::Halation::default();
+                                v.point_color.clear();
                                 v.output_sharpen = lumen_edit::OutputSharpen::default();
                                 v.white = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
                                 v.locals.clear();

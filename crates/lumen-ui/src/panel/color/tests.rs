@@ -2167,3 +2167,65 @@ fn a_switched_off_marker_keeps_its_rim() {
         "{dark} dark pixels against the bitmap's {old}"
     );
 }
+
+/// Picking multiple point colors, editing each point's sliders, switching back
+/// and forth via swatch dots (`point_picked`), and deleting a point keeps each
+/// point's picked center color and independent shifts intact.
+#[test]
+fn multi_point_color_switching_and_deleting_preserves_each_point() {
+    let app = crate::testing::window(1);
+    let (state, _worker) = crate::testing::state_for(&app, crate::testing::folder(1));
+    {
+        let mut st = state.borrow_mut();
+        st.develop.edit.point_color = vec![
+            lumen_edit::PointColor::picked(25.0, 0.14, 0.62), // warm red/orange
+            lumen_edit::PointColor::picked(145.0, 0.12, 0.65), // green
+            lumen_edit::PointColor::picked(255.0, 0.14, 0.52), // blue
+        ];
+        show_point(&app, &st.develop.edit.point_color);
+    }
+    assert_eq!(app.get_point_count(), 3);
+    assert_eq!(app.get_point_colors().row_count(), 3);
+    // Distinct swatch dot colors for red, green, blue.
+    let c0 = app.get_point_colors().row_data(0).unwrap();
+    let c1 = app.get_point_colors().row_data(1).unwrap();
+    let c2 = app.get_point_colors().row_data(2).unwrap();
+    assert_ne!(c0, c1);
+    assert_ne!(c1, c2);
+
+    // Edit point 0 without invoking `point_changed` first, then switch to point 2:
+    // `point_picked` must flush point 0 before showing point 2.
+    app.set_point_hue_shift(45.0);
+    app.set_point_saturation(0.3);
+    app.invoke_point_picked(2);
+    assert_eq!(app.get_point_selected(), 2);
+    assert_eq!(app.get_point_hue_shift(), 0.0);
+
+    // Edit point 2, switch to point 1, edit point 1, switch back to point 0.
+    app.set_point_hue_shift(-35.0);
+    app.invoke_point_picked(1);
+    assert_eq!(app.get_point_selected(), 1);
+    assert_eq!(app.get_point_hue_shift(), 0.0);
+    app.set_point_luminance(0.25);
+
+    app.invoke_point_picked(0);
+    assert_eq!(app.get_point_selected(), 0);
+    assert_eq!(app.get_point_hue_shift(), 45.0);
+    assert!((app.get_point_saturation() - 0.3).abs() < 1e-6);
+
+    // Switch to point 2 and verify its edit survived.
+    app.invoke_point_picked(2);
+    assert_eq!(app.get_point_hue_shift(), -35.0);
+
+    // Delete point 1 and verify points 0 and 2 remain intact.
+    app.invoke_point_picked(1);
+    app.invoke_point_delete();
+    assert_eq!(app.get_point_count(), 2);
+    assert_eq!(app.get_point_colors().row_count(), 2);
+    {
+        let st = state.borrow();
+        assert_eq!(st.develop.edit.point_color.len(), 2);
+        assert_eq!(st.develop.edit.point_color[0].hue_shift, 45.0);
+        assert_eq!(st.develop.edit.point_color[1].hue_shift, -35.0);
+    }
+}

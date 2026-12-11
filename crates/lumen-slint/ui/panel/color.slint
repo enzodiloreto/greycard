@@ -417,6 +417,7 @@ export component PointColorSection inherits Section {
     in-out property <string> picking;
     callback pick-started(string);
     in-out property <string> target-name;
+    in property <[color]> point-colors;
     in-out property <int> point-count;
     in-out property <int> point-selected;
     in-out property <float> point-hue-shift;
@@ -426,7 +427,7 @@ export component PointColorSection inherits Section {
     in-out property <float> point-chroma-range;
     in-out property <float> point-luma-range;
     callback point-changed();
-    callback point-selected-changed();
+    callback point-picked(int);
     callback point-delete();
     callback view-changed();
 
@@ -436,33 +437,66 @@ export component PointColorSection inherits Section {
     collapsed <=> root.collapsed-point-color;
 
     property <bool> has-point: root.point-count > 0;
-    if root.has-point: VerticalLayout {
+    // Top row: clickable color swatch dots for each picked point on the left,
+    // delete active point + Pick eyedropper on the right.
+    HorizontalLayout {
         spacing: Theme.space-2;
+        alignment: space-between;
         HorizontalLayout {
-            spacing: Theme.space-2;
-            alignment: space-between;
-            Text {
-                vertical-alignment: center;
-                text: @tr("Point") + " " + (root.point-selected + 1) + " / " + root.point-count;
+            spacing: 6px;
+            alignment: start;
+            for c[idx] in root.point-colors: Rectangle {
+                property <bool> chosen: idx == root.point-selected;
+                width: 22px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 11px;
+                border-width: chosen ? 2px : (dot-ta.has-hover ? 1.5px : 1px);
+                border-color: chosen ? Theme.text : (dot-ta.has-hover ? Theme.text-secondary : Theme.border-strong);
+                background: transparent;
+                Rectangle {
+                    x: 3px;
+                    y: 3px;
+                    width: parent.width - 6px;
+                    height: parent.height - 6px;
+                    border-radius: (parent.width - 6px) / 2;
+                    background: c;
+                }
+                dot-ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("Color point {}", idx + 1);
+                    accessible-action-default => { root.point-picked(idx); }
+                    clicked => { root.point-picked(idx); }
+                }
             }
-            HorizontalLayout {
-                spacing: Theme.space-2;
-                PanelButton {
-                    text: @tr("Previous");
-                    enabled: root.point-selected > 0;
-                    clicked => { root.point-selected = root.point-selected - 1; root.point-selected-changed(); }
-                }
-                PanelButton {
-                    text: @tr("Next");
-                    enabled: root.point-selected < root.point-count - 1;
-                    clicked => { root.point-selected = root.point-selected + 1; root.point-selected-changed(); }
-                }
-                PanelButton {
-                    text: @tr("Take away");
-                    clicked => { root.point-delete(); }
-                }
+            if !root.has-point: Text {
+                text: @tr("Pick a color from the photo");
+                color: Theme.text-helper;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+                overflow: elide;
             }
         }
+        HorizontalLayout {
+            spacing: Theme.space-1;
+            if root.has-point: PanelButton {
+                width: Theme.control-height;
+                icon: @image-url("../icons/trash-2.svg");
+                words: @tr("Remove point");
+                clicked => { root.point-delete(); }
+            }
+            PanelButton {
+                text: @tr("picker" => "Pick");
+                icon: @image-url("../icons/pipette.svg");
+                primary: root.picking == "PointColor";
+                clicked => { root.pick-started("PointColor"); }
+            }
+        }
+    }
+    if root.has-point: VerticalLayout {
+        spacing: Theme.space-2;
+        padding-top: Theme.space-1;
         EditSlider {
             label: @tr("Hue");
             minimum: -180;
@@ -530,17 +564,6 @@ export component PointColorSection inherits Section {
             value <=> root.point-luma-range;
             text: round(root.point-luma-range * 100) / 100 + "";
             changed(v) => { root.point-changed(); }
-        }
-    }
-    HorizontalLayout {
-        spacing: Theme.space-2;
-        padding-top: Theme.space-1;
-        alignment: end;
-        PanelButton {
-            text: @tr("picker" => "Pick");
-            icon: @image-url("../icons/pipette.svg");
-            primary: root.picking == "PointColor";
-            clicked => { root.pick-started("PointColor"); }
         }
     }
 }

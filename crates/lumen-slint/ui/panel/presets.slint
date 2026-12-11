@@ -58,13 +58,14 @@ export component PresetsSection inherits Section {
     callback preset-deleted(int);
     callback preset-import();
     callback preset-save-open();
-    callback preset-palette-open();
     in property <string> active-preset;
     in-out property <float> preset-amount: 1.0;
     in property <bool> preset-amount-active;
     callback preset-amount-changed(float);
     in-out property <string> filter-text;
     callback filter-changed(string);
+    in-out property <bool> favorites-only: false;
+    callback favorites-only-toggled();
     /// A preset's star clicked, or its menu's favorite item: by its
     /// place in `preset-names`.
     callback favorite-toggled(int);
@@ -77,9 +78,6 @@ export component PresetsSection inherits Section {
     callback ungrouped(int);
     /// A group's rename asked, by its name.
     callback group-rename(string);
-    /// How many frames the browser's selection holds.
-    in property <int> set-count;
-    callback sync-open-asked();
     in property <bool> ctrl-click-menu;
     callback focus-keys();
     callback menu-done();
@@ -101,17 +99,17 @@ export component PresetsSection inherits Section {
     collapsed <=> root.collapsed-presets;
     body-spacing: Theme.space-1;
 
-    // Inline search filter + quick Ctrl+P palette trigger so large preset
+    // Inline search filter + 1-click Favorites filter toggle so large preset
     // collections stay fast and scannable right in the Develop sidebar.
     if root.preset-names.length > 0: HorizontalLayout {
         spacing: Theme.space-1;
         Rectangle {
             horizontal-stretch: 1;
-            height: Theme.control-height - 4px;
+            height: Theme.control-height - 2px;
             border-radius: Theme.radius-sm;
             background: Theme.base;
             border-width: 1px;
-            border-color: filter-input.has-focus ? Theme.accent : Theme.border;
+            border-color: filter-input.has-focus ? Theme.focus-ring : Theme.border;
             HorizontalLayout {
                 padding-left: Theme.space-2;
                 padding-right: Theme.space-1;
@@ -156,35 +154,46 @@ export component PresetsSection inherits Section {
                 }
             }
         }
-        PanelButton {
-            width: Theme.control-height - 4px;
-            height: Theme.control-height - 4px;
-            icon: @image-url("../icons/bookmark.svg");
-            words: @tr("Apply preset (Ctrl+P)");
-            accessible-role: button;
-            accessible-label: @tr("Apply preset (Ctrl+P)");
-            enabled: root.selected >= 0;
-            clicked => { root.preset-palette-open(); }
+        Rectangle {
+            width: Theme.control-height - 2px;
+            height: Theme.control-height - 2px;
+            border-radius: Theme.radius-sm;
+            background: root.favorites-only ? Theme.accent-muted : (fav-filter-ta.has-hover ? Theme.hover : Theme.raised);
+            border-width: 1px;
+            border-color: root.favorites-only ? Theme.accent : Theme.border-strong;
+            animate background { duration: Theme.quick; }
+            Star {
+                filled: root.favorites-only;
+                color: root.favorites-only ? Theme.accent-text : (fav-filter-ta.has-hover ? Theme.text : Theme.text-secondary);
+                width: Theme.icon;
+                height: Theme.icon;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+            fav-filter-ta := TipArea {
+                words: @tr("Favorites only");
+                mouse-cursor: MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: @tr("Favorites only");
+                accessible-checkable: true;
+                accessible-checked: root.favorites-only;
+                accessible-action-default => {
+                    root.favorites-only = !root.favorites-only;
+                    root.favorites-only-toggled();
+                }
+                clicked => {
+                    root.favorites-only = !root.favorites-only;
+                    root.favorites-only-toggled();
+                }
+            }
         }
     }
 
-    if root.preset-amount-active: EditSlider {
-        label: @tr("Amount");
-        minimum: 0;
-        maximum: 2;
-        default: 1;
-        step: 0.01;
-        steps: Steps.percent;
-        value <=> root.preset-amount;
-        scale: 100;
-        text: round(root.preset-amount * 100) + "%";
-        changed(v) => { root.preset-amount-changed(v); }
-    }
-
     // The list: hovering previews non-destructively on the viewport; a click
-    // lays the preset over the edit as one step and activates the Amount slider.
+    // lays the preset over the edit as one step and activates the Amount slider
+    // below the list (never shifting rows under the pointer).
     if root.preset-names.length > 0: box := Rectangle {
-        property <length> cap: 240px;
+        property <length> cap: 260px;
         height: min(preset-list.preferred-height, self.cap);
         clip: true;
         border-radius: Theme.radius-sm;
@@ -238,13 +247,23 @@ export component PresetsSection inherits Section {
             preset-list := VerticalLayout {
                 spacing: 1px;
                 for row in root.rows: Rectangle {
-                    height: Theme.control-height - 8px;
+                    property <bool> is-active: !row.header && root.active-preset != "" && row.text == root.active-preset;
+                    height: Theme.control-height - 6px;
                     border-radius: Theme.radius-sm;
-                    background: !row.header && (root.active-preset != "" && row.text == root.active-preset)
+                    background: is-active
                         ? Theme.accent-muted
                         : !row.header && (preset-row.has-hover || root.confirm-remove == row.index)
                         ? Theme.hover : transparent;
                     animate background { duration: Theme.quick; }
+                    Rectangle {
+                        visible: is-active;
+                        x: 0;
+                        y: 4px;
+                        width: 2px;
+                        height: parent.height - 8px;
+                        border-radius: 1px;
+                        background: Theme.accent;
+                    }
                     preset-row := TouchArea {
                         // To a screen reader a button: a group's heading,
                         // which folds, or a preset, which a press lays
@@ -337,8 +356,9 @@ export component PresetsSection inherits Section {
                             // Said by the row, which it names.
                             accessible-role: none;
                             text: row.text;
-                            color: preset-row.has-hover ? Theme.text : Theme.text-secondary;
+                            color: is-active || preset-row.has-hover ? Theme.text : Theme.text-secondary;
                             font-size: Theme.font-xs;
+                            font-weight: is-active ? Theme.weight-medium : Theme.weight-regular;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             overflow: elide;
@@ -384,6 +404,7 @@ export component PresetsSection inherits Section {
                             accessible-label: @tr("Remove {}", row.text);
                             accessible-action-default => { root.confirm-remove = row.index; }
                             Image {
+                                visible: preset-row.has-hover || preset-bin.has-hover || root.confirm-remove == row.index;
                                 source: @image-url("../icons/trash-2.svg");
                                 colorize: preset-bin.has-hover || root.confirm-remove == row.index ? Theme.text : Theme.text-muted;
                                 width: Theme.icon;
@@ -440,31 +461,32 @@ export component PresetsSection inherits Section {
             }
         }
     }
+    if root.preset-amount-active: EditSlider {
+        label: @tr("Amount");
+        minimum: 0;
+        maximum: 2;
+        default: 1;
+        step: 0.01;
+        steps: Steps.percent;
+        value <=> root.preset-amount;
+        scale: 100;
+        text: round(root.preset-amount * 100) + "%";
+        changed(v) => { root.preset-amount-changed(v); }
+    }
     if root.confirm-remove < 0 || root.confirm-remove >= root.preset-names.length: HorizontalLayout {
         spacing: Theme.space-2;
         padding-top: Theme.space-1;
-        PanelButton {
-            text: @tr("Import...");
-            icon: @image-url("../icons/folder-open.svg");
-            clicked => { root.preset-import(); }
-        }
         PanelButton {
             text: @tr("Save...");
             icon: @image-url("../icons/save.svg");
             enabled: root.selected >= 0;
             clicked => { root.preset-save-open(); }
         }
-    }
-    Rectangle { height: Theme.space-1; }
-    // The edit's sections onto the rest of the selection: a preset
-    // from this frame that is never saved. Ctrl+Shift+S. A row of its
-    // own, as the pane is too narrow for a third button beside two.
-    PanelButton {
-        // Presets section: the button that opens the sync sheet
-        text: @tr("Sync...");
-        icon: @image-url("../icons/layers.svg");
-        enabled: root.set-count > 1;
-        clicked => { root.sync-open-asked(); }
+        PanelButton {
+            text: @tr("Import...");
+            icon: @image-url("../icons/folder-open.svg");
+            clicked => { root.preset-import(); }
+        }
     }
 }
 

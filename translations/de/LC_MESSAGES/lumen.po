@@ -2718,11 +2718,6 @@ msgstr "Bearbeitung speichern oder ein Lightroom-Preset importieren."
 msgid "Remove {} from the list?"
 msgstr "{} aus der Liste entfernen?"
 
-#. Presets section: the button that opens the sync sheet
-#: crates/lumen-slint/ui/panel/presets.slint
-msgid "Sync..."
-msgstr "Synchronisieren..."
-
 #: crates/lumen-slint/ui/panel/rawtherapee-sheet.slint
 msgid "Write over the {n} frame developed or rated here already"
 msgid_plural "Write over the {n} frames developed or rated here already"
@@ -9645,10 +9640,6 @@ msgstr ""
 msgid "No matching presets."
 msgstr ""
 
-#: crates/lumen-slint/ui/panel/presets.slint:421
-msgid "Apply preset (Ctrl+P)"
-msgstr ""
-
 #: crates/lumen-ui/src/keys.rs:169
 msgid "Exclude matching frames in the filter bar"
 msgstr ""
@@ -9735,4 +9726,72 @@ msgstr ""
 
 #: crates/lumen-ui/src/panel/assets.rs:2586
 msgid "Updated preset {name}"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:434
+msgid "POINT COLOR"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:468
+msgid "Color point {}"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:474
+msgid "Pick a color from the photo"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:486
+msgid "Remove point"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:535
+msgid "Hue range"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:546
+msgid "Chroma range"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:558
+msgid "Luma range"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/presets.slint:174
+msgid "Favorites only"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/scopes.slint:141
+msgid "Before: show the Original, as the Backslash key does"
+msgstr ""
+
+#: crates/lumen-ui/src/carry.rs:447
+msgid "Point color"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:268
+msgid "Split view: the Original against the edit, and back"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:300
+msgid "Fit the picture (zoom to fit)"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:415
+msgid "Match the previous photo's settings, in the Loupe"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:520
+msgid "The preset palette: type to pick a preset for the open frame"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/viewport.rs:995
+msgid "point color"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/viewport.rs:1008
+msgid "click a color to add it as a point; Esc to finish"
+msgstr ""
+
+#: crates/lumen-ui/src/panel/viewport.rs:2193
+msgid "eight picked colors at most: take one away first"
 msgstr ""

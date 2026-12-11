@@ -54,6 +54,7 @@ fn moved() -> Edit {
     e.vignette.amount = -0.4;
     e.vignette.place = lumen_edit::vignette::Place::Display;
     e.grain.amount = 0.3;
+    e.point_color = vec![lumen_edit::PointColor::picked(30.0, 0.1, 0.5)];
     e.demosaic = Demosaic::Rcd;
     e.highlight_fill = Some("hl-1".into());
     e.geometry.crop = Some(Crop {

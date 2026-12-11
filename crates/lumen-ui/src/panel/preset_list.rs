@@ -126,7 +126,8 @@ pub(crate) fn show(st: &State, app: &App) {
     app.set_preset_menu_rows(ModelRc::new(VecModel::from(menu_rows)));
     let query = app.get_preset_filter();
     let needle = query.trim().to_lowercase();
-    let list_rows = if needle.is_empty() {
+    let fav_only = app.get_preset_favorites_only();
+    let list_rows = if needle.is_empty() && !fav_only {
         rows(
             store,
             &st.develop.presets,
@@ -134,8 +135,8 @@ pub(crate) fn show(st: &State, app: &App) {
             &st.develop.preset_folds,
         )
     } else {
-        // When filtering, search across all presets (including folded groups)
-        // and show matching rows flat (deduplicating favorites).
+        // When filtering or showing favorites only, search across all presets
+        // (including folded groups) and show matching rows flat (deduplicated).
         let all = rows(
             store,
             &st.develop.presets,
@@ -147,7 +148,9 @@ pub(crate) fn show(st: &State, app: &App) {
             .filter(|r| {
                 !r.header
                     && seen.insert(r.index)
-                    && (r.text.to_lowercase().contains(&needle)
+                    && (!fav_only || r.favorite)
+                    && (needle.is_empty()
+                        || r.text.to_lowercase().contains(&needle)
                         || r.group.to_lowercase().contains(&needle))
             })
             .map(|mut r| {
@@ -406,6 +409,15 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>) {
     }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_preset_favorites_only_toggled(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            show(&state.borrow(), &app);
+        });
+    }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
         app.on_preset_favorite_toggled(move |i| {
             let Some(app) = app_weak.upgrade() else {
                 return;
@@ -537,6 +549,7 @@ mod tests {
             st.window.settings_file = Some(file.clone());
         }
         refresh_presets(&mut state.borrow_mut(), &app);
+        crate::testing::settle(&app);
         let row = |header: bool, text: &str, under: bool, fav: bool| {
             (header, text.to_string(), under, fav)
         };
@@ -751,6 +764,7 @@ mod tests {
             st.develop.preset_folds = vec![FAVORITES.into(), "group:Gone".into()];
         }
         refresh_presets(&mut state.borrow_mut(), &app);
+        crate::testing::settle(&app);
         let kept = settings::Settings::load_from(&file);
         assert_eq!(kept.preset_favorites, ["zed.gcp", "typo.gcp"]);
         assert_eq!(kept.preset_folds, [FAVORITES]);
@@ -761,6 +775,7 @@ mod tests {
         app.invoke_preset_moved(at("Alpha"), -1);
         std::fs::remove_file(store.dir().join("alpha.gcp")).unwrap();
         refresh_presets(&mut state.borrow_mut(), &app);
+        crate::testing::settle(&app);
         app.set_preset_group_sheet_name("Later".into());
         app.invoke_preset_group_sheet_done();
         assert!(app.get_preset_group_sheet_open());
@@ -835,6 +850,7 @@ mod tests {
         save_in(&store, None, "Loose");
         state.borrow_mut().develop.preset_store = Some(store.clone());
         refresh_presets(&mut state.borrow_mut(), &app);
+        crate::testing::settle(&app);
         assert_eq!(app.get_preset_groups().row_count(), 60);
         let loose = state
             .borrow()
@@ -868,6 +884,7 @@ mod tests {
         save_in(&store, None, "Loose");
         state.borrow_mut().develop.preset_store = Some(store.clone());
         refresh_presets(&mut state.borrow_mut(), &app);
+        crate::testing::settle(&app);
         app.window()
             .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 3.0 });
         for n in [400, 5000] {
@@ -921,6 +938,7 @@ mod tests {
             st.window.placement = lumen_edit::Placement::Folder;
         }
         refresh_presets(&mut state.borrow_mut(), &app);
+        crate::testing::settle(&app);
         app.invoke_select(0);
         app.set_panel_tab("Develop".into());
         crate::testing::settle(&app);

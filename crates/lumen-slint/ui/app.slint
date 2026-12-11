@@ -1612,6 +1612,8 @@ export component App inherits Window {
     callback preset-deleted(int);
     in-out property <string> preset-filter: "";
     callback preset-filter-changed(string);
+    in-out property <bool> preset-favorites-only: false;
+    callback preset-favorites-only-toggled();
     in-out property <string> look-filter: "";
     callback look-filter-changed(string);
     /// Copy global develop settings from the previously edited photo (Shift+P).
@@ -2177,6 +2179,7 @@ export component App inherits Window {
     callback mixer-band-changed();
     callback mixer-changed();
     callback mixer-reset();
+    in property <[color]> point-colors: [];
     in-out property <int> point-count: 0;
     in-out property <int> point-selected: 0;
     in-out property <float> point-hue-shift: 0;
@@ -2186,7 +2189,7 @@ export component App inherits Window {
     in-out property <float> point-chroma-range: 0.12;
     in-out property <float> point-luma-range: 0.35;
     callback point-changed();
-    callback point-selected-changed();
+    callback point-picked(int);
     callback point-delete();
     // Black and white: off by default, the eight bands' weights, the
     // chosen band on the slider, and which contrast filter the
@@ -5076,7 +5079,8 @@ export component App inherits Window {
                                     preset-amount-changed(v) => { root.preset-amount-changed(v); }
                                     filter-text <=> root.preset-filter;
                                     filter-changed(q) => { root.preset-filter-changed(q); }
-                                    preset-palette-open => { root.preset-palette-open = true; }
+                                    favorites-only <=> root.preset-favorites-only;
+                                    favorites-only-toggled => { root.preset-favorites-only-toggled(); }
                                     ctrl-click-menu: root.ctrl-click-menu;
                                     favorite-toggled(idx) => { root.preset-favorite-toggled(idx); }
                                     fold-toggled(k) => { root.preset-fold-toggled(k); }
@@ -5096,8 +5100,6 @@ export component App inherits Window {
                                     preset-deleted(a) => { root.preset-deleted(a); }
                                     preset-import => { root.preset-import(); }
                                     preset-save-open => { root.preset-save-open(); }
-                                    set-count: root.set-count;
-                                    sync-open-asked => { root.sync-open-asked(); }
                                 }
                                 if section == "look" && root.shown-tab == "Develop": LookSection {
                                     reorderable: develop-stack.movable;
@@ -5351,11 +5353,15 @@ export component App inherits Window {
                                     reorder-moved(x, y) => { develop-stack.move(x, y); }
                                     reorder-ended(commit) => { return develop-stack.end(commit); }
                                     one-of-panel: !root.grid-open;
+                                    has-reset: true;
+                                    reset-live: root.section-resets.point-color;
+                                    reset-clicked => { root.section-reset(section); }
                                     collapsed-point-color <=> root.collapsed-point-color;
                                     opened-alone => { root.alone-with-masks(); }
                                     picking <=> root.picking;
                                     pick-started(a) => { root.pick-started(a); }
                                     target-name <=> root.target-name;
+                                    point-colors: root.point-colors;
                                     point-count <=> root.point-count;
                                     point-selected <=> root.point-selected;
                                     point-hue-shift <=> root.point-hue-shift;
@@ -5365,7 +5371,7 @@ export component App inherits Window {
                                     point-chroma-range <=> root.point-chroma-range;
                                     point-luma-range <=> root.point-luma-range;
                                     point-changed => { root.point-changed(); }
-                                    point-selected-changed => { root.point-selected-changed(); }
+                                    point-picked(idx) => { root.point-picked(idx); }
                                     point-delete => { root.point-delete(); }
                                     view-changed => { root.view-changed(); }
                                 }

@@ -73,11 +73,45 @@ pub(crate) fn show_mixer_band(app: &App) {
     app.set_mixer_luminance(band_values(app.get_mixer_luminances())[band]);
 }
 
+/// Convert a picked point's Oklab center `(luma, chroma, hue)` into a display
+/// sRGB swatch color so each picked point renders as a recognizable colored dot.
+pub(crate) fn point_swatch_color(p: &lumen_edit::PointColor) -> slint::Color {
+    let rad = p.hue.to_radians();
+    let l = p.luma.clamp(0.18, 0.92);
+    let c = p.chroma.max(0.0);
+    let a = c * rad.cos();
+    let b = c * rad.sin();
+    // Standard Oklab -> LMS -> linear sRGB conversion.
+    let l_ = l + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m_ = l - 0.105_561_35 * a - 0.063_854_17 * b;
+    let s_ = l - 0.089_484_18 * a - 1.291_485_5 * b;
+    let l3 = l_ * l_ * l_;
+    let m3 = m_ * m_ * m_;
+    let s3 = s_ * s_ * s_;
+    let lin = [
+        4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_93 * s3,
+        -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_4 * s3,
+        -0.004_196_09 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3,
+    ];
+    let to_u8 = |v: f32| -> u8 {
+        let v = v.clamp(0.0, 1.0);
+        let srgb = if v <= 0.0031308 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (srgb.clamp(0.0, 1.0) * 255.0).round() as u8
+    };
+    slint::Color::from_rgb_u8(to_u8(lin[0]), to_u8(lin[1]), to_u8(lin[2]))
+}
+
 /// The selected point color's shifts on the section's sliders, or
 /// the defaults a picked point starts from when there is none
 /// (§857). The selection is clamped to the list, as it is when the
 /// sliders are read back.
 pub(crate) fn show_point(app: &App, points: &[lumen_edit::PointColor]) {
+    let colors: Vec<slint::Color> = points.iter().map(point_swatch_color).collect();
+    app.set_point_colors(ModelRc::new(VecModel::from(colors)));
     app.set_point_count(points.len() as i32);
     let selected = (app.get_point_selected().max(0) as usize).min(points.len().saturating_sub(1));
     app.set_point_selected(selected as i32);
@@ -1246,16 +1280,24 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, _worker: &Rc<Worker>) {
     // shifts, the chosen point among the picture's; changing one
     // writes it back into the edit as it stands, and the view
     // redraws with the new values (no develop runs: the finish
-    // reads them).
+    // reads them). Switching points flushes the outgoing point's
+    // sliders first so multi-point edits never overwrite each other.
     {
         let app_weak = app.as_weak();
         let state = state.clone();
-        app.on_point_selected_changed(move || {
+        app.on_point_picked(move |new_idx| {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
-            let st = state.borrow();
-            show_point(&app, &st.develop.edit.point_color);
+            let points = {
+                let mut st = state.borrow_mut();
+                st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, None);
+                let len = st.develop.edit.point_color.len();
+                let clamped = (new_idx.max(0) as usize).min(len.saturating_sub(1));
+                app.set_point_selected(clamped as i32);
+                st.develop.edit.point_color.clone()
+            };
+            show_point(&app, &points);
         });
     }
     {
@@ -1280,6 +1322,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, _worker: &Rc<Worker>) {
             };
             let points = {
                 let mut st = state.borrow_mut();
+                st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, None);
                 let selected = app.get_point_selected().max(0) as usize;
                 if selected < st.develop.edit.point_color.len() {
                     st.develop.edit.point_color.remove(selected);

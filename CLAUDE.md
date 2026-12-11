@@ -53,3 +53,9 @@
 - `README.md` is the front page, short and in the first person ("I"):
   a pitch, highlights, limits, install. Details go in the user guide
   and `docs/building.md`, not here.
+- `~/lumen-recap.html` (outside the repo, served on
+  `http://127.0.0.1:8137/`) is the running recap of everything since
+  0.18.0. Update it in the same change whenever something lands, a
+  version bumps, or test status materially changes: shipped entries
+  with their commit hashes, detail cards for substantial work, and
+  the caveats/not-yet-done lists kept honest.
