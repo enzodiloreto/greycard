@@ -121,6 +121,15 @@ pub const LEVELS: &[Level] = &[
         name: "look.preserve_luminance",
         holds: |e| e.look_lut.preserve_luminance,
     },
+    // 2026-12-11: colors picked from the picture and shifted where
+    // the picture is near them (Edit::point_color), away from no
+    // points. A build at 21 reads the edit without them and drops
+    // them on its next save.
+    Level {
+        level: 22,
+        name: "point_color",
+        holds: |e| !e.point_color.is_empty(),
+    },
 ];
 
 /// A level a field outside every state holds: the meta, a line's
@@ -370,6 +379,16 @@ mod tests {
         assert!(!(LEVELS[10].holds)(&e));
         e.look_lut.preserve_luminance = true;
         assert!((LEVELS[10].holds)(&e));
+    }
+
+    #[test]
+    fn a_point_color_holds_level_22() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[11].holds)(&e));
+        e.point_color
+            .push(crate::PointColor::picked(200.0, 0.08, 0.5));
+        assert!((LEVELS[11].holds)(&e));
+        assert_eq!(write_floor([&e]), 22);
     }
 
     #[test]

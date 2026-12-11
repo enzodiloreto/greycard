@@ -102,6 +102,7 @@ pub(crate) const LATER: &[(&str, u32, &str)] = &[
     ("preset_amount", 19, "1.0"),
     ("halation", 20, "{}"),
     ("look.preserve_luminance", 21, "false"),
+    ("point_color", 22, "[]"),
 ];
 
 /// What a reader fills at 10, and the variants at 10: with their paths
@@ -446,6 +447,7 @@ pub(crate) fn tree(edit: &Edit) -> Value {
         highlight_fill,
         camera => camera_tree,
         adjustments => list_of(adjustment_tree),
+        point_color => list_of(point_tree),
         retouch => retouch_tree,
         lift,
         own_render,
@@ -648,6 +650,23 @@ fn halation_tree(h: &crate::Halation) -> Value {
             amount,
             radius,
             threshold,
+        }
+    )
+}
+
+fn point_tree(p: &crate::PointColor) -> Value {
+    take!(
+        p,
+        crate::PointColor {
+            hue,
+            chroma,
+            luma,
+            hue_range,
+            chroma_range,
+            luma_range,
+            hue_shift,
+            saturation,
+            luminance,
         }
     )
 }
@@ -999,6 +1018,17 @@ pub(crate) fn edits() -> Vec<(&'static str, Edit)> {
         threshold: 0.6,
     };
     e.look_lut.preserve_luminance = true;
+    e.point_color = vec![crate::PointColor {
+        hue: 30.0,
+        chroma: 0.1,
+        luma: 0.5,
+        hue_range: 40.0,
+        chroma_range: 0.12,
+        luma_range: 0.35,
+        hue_shift: 20.0,
+        saturation: 0.5,
+        luminance: 0.25,
+    }];
     let a = &mut e.adjustments[0];
     a.opacity = 0.5;
     a.mask.refine = 0.25;
@@ -1556,6 +1586,7 @@ fn an_edit_without_a_lift_keeps_its_floor_and_writes_none() {
         e.preset_amount = 1.0;
         e.halation = crate::Halation::default();
         e.look_lut.preserve_luminance = false;
+        e.point_color.clear();
         assert!(crate::levels::write_floor([&e]) < 13, "{name}");
         let json = serde_json::to_value(&e).unwrap();
         assert!(json.get("lift").is_none(), "{name}");

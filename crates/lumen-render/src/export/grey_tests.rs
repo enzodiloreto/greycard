@@ -75,6 +75,8 @@ fn encoded(image: &WorkingImage, edit: &Edit, settings: &Settings) -> Vec<[f32; 
         None,
         None,
         None,
+        false,
+        false,
         |px, _, _| px,
     );
     floats.as_chunks::<3>().0.to_vec()

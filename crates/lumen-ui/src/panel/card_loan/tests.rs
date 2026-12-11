@@ -316,6 +316,7 @@ fn an_originals_picture_landing_is_said_once() {
         white: crate::worker::WhiteBase::IDENTITY,
         generation: 0,
         full: None,
+        proxy: false,
     });
     let freed = lend(&mut st, 1);
     assert!(freed.let_go.is_empty());

@@ -848,6 +848,7 @@ fn develop_with(
         learned,
         fills,
         settles: round.quick.is_some(),
+        proxy: false,
     };
     h.developed_as = Some((edit.clone(), turn));
     h.left_out = left_out_of(&outcome, Some(h));
@@ -904,6 +905,88 @@ pub(super) fn develop_aside(
         &NoHold,
     )
     .0
+}
+
+/// The binned stand-in for `edit`'s develop of the open frame, for
+/// the fit view while the full develop runs (§859): the reduced
+/// walk of [`crate::reduced`] — prepare and CA on the whole mosaic,
+/// bin, then the rest at a quarter of the pixels on the CPU, from
+/// nothing kept — delivered as an [`Outcome::Developed`] marked
+/// `proxy`, which the panel draws where the camera's JPEG stood
+/// and never as the edit's picture at rest. None where the frame
+/// does not bin (a small frame's full develop is the proxy), for a
+/// picture, or where the walk could not make what the edit asks
+/// (a fill to make): the full develop follows either way.
+pub(super) fn develop_proxy(
+    input: &Input,
+    edit: &Edit,
+    turn: u8,
+    generation: u64,
+    lenses: Option<&lumen_lens::Database>,
+    hold: &dyn Hold,
+) -> Option<Outcome> {
+    if !matches!(input, Input::Raw(_)) {
+        return None;
+    }
+    let facts = input.walked().facts(turn);
+    let mut steps = crate::stages::stages(edit, &crate::stages::Purpose::Reduced, &facts, lenses);
+    if !steps.ops().any(|s| matches!(s, Stage::Bin(_))) {
+        return None;
+    }
+    steps.steps.retain(|s| !matches!(s, Step::Keep(_)));
+    let plan = crate::walk::plan(&steps, &crate::stages::Purpose::Reduced, false);
+    let started = std::time::Instant::now();
+    let walked = walk(
+        &steps,
+        &plan,
+        &input.walked(),
+        &mut crate::walk::Kept::new(),
+        &mut crate::walk::NoModels,
+        &mut None,
+        hold,
+    )
+    .ok()?;
+    if !walked.without.is_empty() {
+        return None;
+    }
+    let Buf::Working(image) = walked.buf else {
+        return None;
+    };
+    let white = match &walked.meta.white {
+        Some(wb) => WhiteBase::from(wb, walked.meta.clip_level),
+        None => WhiteBase {
+            clip: walked.meta.clip_level,
+            picture: walked.meta.picture,
+            ..WhiteBase::IDENTITY
+        },
+    };
+    Some(Outcome::Developed {
+        generation,
+        turn,
+        image: Developed::Halves(Arc::new(Halves::from_image(
+            &image,
+            walked.sharpen_mask.as_deref(),
+        ))),
+        kind: walked.meta.source,
+        guide: walked
+            .taps
+            .guide
+            .clone()
+            .unwrap_or_else(|| Arc::new(lumen_render::finish::Guide::NONE)),
+        planes: None,
+        white,
+        seconds: started.elapsed().as_secs_f64(),
+        #[cfg(test)]
+        detail: None,
+        sharpen: walked.sharpen,
+        #[cfg(test)]
+        dehaze: None,
+        sources: Vec::new(),
+        learned: LearnedReport::Off,
+        fills: FillReport::default(),
+        settles: false,
+        proxy: true,
+    })
 }
 
 /// What of the edit the frame could not take, by name and why, other

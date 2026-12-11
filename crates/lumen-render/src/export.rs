@@ -1093,6 +1093,8 @@ pub fn render_framed(
                 white,
                 detail,
                 $gpu,
+                dither,
+                grey,
                 $encode,
             )
         };
@@ -1103,8 +1105,10 @@ pub fn render_framed(
             (Pixels::Sixteen(p), size, picture)
         }
         _ if grey => {
-            let (p, size, picture) =
-                finished!(|px, x, y| [eight(space.recode(0, luma(px)), x, y, 0)], None);
+            let (p, size, picture) = finished!(
+                |px, x, y| [eight(space.recode(0, luma(px)), x, y, 0)],
+                (space == Space::Srgb).then_some(gpu).flatten()
+            );
             (Pixels::Eight(p), size, picture)
         }
         Format::Tiff => {
@@ -1116,11 +1120,12 @@ pub fn render_framed(
             (Pixels::Sixteen(p), size, picture)
         }
         Format::Jpeg | Format::Png | Format::Tiff8 | Format::WebP => {
-            // The device's turn, where the file is encoded sRGB bytes
-            // with nothing dithered in them: grey, sixteen bits and a
-            // dithered eight are the CPU's alone. A finisher declining
-            // is the CPU finish, unchanged.
-            let gpu = (!dither && space == Space::Srgb).then_some(gpu).flatten();
+            // The device's turn, where the file is encoded sRGB bytes:
+            // the dither and the grey reduction are laid on the
+            // readback bytes in the finish (§858), so a dithered
+            // eight is the device's too. Sixteen bits is the CPU's
+            // alone. A finisher declining is the CPU finish, unchanged.
+            let gpu = (space == Space::Srgb).then_some(gpu).flatten();
             let (p, size, picture) = finished!(
                 |px: [f32; 3], x, y| [0, 1, 2].map(|k| eight(space.recode(k, px[k]), x, y, k)),
                 gpu
@@ -1185,6 +1190,8 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
     white: Option<&lumen_edit::WhiteShift>,
     detail: Option<(&crate::detail::BandImages, &crate::detail::DetailMeta)>,
     gpu: Option<&dyn GpuFinish>,
+    dither: bool,
+    grey: bool,
     encode: impl Fn([f32; 3], usize, usize) -> [T; N] + Sync,
 ) -> (Vec<T>, (u32, u32), Option<PictureRows>) {
     let settings = settings.for_edit(edit);
@@ -1322,7 +1329,14 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
     // each pixel (`finish::grain_share`).
     let grain = finish::grain_drawn(&edit.grain, &locals).map(|(g, _)| g);
     let frame_at = |x: usize, y: usize| {
-        let noise = grain.map(|g| g.at((x as f32 + 0.5) / iw, (y as f32 + 0.5) / ih, iw / ih));
+        let noise = grain.map(|g| {
+            g.at_footprint(
+                (x as f32 + 0.5) / iw,
+                (y as f32 + 0.5) / ih,
+                iw / ih,
+                1000.0 / iw,
+            )
+        });
         (stops(x, y), noise)
     };
     let m = settings.space.matrix();
@@ -1430,15 +1444,47 @@ fn finish_framed<T: Copy + Default + Send + bytemuck::Pod, const N: usize>(
             to_out: &m,
             cpu_only: spans.is_some() || sampled.is_some() || detail.is_some() || reach != 1.0,
         };
-        if let Some(bytes) = finisher.finish(&job)
-            && bytes.len() == image.width * image.height * 3 * std::mem::size_of::<T>()
-        {
-            let picture = spans.filter(|rows| {
-                rows.iter()
-                    .any(|&(a, b)| a != 0 || b as usize != image.width)
-            });
-            let pixels: Vec<T> = bytemuck::cast_vec(bytes);
-            return (pixels, (image.width as u32, image.height as u32), picture);
+        if let Some(mut bytes) = finisher.finish(&job) {
+            let (w, h) = (image.width, image.height);
+            let picture = spans
+                .as_ref()
+                .filter(|rows| {
+                    rows.iter()
+                        .any(|&(a, b)| a != 0 || b as usize != image.width)
+                })
+                .cloned();
+            if grey && bytes.len() == w * h * 3 {
+                // The grey of the encoded picture, as the grey arm
+                // takes it from the encoded pixel; the dither, where
+                // the file has one, over the same hash (§858).
+                let mut gs = Vec::with_capacity(w * h);
+                for (i, px) in bytes.as_chunks::<3>().0.iter().enumerate() {
+                    let v = luma([
+                        f32::from(px[0]) / 255.0,
+                        f32::from(px[1]) / 255.0,
+                        f32::from(px[2]) / 255.0,
+                    ]);
+                    gs.push(if dither {
+                        dithered(v, i % w, i / w, 0)
+                    } else {
+                        (v * 255.0).round().clamp(0.0, 255.0) as u8
+                    });
+                }
+                return (bytemuck::cast_vec(gs), (w as u32, h as u32), picture);
+            }
+            if dither {
+                // The readback is rounded; dithering the rounded
+                // byte is the CPU's dither of the float within a
+                // level (§858).
+                for (i, b) in bytes.iter_mut().enumerate() {
+                    let p = i / 3;
+                    *b = dithered(f32::from(*b) / 255.0, p % w, p / w, i % 3);
+                }
+            }
+            if bytes.len() == w * h * 3 * std::mem::size_of::<T>() {
+                let pixels: Vec<T> = bytemuck::cast_vec(bytes);
+                return (pixels, (w as u32, h as u32), picture);
+            }
         }
     }
     let pixels = finish::finish_encoded(

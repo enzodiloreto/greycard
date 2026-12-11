@@ -640,7 +640,7 @@ fn develop_and_masks_share_one_order_and_their_six_sections() {
     );
 
     // A move on one tab is the other's too.
-    app.invoke_section_moved("develop".into(), 11, 0, 12);
+    app.invoke_section_moved("develop".into(), 12, 0, 13);
     let order = order_of(&app, "develop");
     assert_eq!(order[0], "tint");
     let on_masks: Vec<String> = named(&app).into_iter().map(|(n, _)| n).collect();

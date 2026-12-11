@@ -895,6 +895,7 @@ mod tests {
                 learned: crate::worker::LearnedReport::Off,
                 fills,
                 settles: false,
+                proxy: false,
             },
         );
     }

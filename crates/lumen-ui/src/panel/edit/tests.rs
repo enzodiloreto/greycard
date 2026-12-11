@@ -1180,7 +1180,7 @@ fn a_section_opened_at_the_foot_under_one_at_a_time_comes_into_view() {
     // head's kept time line taken, is the panel 1000 was before it.)
     for (w, h, name) in [
         (1500.0, 800.0, "DetailSection"),
-        (1683.0, 1014.0, "ColorSection"),
+        (1683.0, 1014.0, "CurvesSection"),
     ] {
         let app = window(3);
         app.window().set_size(slint::LogicalSize::new(w, h));

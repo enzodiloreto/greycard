@@ -545,6 +545,13 @@ pub enum Outcome {
         /// edit's picture at rest until then: not kept as its pictures,
         /// nor put back after the Original.
         settles: bool,
+        /// The binned stand-in a frame opens with, while its full
+        /// develop runs (§859): at a quarter of the pixels, drawn where
+        /// the camera's JPEG stood, never the edit's picture at rest —
+        /// no save is made from it and the full develop of the same
+        /// generation follows it. The full develop is the proxy on a
+        /// frame too small to bin.
+        proxy: bool,
     },
     /// Whether the merge of ours just opened, one that keeps its recipe,
     /// can be made again with its frames denoised

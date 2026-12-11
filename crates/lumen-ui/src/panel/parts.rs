@@ -1354,6 +1354,7 @@ pub(crate) mod tests {
                 learned: crate::worker::LearnedReport::Off,
                 fills: crate::worker::FillReport::default(),
                 settles: false,
+                proxy: false,
             },
         );
     }

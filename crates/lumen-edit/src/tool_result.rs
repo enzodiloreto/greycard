@@ -52,6 +52,7 @@ fn takes(s: Section) -> Takes {
         | Section::Color
         | Section::Curves
         | Section::Mixer
+        | Section::PointColor
         | Section::BlackWhite
         | Section::Grading
         | Section::Tint

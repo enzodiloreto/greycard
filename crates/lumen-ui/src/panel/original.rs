@@ -115,6 +115,7 @@ impl Shown {
             white: self.white,
             generation,
             full: self.texture_size,
+            proxy: false,
         });
         true
     }
@@ -439,6 +440,10 @@ pub(crate) fn landing(st: &mut State, app: &App, generation: u64) -> bool {
 /// `landed` has gone up on the GPU: the Original's is kept for the
 /// next press, with its own white and planes.
 pub(crate) fn went_up(st: &mut State, landed: &Landed) {
+    // A proxy is the edit's stand-in, never the Original's (§859).
+    if landed.proxy {
+        return;
+    }
     if st.develop.original.asked != Some(landed.generation) {
         return;
     }
@@ -561,6 +566,7 @@ mod tests {
                     ..Default::default()
                 },
                 settles: false,
+                proxy: false,
             },
         );
     }

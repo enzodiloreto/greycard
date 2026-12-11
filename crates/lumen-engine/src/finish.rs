@@ -557,5 +557,47 @@ mod tests {
         let cpu = finish_file(&image, &edit, &input, &small, None).unwrap();
         let gpu = finish_file(&image, &edit, &input, &small, Some(finisher)).unwrap();
         assert_eq!(pixels(&cpu), pixels(&gpu), "a resize is the CPU's alone");
+        // Dithered (§858): the GPU's bytes carry the dither on
+        // readback — within the same few units, though the
+        // readback is rounded first, so the dither's own ±1 can
+        // land a level off the CPU's.
+        let dithered = export::Settings {
+            dither: true,
+            ..settings.clone()
+        };
+        let cpu = finish_file(&image, &edit, &input, &dithered, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &dithered, Some(finisher)).unwrap();
+        let (a, b) = (pixels(&cpu), pixels(&gpu));
+        assert_eq!(a.len(), b.len());
+        let worst = a
+            .iter()
+            .zip(b)
+            .map(|(&x, &y)| x.abs_diff(y))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            worst <= 3,
+            "dithered device and CPU finishes differ by {worst}"
+        );
+        // Grey, dithered too (§858): the GPU finishes color and
+        // the grey (and its dither) is taken of the encoded
+        // picture, as the CPU's grey arm takes it.
+        let grey = export::Settings {
+            dither: true,
+            space: export::Space::GreyGamma22.into(),
+            ..settings.clone()
+        };
+        let cpu = finish_file(&image, &edit, &input, &grey, None).unwrap();
+        let gpu = finish_file(&image, &edit, &input, &grey, Some(finisher)).unwrap();
+        let (a, b) = (pixels(&cpu), pixels(&gpu));
+        assert_eq!(a.len(), b.len());
+        assert_eq!(a.len(), w * h);
+        let worst = a
+            .iter()
+            .zip(b)
+            .map(|(&x, &y)| x.abs_diff(y))
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 3, "grey device and CPU finishes differ by {worst}");
     }
 }

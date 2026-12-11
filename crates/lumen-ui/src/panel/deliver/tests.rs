@@ -3193,7 +3193,38 @@ fn developed(generation: u64, size: (u32, u32)) -> Outcome {
         learned: crate::worker::LearnedReport::Off,
         fills: crate::worker::FillReport::default(),
         settles: false,
+        proxy: false,
     }
+}
+
+/// A proxy develop stands in without resting (§859): it goes up
+/// pending and marked, the generation at rest and the busy word are
+/// unmoved, and the full develop of the same generation rests it.
+#[test]
+fn a_proxy_stands_in_without_resting() {
+    let app = crate::testing::window(1);
+    let (state, _worker) = crate::testing::state_for(&app, crate::testing::folder(1));
+    app.invoke_select(0);
+    let generation = state.borrow().develop.generation;
+    let at_rest = state.borrow().develop.drawn_generation;
+    let busy = app.get_busy();
+    let mut proxy = developed(generation, (3000, 2000));
+    if let Outcome::Developed { proxy: p, .. } = &mut proxy {
+        *p = true;
+    }
+    deliver(&app, proxy);
+    {
+        let st = state.borrow();
+        let pending = st.develop.pending.as_ref().expect("the proxy stands in");
+        assert!(pending.proxy);
+        assert_eq!(st.develop.drawn_generation, at_rest);
+    }
+    assert_eq!(app.get_busy(), busy, "busy stays until the full develop");
+    crate::panel::startup::land_pending(&mut state.borrow_mut(), &app);
+    assert_eq!(state.borrow().develop.drawn_generation, at_rest);
+    deliver(&app, developed(generation, (6000, 4000)));
+    crate::panel::startup::land_pending(&mut state.borrow_mut(), &app);
+    assert_eq!(state.borrow().develop.drawn_generation, generation);
 }
 
 /// A slider moved and its develop asked, the debounce run out.

@@ -69,7 +69,11 @@ pub(crate) fn drawn_kind(st: &State) -> finish::Source {
 pub(crate) fn picture_up(develop: &mut owners::Develop, landed: &crate::panel::deliver::Landed) {
     develop.drawn_kind = landed.kind;
     develop.drawn_guide = landed.guide.clone();
-    develop.drawn_generation = landed.generation;
+    // A proxy is drawn but is not the generation at rest (§859): the
+    // full develop of the same generation is still to land.
+    if !landed.proxy {
+        develop.drawn_generation = landed.generation;
+    }
     develop.drawn_planes = landed.planes.clone();
     let Some(renderer) = develop.renderer.as_mut() else {
         return;
@@ -988,6 +992,7 @@ pub(crate) fn waiting_said(kind: &str) -> String {
         "White" => tr!("white balance"),
         "Curve" => tr!("curve"),
         "Range" => tr!("color range"),
+        "PointColor" => tr!("point color"),
         "Defringe" => tr!("defringe"),
         _ => tr!("color mixer"),
     };
@@ -1000,6 +1005,7 @@ pub(crate) fn picking_hint(kind: &str) -> String {
         "White" => tr!("click something neutral; Esc to finish"),
         "Curve" => tr!("click a tone to add a point, drag up or down to move it; Esc to finish"),
         "Range" => tr!("click a color to center the mask's hue on it; Esc to finish"),
+        "PointColor" => tr!("click a color to add it as a point; Esc to finish"),
         "Defringe" => {
             tr!("defringe is off while picking; zoom to 1:1 and click a fringe; Esc to finish")
         }
@@ -2165,6 +2171,43 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     } else {
                         "".into()
                     });
+                    drop(st);
+                    let status = app.get_status();
+                    app.invoke_stop_placing();
+                    app.set_status(status);
+                    app.invoke_view_changed();
+                }
+                "PointColor" => {
+                    // The picked color as a new point (§857),
+                    // centered where it was clicked, read at the
+                    // panel's white as the range mask reads its
+                    // color; its shifts start at rest and the
+                    // section's sliders take them from there.
+                    let key = (app.get_as_shot(), app.get_temperature(), app.get_tint());
+                    let m = preview_white(&mut st, key);
+                    let px: [f32; 3] =
+                        std::array::from_fn(|r| m[r][0] * px[0] + m[r][1] * px[1] + m[r][2] * px[2]);
+                    let mut edit = read_edit(&app, &st.develop.edit, None);
+                    if edit.point_color.len() >= lumen_edit::point_color::MAX_POINTS {
+                        app.set_status(
+                            tr!("eight picked colors at most: take one away first").into(),
+                        );
+                    } else {
+                        let s = finish::sample(px, None, edit.light.effective().exposure);
+                        edit.point_color.push(lumen_edit::PointColor::picked(
+                            s.hue(),
+                            s.chroma(),
+                            s.lightness,
+                        ));
+                        let selected = edit.point_color.len() - 1;
+                        st.develop.edit = edit;
+                        app.set_point_selected(selected as i32);
+                        crate::panel::color::show_point(
+                            &app,
+                            &st.develop.edit.point_color,
+                        );
+                        app.set_status("".into());
+                    }
                     drop(st);
                     let status = app.get_status();
                     app.invoke_stop_placing();

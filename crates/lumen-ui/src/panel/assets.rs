@@ -2514,6 +2514,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             next.color = prev.color;
             next.curves = prev.curves;
             next.mixer = prev.mixer;
+            next.point_color = prev.point_color.clone();
             next.grading = prev.grading;
             next.tint = prev.tint;
             next.bw = prev.bw;

@@ -433,7 +433,7 @@ fn split_at(heights: &[usize]) -> usize {
 
 /// lumen-edit's section and part titles, which the sheet shows
 /// through `text`, marked here for the catalog.
-const _MARK_SECTIONS: [&str; 21] = [
+const _MARK_SECTIONS: [&str; 22] = [
     // Sync sheet: a section of the edit
     crate::marked::tr!("Light"),
     crate::marked::tr!("Display curve"),
@@ -444,6 +444,7 @@ const _MARK_SECTIONS: [&str; 21] = [
     crate::marked::tr!("Output sharpen"),
     crate::marked::tr!("Curves"),
     crate::marked::tr!("Color mixer"),
+    crate::marked::tr!("Point color"),
     crate::marked::tr!("Color"),
     crate::marked::tr!("Black and white"),
     crate::marked::tr!("Color grading"),

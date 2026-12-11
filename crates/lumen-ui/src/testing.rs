@@ -312,6 +312,7 @@ pub(crate) fn land_develop(
             learned,
             fills,
             settles: false,
+            proxy: false,
         },
     );
     app.get_status().to_string()

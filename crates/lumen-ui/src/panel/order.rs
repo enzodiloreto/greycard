@@ -81,6 +81,7 @@ pub(crate) const VIEWS: &[View] = &[
             "color",
             "curves",
             "mixer",
+            "point-color",
             "black-and-white",
             "grading",
             "tint",

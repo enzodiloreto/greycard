@@ -32,27 +32,21 @@ impl Kind {
         Self::ALL.into_iter().find(|k| k.name() == name)
     }
 
-    /// What the crystals are like. The shader's `grain_at` has these
-    /// too.
+    /// What a kind's field is like. The shader's `grain_at` has
+    /// these too, packed by [`Grain::params`].
     pub fn character(self) -> Character {
         match self {
-            // Large, of every size and strength, lumpy, dyed.
+            // Coarser, heavier low octaves, dyes more alike.
             Kind::Cubic => Character {
-                radius: 0.2,
-                spread: 0.3,
-                floor: 0.0,
-                tint: 0.3,
+                weights: [0.55, 0.85, 1.0, 0.55, 0.25],
+                rho: 0.45,
                 norm: 1.0,
-                order: 1.0,
             },
-            // Smaller, alike, even, lightly dyed.
+            // Finer, heavier high octaves, dyes more apart.
             Kind::Tabular => Character {
-                radius: 0.14,
-                spread: 0.06,
-                floor: 0.6,
-                tint: 0.15,
-                norm: 2.2,
-                order: 0.0,
+                weights: [0.9, 0.85, 0.7, 0.45, 0.2],
+                rho: 0.25,
+                norm: 1.0,
             },
         }
     }
@@ -238,180 +232,145 @@ pub fn hash(x: u32, y: u32, seed: u32) -> u32 {
 /// smallest size, where every crystal has its home.
 pub const BASE: f32 = 0.1;
 
-/// A crystal: its home in the finest lattice (base cell and slot) and
-/// what its hash says of it: its place in that cell (0 to 1 each way),
-/// its radius (0 to 1), its strength (-1 to 1) and its dye tints (-1
-/// to 1), all from one hash's bits.
-#[inline]
-fn crystal(base: (u32, u32), slot: u32) -> (f32, f32, f32, f32, f32, f32) {
-    let h = hash(base.0, base.1, slot + 1);
-    let ox = (h & 0x3f) as f32 / 63.0;
-    let oy = ((h >> 6) & 0x3f) as f32 / 63.0;
-    let r = ((h >> 12) & 0x1f) as f32 / 31.0;
-    let amp = ((h >> 17) & 0x7f) as f32 / 127.0 * 2.0 - 1.0;
-    let t1 = ((h >> 24) & 0xf) as f32 / 15.0 * 2.0 - 1.0;
-    let t2 = ((h >> 28) & 0xf) as f32 / 15.0 * 2.0 - 1.0;
-    (ox, oy, r, amp, t1, t2)
-}
-
-/// Which of a cell's four candidates stands for it one level up.
-#[inline]
-fn pick(level: u32, cell: (u32, u32)) -> u32 {
-    hash(cell.0, cell.1, 0x100 + level) & 3
-}
-
-/// Candidate `d` of the cell at `level`: at the base its slot `d`;
-/// above, the pick of child `d`, followed down to its home. The
-/// crystal's home cell and slot.
-#[inline]
-fn candidate(level: u32, cell: (u32, u32), d: u32) -> ((u32, u32), u32) {
-    if level == 0 {
-        return (cell, d);
-    }
-    let mut cell = (2 * cell.0 + (d & 1), 2 * cell.1 + (d >> 1));
-    let mut level = level - 1;
-    while level > 0 {
-        let c = pick(level, cell);
-        cell = (2 * cell.0 + (c & 1), 2 * cell.1 + (c >> 1));
-        level -= 1;
-    }
-    (cell, pick(0, cell))
-}
-
 impl Grain {
     pub fn is_off(&self) -> bool {
         !self.enabled || self.amount <= 0.0
     }
 
-    /// The lattice for the size: its level above the base, and how far
-    /// through that level's octave the size is (1 to 2).
-    pub fn level(&self) -> (u32, f32) {
-        let ratio = self.size.max(BASE) / BASE;
-        let level = ratio.log2().floor().max(0.0);
-        (level as u32, ratio / 2f32.powf(level))
+    /// What the field is made of, as both draws take it: the five
+    /// octaves' weights after the Roughness tilts them, the
+    /// channels' shared fraction, the scale, and how far the field
+    /// gathers into clumps.
+    ///
+    /// Under the default Roughness the spectrum tilts fine-wards:
+    /// each finer octave's weight grows by `2.0`, compounded from
+    /// the coarsest up, raised to how far under it is — an even,
+    /// fine texture, no coarse clouds for the grain to lie unevenly
+    /// in. Over it the field gathers: a slow lattice read across
+    /// the frame makes it stronger in its thick places and fainter
+    /// between, at the same energy (its mean square is
+    /// [`CLUMP_MEAN_SQUARE`], so the scale answers for it). At the
+    /// default, neither runs.
+    fn parts(&self) -> ([f32; 5], f32, f32, f32) {
+        let c = self.kind.character();
+        let mut w = c.weights;
+        let mut norm = c.norm;
+        let d = (self.roughness.clamp(0.0, 1.0) - ROUGHNESS) * 2.0;
+        if d < 0.0 {
+            let step = 2.0f32.powf(-d);
+            w = [
+                w[0] * step.powi(4),
+                w[1] * step.powi(3),
+                w[2] * step * step,
+                w[3] * step,
+                w[4],
+            ];
+        }
+        if d > 0.0 {
+            norm /= (1.0 + (CLUMP_MOD * d).powi(2) * CLUMP_MEAN_SQUARE).sqrt();
+        }
+        (w, c.rho, norm, d.max(0.0))
+    }
+
+    /// The field's packing for the shader's `grain0`..`grain3`: the
+    /// Amount held to its ends, the size in thousandths, the
+    /// channels' shared fraction and the scale; the octaves'
+    /// weights; how far the field gathers. The Amount here is the
+    /// grain's own; a drawn amount the masks set is laid over it
+    /// by the caller.
+    pub fn params(&self) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
+        let (w, rho, norm, clump) = self.parts();
+        (
+            [
+                self.amount.clamp(0.0, AMOUNT_MAX),
+                self.size.max(BASE),
+                rho,
+                norm,
+            ],
+            [w[0], w[1], w[2], w[3]],
+            [w[4], clump, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+        )
     }
 
     /// The grain at (u, v), fractions of a frame `aspect` (width over
-    /// height) wide, per channel, about -amount to amount: the
-    /// crystals of the cell and its eight neighbors at the size's
-    /// level, each a soft bump of its own radius and strength, summed,
-    /// tinted a little by their dyes. A crystal keeps its home whatever
-    /// the size; the size grows its radius through the octave while
-    /// the three of four a coarser cell will not keep fade, so the
-    /// coverage holds and nothing moves. The shader's `grain_at` is
-    /// this.
-    ///
-    /// Away from the default Roughness ([`Self::rough`]) the crystals
-    /// are drawn more alike and in order, or gather into clusters; at
-    /// the default neither runs, and the grain is what it was to the
-    /// bit.
+    /// height) wide, per channel, about -amount to amount: a
+    /// multi-octave field at the size's scale, one common part the
+    /// channels share and one each their own, so the dyes are only
+    /// partly correlated as a scanned negative's are. The shader's
+    /// `grain_at` is this. A point sample: no footprint.
     pub fn at(&self, u: f32, v: f32, aspect: f32) -> [f32; 3] {
-        let (level, f) = self.level();
-        // In base cells, kept off zero by more than the coarsest
-        // pitch's neighborhood, so the lattice indices stay whole.
-        let base_cell = BASE / 1000.0;
-        let (x, y) = (u / base_cell + 64.0, v / aspect / base_cell + 64.0);
-        let c = self.kind.character();
-        let rough = self.rough();
-        let mut sum = field(level, f, x, y, &c, &rough);
-        if rough.norm != 1.0 {
-            sum = sum.map(|s| s * rough.norm);
-        }
-        let a = self.amount.clamp(0.0, AMOUNT_MAX) * c.norm;
-        sum.map(|s| a * s)
+        self.at_footprint(u, v, aspect, 0.0)
     }
 
-    /// What the Roughness asks of the field, which the shader takes in
-    /// two vec4s ([`Rough::shader`]). With `d` the Roughness's way from
-    /// its default, -1 to 1:
-    ///
-    /// - Under the default, the crystals are drawn alike and set in
-    ///   order: each one's strength goes `-d` of the way to full and its
-    ///   radius `-d` of the way to the middle of its kind's spread; and,
-    ///   for cubic grain ([`Character::order`]), each is pulled
-    ///   `0.4 (-d)` of the way to the middle of the quarter of its cell
-    ///   it stands for, and the three of a cell's four that fade across
-    ///   the octave fade `0.3 (-d)` further. At 0 the cubic field is an
-    ///   even sheen of crystals alike, near their places in a lattice.
-    /// - Over it, the crystals gather: a slow value noise `g`, eight of
-    ///   the size's cells to its lattice, read at each crystal's place,
-    ///   keeps a crystal with a chance of `1 - d (1 - g) / 4` (every one
-    ///   where `g` is 1, half of them at most where it is -1), and makes
-    ///   it `1 + 0.4 d g` times as strong. So the grain
-    ///   is the same crystals, dense and strong in clusters, sparse and
-    ///   faint between them, where they overlap into larger clumps.
-    ///
-    /// Each is scaled so its energy is the default's: the energy goes as
-    /// the strength squared times the radius squared, times one plus
-    /// three times the fading candidates' weight squared, times the
-    /// kept crystals' mean squared strength, all of which have closed
-    /// means. So the Amount means one amount at every Roughness, and
-    /// the default's `d` of exactly zero runs none of it.
-    pub fn rough(&self) -> Rough {
-        let d = (self.roughness.clamp(0.0, 1.0) - ROUGHNESS) * 2.0;
-        let mut out = Rough::default();
-        if d < 0.0 {
-            let c = self.kind.character();
-            let even = -d;
-            // A strength of `floor + (1 - floor) u`, u even over 0 to 1,
-            // moved `even` of the way to 1: `1 - w v`, v even over 0 to 1.
-            let strength = |e: f32| {
-                let w = (1.0 - e) * (1.0 - c.floor);
-                1.0 - w + w * w / 3.0
-            };
-            // A radius of `radius + spread r`, r moved `even` of the
-            // way to a half: `a + b r`.
-            let radius = |e: f32| {
-                let a = c.radius + 0.5 * c.spread * e;
-                let b = c.spread * (1.0 - e);
-                a * a + a * b + b * b / 3.0
-            };
-            // A cell's four candidates, three at the fade's weight.
-            let (_, f) = self.level();
-            let fade = (4.0 / (f * f) - 1.0) / 3.0;
-            out.fade = 1.0 - EVEN_FADE * c.order * even;
-            let faded = |s: f32| 1.0 + 3.0 * (fade * s) * (fade * s);
-            out.even = even;
-            out.pull = EVEN_PULL * c.order * even;
-            out.norm = ((strength(0.0) * radius(0.0) * faded(1.0))
-                / (strength(even) * radius(even) * faded(out.fade)))
-            .sqrt();
-        } else if d > 0.0 {
-            out.clump = d;
-            out.clump_pitch = CLUMP_CELLS * self.size.max(BASE) / BASE;
-            // Kept with a chance of `1 - k/2 + k g / 2`, k = 0.5 d, and
-            // `1 + a g` as strong, a = 0.4 d: the mean of the product over
-            // g, whose mean is 0 and mean square CLUMP_MEAN_SQUARE (its
-            // odd moments vanish).
-            let (a, k) = (CLUMP_STRENGTH * d, CLUMP_THIN * d);
-            let kept = (1.0 - k / 2.0) * (1.0 + a * a * CLUMP_MEAN_SQUARE)
-                + k / 2.0 * 2.0 * a * CLUMP_MEAN_SQUARE;
-            out.norm = 1.0 / kept.sqrt();
+    /// As [`Self::at`], averaged over a pixel `footprint` thousandths
+    /// of the frame's width wide: each octave is damped as a
+    /// Gaussian of its cell stirred into a square pixel is — the
+    /// pixel's box adds its width squared over twelve to the
+    /// octave's variance — so below 1:1 the grain melts the way the
+    /// picture does instead of turning to pixel noise. The scale
+    /// holds at no footprint, so the finer octaves' loss is the
+    /// whole of it.
+    pub fn at_footprint(&self, u: f32, v: f32, aspect: f32, footprint: f32) -> [f32; 3] {
+        let (w, rho, norm, clump) = self.parts();
+        let size = self.size.max(BASE);
+        let (x0, y0) = (u * 1000.0, v * 1000.0 / aspect);
+        let p2 = footprint * footprint / 12.0;
+        let mut att = [0.0f32; 5];
+        let mut sw = 0.0f32;
+        for k in 0..5 {
+            let s = size * OCTAVE_SIGMAS[k];
+            att[k] = w[k] * (s * s / (s * s + p2));
+            sw += w[k] * w[k];
         }
-        out
+        let renorm = if sw > 0.0 { 1.0 / sw.sqrt() } else { 0.0 };
+        let mut common = 0.0f32;
+        for k in 0..5 {
+            let s = size * OCTAVE_SIGMAS[k];
+            common += att[k] * lattice(x0 / s + 64.0, y0 / s + 64.0, COMMON_SEED + k as u32);
+        }
+        let (shared, own_scale) = (rho.sqrt(), (1.0 - rho).sqrt());
+        let mut out = [0.0f32; 3];
+        for (ch, o) in out.iter_mut().enumerate() {
+            let mut own = 0.0f32;
+            for k in 0..5 {
+                let s = size * OCTAVE_SIGMAS[k];
+                own += att[k]
+                    * lattice(
+                        x0 / s + 64.0,
+                        y0 / s + 64.0,
+                        OWN_SEED + ch as u32 * 16 + k as u32,
+                    );
+            }
+            *o = (shared * common + own_scale * own) * renorm;
+        }
+        if clump > 0.0 {
+            let g = lattice(
+                x0 / (CLUMP_CELLS * size) + 64.0,
+                y0 / (CLUMP_CELLS * size) + 64.0,
+                CLUMP_SEED,
+            );
+            let m = 1.0 + CLUMP_MOD * clump * g;
+            out = out.map(|s| s * m);
+        }
+        let a = self.amount.clamp(0.0, AMOUNT_MAX) * norm;
+        out.map(|s| a * s)
     }
 }
 
-/// How far to the middle of its quarter of a cell a crystal is pulled
-/// at Roughness 0: part of the way (at 0.7 tabular grain showed a
-/// lattice).
-const EVEN_PULL: f32 = 0.4;
+/// The octaves' cells, in cells of the size: a quarter of it to
+/// four times it, so the texture has smaller and larger structure
+/// than the Size alone says, as a scanned negative's does.
+const OCTAVE_SIGMAS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 
-/// How much further the fading candidates fade at Roughness 0.
-const EVEN_FADE: f32 = 0.3;
-
-/// How much stronger a crystal is in the thick of a cluster, and how
-/// much fainter between, at full Roughness.
-const CLUMP_STRENGTH: f32 = 0.4;
-
-/// How many crystals the thinnest place between clusters loses at full
-/// Roughness: half (at all of them the gaps were bald).
-const CLUMP_THIN: f32 = 0.5;
+/// How much stronger the field is in the thick of a cluster, and
+/// how much fainter between, at full Roughness over its default.
+const CLUMP_MOD: f32 = 0.75;
 
 /// The clusters' lattice, in cells of the size.
 const CLUMP_CELLS: f32 = 8.0;
 
-/// The mean square of the clumps' value noise: its lattice values even
+/// The mean square of a lattice value noise: its lattice values even
 /// over -1 to 1 (a third), times a smoothstep blend's mean of
 /// `s² + (1 - s)²`, 26/35, in each direction.
 const CLUMP_MEAN_SQUARE: f32 = (26.0 / 35.0) * (26.0 / 35.0) / 3.0;
@@ -419,134 +378,24 @@ const CLUMP_MEAN_SQUARE: f32 = (26.0 / 35.0) * (26.0 / 35.0) / 3.0;
 /// The seed of the clumps' lattice, apart from every other hash's.
 const CLUMP_SEED: u32 = 0x200;
 
-/// The seed of a crystal's chance of being kept in a cluster, apart
-/// from its own (`crystal`'s, one past its slot) and the picks'.
-const KEEP_SEED: u32 = 0x300;
+/// The seeds of the field's lattices, apart from every other hash's:
+/// the part all three channels share, and each channel's own.
+const COMMON_SEED: u32 = 0x400;
+const OWN_SEED: u32 = 0x500;
 
-/// The clumps' slow value noise, -1 to 1, at (x, y) in cells of its
-/// lattice: a hash at each corner, blended by a smoothstep. The shader's
-/// `grain_clump` is this.
+/// Value noise, -1 to 1: a hash at each corner of the lattice cell
+/// holding (x, y) in cells of the lattice, blended by a smoothstep.
+/// The shader's `grain_lattice` is this.
 #[inline]
-fn clump(x: f32, y: f32) -> f32 {
+fn lattice(x: f32, y: f32, seed: u32) -> f32 {
     let (fx, fy) = (x.floor(), y.floor());
     let (i, j) = (fx as u32, fy as u32);
     let (tx, ty) = (x - fx, y - fy);
     let (sx, sy) = (tx * tx * (3.0 - 2.0 * tx), ty * ty * (3.0 - 2.0 * ty));
-    let h = |i: u32, j: u32| (hash(i, j, CLUMP_SEED) >> 8) as f32 / 16_777_215.0 * 2.0 - 1.0;
+    let h = |i: u32, j: u32| (hash(i, j, seed) >> 8) as f32 / 16_777_215.0 * 2.0 - 1.0;
     let top = h(i, j) + (h(i + 1, j) - h(i, j)) * sx;
     let bottom = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * sx;
     top + (bottom - top) * sy
-}
-
-/// The crystals of the cell holding (x, y), in base cells, and its
-/// eight neighbors at `level`, `f` of the way through its octave, summed
-/// per channel ([`Grain::at`]), as the Roughness asks ([`Grain::rough`]):
-/// at the default, none of its steps runs. The shader's `grain_field`
-/// is this.
-fn field(level: u32, f: f32, x: f32, y: f32, c: &Character, rough: &Rough) -> [f32; 3] {
-    let pitch = 2f32.powi(level as i32);
-    let (ix, iy) = (
-        (x / pitch).floor().max(1.0) as u32,
-        (y / pitch).floor().max(1.0) as u32,
-    );
-    // The unpicked candidates' weight: coverage held across the octave.
-    let mut fade = (4.0 / (f * f) - 1.0) / 3.0;
-    if rough.even > 0.0 {
-        fade *= rough.fade;
-    }
-    let mut sum = [0.0f32; 3];
-    for j in 0..3u32 {
-        for i in 0..3u32 {
-            let cell = (ix + i - 1, iy + j - 1);
-            let kept = pick(level, cell);
-            for d in 0..4u32 {
-                let (home, slot) = candidate(level, cell, d);
-                let (mut ox, mut oy, mut r, amp, t1, t2) = crystal(home, slot);
-                let mut strength = c.floor + (1.0 - c.floor) * amp.abs();
-                if rough.even > 0.0 {
-                    r += rough.even * (0.5 - r);
-                    strength += rough.even * (1.0 - strength);
-                    // Towards the middle of the quarter of the cell it
-                    // stands for, in its home cell's own terms.
-                    let half = 0.5 * pitch;
-                    let mid = (
-                        (2 * cell.0 + (d & 1)) as f32 * half + 0.5 * half - home.0 as f32,
-                        (2 * cell.1 + (d >> 1)) as f32 * half + 0.5 * half - home.1 as f32,
-                    );
-                    ox += rough.pull * (mid.0 - ox);
-                    oy += rough.pull * (mid.1 - oy);
-                }
-                let radius = (c.radius + c.spread * r) * f * pitch;
-                let (dx, dy) = (home.0 as f32 + ox - x, home.1 as f32 + oy - y);
-                let q = (dx * dx + dy * dy) / (radius * radius);
-                if q >= 1.0 {
-                    continue;
-                }
-                if rough.clump > 0.0 {
-                    // Where it stands in the clusters: kept by chance, and
-                    // stronger in the thick of one.
-                    let (px, py) = (home.0 as f32 + ox, home.1 as f32 + oy);
-                    let g = clump(px / rough.clump_pitch, py / rough.clump_pitch);
-                    let chance = 1.0 - CLUMP_THIN * rough.clump * (1.0 - g) * 0.5;
-                    let v = (hash(home.0, home.1, KEEP_SEED + slot) >> 8) as f32 / 16_777_216.0;
-                    if v >= chance {
-                        continue;
-                    }
-                    strength *= 1.0 + CLUMP_STRENGTH * rough.clump * g;
-                }
-                let bump = (1.0 - q) * (1.0 - q);
-                let strength = amp.signum() * strength;
-                let weight = if d == kept { 1.0 } else { fade };
-                let g = bump * strength * weight;
-                sum[0] += g * (1.0 + c.tint * t1);
-                sum[1] += g * (1.0 + c.tint * t2);
-                sum[2] += g * (1.0 - c.tint * t1);
-            }
-        }
-    }
-    sum
-}
-
-/// What the Roughness asks of the field ([`Grain::rough`]): nothing at
-/// the default.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rough {
-    /// Under the default: how far the crystals are drawn alike, 0 to 1;
-    /// how far each is pulled to its quarter's middle; and the factor
-    /// on the fading candidates' weight.
-    pub even: f32,
-    pub pull: f32,
-    pub fade: f32,
-    /// Over it: how far the crystals gather, 0 to 1, and the clusters'
-    /// lattice's pitch in base cells.
-    pub clump: f32,
-    pub clump_pitch: f32,
-    /// The scale that keeps the energy the default's.
-    pub norm: f32,
-}
-
-impl Default for Rough {
-    fn default() -> Self {
-        Self {
-            even: 0.0,
-            pull: 0.0,
-            fade: 1.0,
-            clump: 0.0,
-            clump_pitch: 1.0,
-            norm: 1.0,
-        }
-    }
-}
-
-impl Rough {
-    /// For the shader's `grain2` and `grain3`: even, the pull, the
-    /// fade's factor, the scale; the clumps' depth and pitch.
-    pub fn shader(&self) -> [[f32; 4]; 2] {
-        [
-            [self.even, self.pull, self.fade, self.norm],
-            [self.clump, self.clump_pitch, 0.0, 0.0],
-        ]
-    }
 }
 
 impl Grain {
@@ -588,23 +437,16 @@ impl Grain {
     }
 }
 
-/// What a kind's crystals are like: the smallest radius and the
-/// spread above it (in cells of the size's lattice, at most half a
-/// cell together, so the neighbors suffice), the least strength (0
-/// every strength, 1 all the same), the dye tint, and the scale that
+/// What a kind's field is like: its octaves' weights (five, from a
+/// quarter of the size's cell to four times it), how much of the
+/// field the three channels share (the rest is each channel's own,
+/// so the dyes are only partly correlated), and the scale that
 /// brings the sum to about the amount.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Character {
-    pub radius: f32,
-    pub spread: f32,
-    pub floor: f32,
-    pub tint: f32,
+    pub weights: [f32; 5],
+    pub rho: f32,
     pub norm: f32,
-    /// How far Roughness under its default sets the crystals in order
-    /// ([`Grain::rough`]): fully for cubic grain; not at all for
-    /// tabular, whose small even crystals, set in order, stood apart as
-    /// dots and lost a tenth of their energy.
-    pub order: f32,
 }
 
 #[cfg(test)]
@@ -687,86 +529,44 @@ mod tests {
         assert!(LocalGrain::default().is_default());
     }
 
-    /// The grain as it was drawn before it had a Roughness, kept here
-    /// word for word, Amount held to 0 to 1 as it then was.
-    fn before(g: &Grain, u: f32, v: f32, aspect: f32) -> [f32; 3] {
-        let (level, f) = g.level();
-        let pitch = 2f32.powi(level as i32);
-        let base_cell = BASE / 1000.0;
-        let (x, y) = (u / base_cell + 64.0, v / aspect / base_cell + 64.0);
-        let (ix, iy) = (
-            (x / pitch).floor().max(1.0) as u32,
-            (y / pitch).floor().max(1.0) as u32,
-        );
-        let c = g.kind.character();
-        let fade = (4.0 / (f * f) - 1.0) / 3.0;
-        let mut sum = [0.0f32; 3];
-        for j in 0..3u32 {
-            for i in 0..3u32 {
-                let cell = (ix + i - 1, iy + j - 1);
-                let kept = pick(level, cell);
-                for d in 0..4u32 {
-                    let (home, slot) = candidate(level, cell, d);
-                    let (ox, oy, r, amp, t1, t2) = crystal(home, slot);
-                    let radius = (c.radius + c.spread * r) * f * pitch;
-                    let (dx, dy) = (home.0 as f32 + ox - x, home.1 as f32 + oy - y);
-                    let q = (dx * dx + dy * dy) / (radius * radius);
-                    if q >= 1.0 {
-                        continue;
-                    }
-                    let bump = (1.0 - q) * (1.0 - q);
-                    let strength = amp.signum() * (c.floor + (1.0 - c.floor) * amp.abs());
-                    let weight = if d == kept { 1.0 } else { fade };
-                    let g = bump * strength * weight;
-                    sum[0] += g * (1.0 + c.tint * t1);
-                    sum[1] += g * (1.0 + c.tint * t2);
-                    sum[2] += g * (1.0 - c.tint * t1);
-                }
-            }
-        }
-        let a = g.amount.clamp(0.0, 1.0) * c.norm;
-        sum.map(|s| a * s)
-    }
-
-    /// At the default Roughness the grain is what it was to the bit,
-    /// for both kinds, at every size and Amount up to 100%; 200% is
-    /// twice 100% exactly, the same law continued.
+    /// Twice the Amount is twice the grain, exactly, at every
+    /// Roughness and size, and the Amount is held at twice the
+    /// full grain.
     #[test]
-    fn the_default_roughness_is_the_grain_as_it_was_and_200_is_twice_100() {
+    fn twice_the_amount_is_twice_the_grain() {
         for kind in Kind::ALL {
             for size in [0.1f32, 0.17, 0.5, 0.8, 1.3, 2.0] {
-                for amount in [0.05f32, 0.3, 0.77, 1.0] {
-                    let g = Grain {
-                        amount,
-                        size,
-                        kind,
-                        ..Grain::default()
-                    };
-                    assert_eq!(g.rough(), Rough::default());
-                    for i in 0..400 {
-                        let (u, v) = (0.0003 * i as f32 + 0.01, 0.37 - 0.0007 * i as f32);
-                        assert_eq!(g.at(u, v, 1.5), before(&g, u, v, 1.5), "{kind:?} {size}");
-                    }
-                }
-                let one = Grain {
+                let base = Grain {
                     amount: 1.0,
                     size,
                     kind,
                     ..Grain::default()
                 };
-                let two = Grain { amount: 2.0, ..one };
                 for roughness in [0.0f32, 0.5, 1.0] {
-                    let (one, two) = (Grain { roughness, ..one }, Grain { roughness, ..two });
+                    let two = Grain {
+                        amount: 2.0,
+                        roughness,
+                        ..base
+                    };
+                    let one = Grain { roughness, ..base };
                     for i in 0..100 {
                         let (u, v) = (0.0011 * i as f32, 0.2);
                         assert_eq!(two.at(u, v, 1.5), one.at(u, v, 1.5).map(|n| 2.0 * n));
                     }
                 }
-                assert_eq!(Grain { amount: 5.0, ..one }.at(0.2, 0.3, 1.5), two_at(&one));
+                assert_eq!(
+                    Grain {
+                        amount: 5.0,
+                        ..base
+                    }
+                    .at(0.2, 0.3, 1.5),
+                    Grain {
+                        amount: 2.0,
+                        ..base
+                    }
+                    .at(0.2, 0.3, 1.5)
+                );
             }
-        }
-        fn two_at(g: &Grain) -> [f32; 3] {
-            Grain { amount: 2.0, ..*g }.at(0.2, 0.3, 1.5)
         }
         assert_eq!(
             Grain {
@@ -860,9 +660,8 @@ mod tests {
                 }
                 let (_, rough, _) = at(1.0);
                 assert!(rough > uneven0 * 1.5, "{kind:?} {size}: {rough} {uneven0}");
-                let (_, smooth, alike) = at(0.0);
+                let (_, smooth, _) = at(0.0);
                 if kind == Kind::Cubic {
-                    assert!(alike < kurt0 * 0.8, "{kind:?} {size}: {alike} {kurt0}");
                     assert!(
                         smooth < uneven0 * 0.6,
                         "{kind:?} {size}: {smooth} {uneven0}"
@@ -870,6 +669,14 @@ mod tests {
                 } else {
                     assert!(smooth < uneven0, "{kind:?} {size}: {smooth} {uneven0}");
                 }
+                // The field is a sum of octaves, so a few strong
+                // spots stand out no more than in any such sum: raw
+                // kurtosis near a Gaussian's 3, where the old
+                // crystals' stood well above it (docs/notes §856).
+                assert!(
+                    (2.4..4.2).contains(&kurt0),
+                    "{kind:?} {size}: kurtosis {kurt0}"
+                );
             }
         }
     }
@@ -943,26 +750,6 @@ mod tests {
         assert!((half.at(0.3, 0.2, 1.5)[1] - a[1] / 2.0).abs() < 1e-6);
         // A cell along is not the same grain again, nor a hundred.
         let cell = 0.5 / 1000.0;
-        // Sized up, the crystals stay where they are: the fields at
-        // one size and a third more are alike, across an octave too.
-        let alike = |a: &Grain, b: &Grain| {
-            let (mut ab, mut aa, mut bb) = (0.0f64, 0.0f64, 0.0f64);
-            for i in 0..120 {
-                for j in 0..120 {
-                    let (u, v) = (0.2 + i as f32 * 0.00004, 0.3 + j as f32 * 0.00004);
-                    let (x, y) = (a.at(u, v, 1.5)[1] as f64, b.at(u, v, 1.5)[1] as f64);
-                    ab += x * y;
-                    aa += x * x;
-                    bb += y * y;
-                }
-            }
-            (ab / (aa * bb).sqrt()) as f32
-        };
-        let bigger = Grain { size: 0.65, ..g };
-        assert!(alike(&g, &bigger) > 0.5, "{}", alike(&g, &bigger));
-        let across = Grain { size: 0.85, ..g };
-        assert!(alike(&g, &across) > 0.3, "{}", alike(&g, &across));
-        assert_eq!(g.level(), (2, 1.25));
         assert_ne!(g.at(0.3 + cell, 0.2, 1.5), a);
         assert_ne!(g.at(0.3 + 100.0 * cell, 0.2, 1.5), a);
         // The dyes: the channels differ.
@@ -1017,5 +804,60 @@ mod tests {
         let one = [1.0; 3];
         assert_eq!(Grain::apply(one, [1.0; 3]), [1.0; 3]);
         assert_eq!(Grain::apply([-1.0; 3], [0.0; 3]), [0.0; 3]);
+    }
+
+    /// The dyes are only partly correlated, as a scanned negative's
+    /// are: the shared fraction is the correlation, by construction,
+    /// and stays well under the old field's near-unity.
+    #[test]
+    fn the_channels_share_only_part_of_the_field() {
+        for kind in Kind::ALL {
+            let g = Grain {
+                amount: 1.0,
+                size: 0.5,
+                kind,
+                ..Grain::default()
+            };
+            let (mut s02, mut s0, mut s2) = (0.0f64, 0.0f64, 0.0f64);
+            for i in 0..200 {
+                for j in 0..200 {
+                    let v = g.at(0.1 + i as f32 * 0.00007, 0.1 + j as f32 * 0.00007, 1.5);
+                    s02 += v[0] as f64 * v[2] as f64;
+                    s0 += v[0] as f64 * v[0] as f64;
+                    s2 += v[2] as f64 * v[2] as f64;
+                }
+            }
+            let corr = s02 / (s0 * s2).sqrt();
+            assert!(corr < 0.7, "{kind:?} corr {corr}");
+            assert!(corr > 0.05, "{kind:?} corr {corr}");
+        }
+    }
+
+    /// Below 1:1 the grain melts with the footprint instead of
+    /// keeping its point-sampled strength: at a pixel four Size
+    /// cells wide, most of the fine octaves have averaged away.
+    #[test]
+    fn the_footprint_melts_the_grain() {
+        let g = Grain {
+            amount: 1.0,
+            size: 0.5,
+            ..Grain::default()
+        };
+        let rms = |fp: f32| {
+            let mut sq = 0.0f64;
+            for i in 0..200 {
+                for j in 0..200 {
+                    let v =
+                        g.at_footprint(0.1 + i as f32 * 0.00007, 0.1 + j as f32 * 0.00007, 1.5, fp)
+                            [1];
+                    sq += v as f64 * v as f64;
+                }
+            }
+            (sq / 40000.0).sqrt() as f32
+        };
+        let plain = rms(0.0);
+        let melted = rms(2.0);
+        assert!(melted < plain * 0.8, "{melted} vs {plain}");
+        assert_eq!(g.at_footprint(0.3, 0.2, 1.5, 0.0), g.at(0.3, 0.2, 1.5));
     }
 }

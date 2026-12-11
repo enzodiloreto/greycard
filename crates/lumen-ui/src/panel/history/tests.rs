@@ -1514,6 +1514,7 @@ fn land(app: &App, state: &Rc<Shared>, sources: Vec<lumen_edit::retouch::Patch>)
             learned: crate::worker::LearnedReport::Off,
             fills: crate::worker::FillReport::default(),
             settles: false,
+            proxy: false,
         },
     );
 }

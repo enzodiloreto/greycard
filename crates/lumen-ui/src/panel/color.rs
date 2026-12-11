@@ -73,6 +73,24 @@ pub(crate) fn show_mixer_band(app: &App) {
     app.set_mixer_luminance(band_values(app.get_mixer_luminances())[band]);
 }
 
+/// The selected point color's shifts on the section's sliders, or
+/// the defaults a picked point starts from when there is none
+/// (§857). The selection is clamped to the list, as it is when the
+/// sliders are read back.
+pub(crate) fn show_point(app: &App, points: &[lumen_edit::PointColor]) {
+    app.set_point_count(points.len() as i32);
+    let selected = (app.get_point_selected().max(0) as usize).min(points.len().saturating_sub(1));
+    app.set_point_selected(selected as i32);
+    let d = lumen_edit::PointColor::default();
+    let p = points.get(selected).unwrap_or(&d);
+    app.set_point_hue_shift(p.hue_shift);
+    app.set_point_saturation(p.saturation);
+    app.set_point_luminance(p.luminance);
+    app.set_point_hue_range(p.hue_range);
+    app.set_point_chroma_range(p.chroma_range);
+    app.set_point_luma_range(p.luma_range);
+}
+
 /// The wheels' three values as the panel holds them.
 pub(crate) fn grade_values(model: ModelRc<f32>) -> [f32; 3] {
     let mut out = [0.0; 3];
@@ -1221,6 +1239,54 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, _worker: &Rc<Worker>) {
             app.set_mixer_saturations(band_model(&zero));
             app.set_mixer_luminances(band_model(&zero));
             show_mixer_band(&app);
+            app.invoke_view_changed();
+        });
+    }
+    // Point color (§857): the sliders are one picked color's
+    // shifts, the chosen point among the picture's; changing one
+    // writes it back into the edit as it stands, and the view
+    // redraws with the new values (no develop runs: the finish
+    // reads them).
+    {
+        let app_weak = app.as_weak();
+        let state = state.clone();
+        app.on_point_selected_changed(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let st = state.borrow();
+            show_point(&app, &st.develop.edit.point_color);
+        });
+    }
+    {
+        let app_weak = app.as_weak();
+        let state = state.clone();
+        app.on_point_changed(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let mut st = state.borrow_mut();
+            st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, None);
+            drop(st);
+            app.invoke_view_changed();
+        });
+    }
+    {
+        let app_weak = app.as_weak();
+        let state = state.clone();
+        app.on_point_delete(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let points = {
+                let mut st = state.borrow_mut();
+                let selected = app.get_point_selected().max(0) as usize;
+                if selected < st.develop.edit.point_color.len() {
+                    st.develop.edit.point_color.remove(selected);
+                }
+                st.develop.edit.point_color.clone()
+            };
+            show_point(&app, &points);
             app.invoke_view_changed();
         });
     }

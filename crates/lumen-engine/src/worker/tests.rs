@@ -402,6 +402,47 @@ fn develop_once(
     )
 }
 
+/// The binned proxy of a frame that bins: a quarter-size developed
+/// picture, marked proxy; none for a frame too small to bin, whose
+/// full develop is the stand-in (§859).
+#[test]
+fn a_frame_that_bins_gets_a_proxy_and_a_small_one_does_not() {
+    let big = Arc::new(aberrated_frame(6000, 4000));
+    let outcome = super::develop::develop_proxy(
+        &Input::Raw(big),
+        &Edit::default(),
+        0,
+        7,
+        None,
+        &crate::walk::NoHold,
+    )
+    .expect("a proxy");
+    let Outcome::Developed {
+        generation,
+        image,
+        proxy,
+        ..
+    } = outcome
+    else {
+        panic!("a proxy is a developed outcome");
+    };
+    assert_eq!(generation, 7);
+    assert!(proxy);
+    assert_eq!((image.width(), image.height()), (3000, 2000));
+    let small = Arc::new(aberrated_frame(512, 384));
+    assert!(
+        super::develop::develop_proxy(
+            &Input::Raw(small),
+            &Edit::default(),
+            0,
+            7,
+            None,
+            &crate::walk::NoHold,
+        )
+        .is_none()
+    );
+}
+
 /// `develop_job` on `frame` under `edit` with `gpu`, from `base`: the
 /// outcome and the picture.
 fn develop_with(
@@ -3070,6 +3111,7 @@ fn a_develop_without_its_model_says_what_was_left_out() {
         learned,
         fills,
         settles: false,
+        proxy: false,
     };
     assert!(left_out_of(&developed(LearnedReport::Off, FillReport::default()), None).is_empty());
     let model = lumen_ai::denoiser(lumen_edit::Learned::Fast.tier().unwrap()).unwrap();

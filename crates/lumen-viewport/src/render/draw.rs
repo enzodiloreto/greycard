@@ -254,6 +254,13 @@ struct Params {
     /// The texels the wide mean is read from its texture at
     /// ([`wide_mean::held_box`]).
     wide_box: [f32; 4],
+    /// Picked point colors (§857): per point [hue, chroma, luma,
+    /// hue_range], [chroma_range, luma_range, hue_shift, saturation],
+    /// [luminance, 0, 0, 0]; `points.x` the count.
+    pts_a: [[f32; 4]; 8],
+    pts_b: [[f32; 4]; 8],
+    pts_c: [[f32; 4]; 8],
+    points: [f32; 4],
 }
 
 impl Params {
@@ -278,7 +285,8 @@ impl Params {
                     || color
                     || self.bw[0] > 0.5
                     || self.tint[0] != 0.0
-                    || self.tint[1] != 0.0,
+                    || self.tint[1] != 0.0
+                    || self.points[0] > 0.5,
             )
             .with(Features::BW, self.bw[0] > 0.5)
             .with(Features::SHADE, masks || self.shaded > 0.5)
@@ -564,6 +572,17 @@ impl Renderer {
                 Some((g, base)) => (g, g.amount, base),
                 None => (v.grain, 0.0, 0.0),
             };
+        let (mut grain0, grain1, grain2, grain3) = grain.params();
+        grain0[0] = grain_amount;
+        let mut pts_a = [[0.0; 4]; 8];
+        let mut pts_b = [[0.0; 4]; 8];
+        let mut pts_c = [[0.0; 4]; 8];
+        for (i, p) in v.point_color.iter().take(8).enumerate() {
+            pts_a[i] = [p.hue, p.chroma, p.luma, p.hue_range];
+            pts_b[i] = [p.chroma_range, p.luma_range, p.hue_shift, p.saturation];
+            pts_c[i] = [p.luminance, 0.0, 0.0, 0.0];
+        }
+        let points = [v.point_color.len().min(8) as f32, 0.0, 0.0, 0.0];
         let params = Params {
             view: [tw as f32, th as f32],
             image,
@@ -644,17 +663,10 @@ impl Renderer {
             // The one field the export draws, the picture's or the
             // masks' alone (`finish::grain_drawn`), which the masks'
             // Amounts make stronger or weaker by the pixel.
-            grain0: {
-                let c = grain.kind.character();
-                let (level, f) = grain.level();
-                [grain_amount, level as f32, f, c.radius]
-            },
-            grain1: {
-                let c = grain.kind.character();
-                [c.spread, c.floor, c.tint, c.norm]
-            },
-            grain2: grain.rough().shader()[0],
-            grain3: grain.rough().shader()[1],
+            grain0,
+            grain1,
+            grain2,
+            grain3,
             canvas: [v.canvas[0], v.canvas[1], v.canvas[2], 1.0],
             bw: [
                 if v.bw.enabled { 1.0 } else { 0.0 },
@@ -751,6 +763,10 @@ impl Renderer {
             } else {
                 wide_mean::NOWHERE
             },
+            pts_a,
+            pts_b,
+            pts_c,
+            points,
         };
         // The output sharpen on the developed picture drawn whole: not
         // on the camera's JPEG, nor a compare view's tile.

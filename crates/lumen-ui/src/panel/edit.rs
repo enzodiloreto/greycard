@@ -765,6 +765,21 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
             .get_bw_strength()
             .clamp(0.0, lumen_edit::bw::STRENGTH_MAX),
     };
+    // Global only, like the bw above (§857): the selected picked
+    // color's shifts from the sliders, its center kept as it was
+    // picked. With no points the list stands as the base had it.
+    if target.is_none() && !edit.point_color.is_empty() {
+        let selected = (app.get_point_selected().max(0) as usize)
+            .min(edit.point_color.len().saturating_sub(1));
+        if let Some(p) = edit.point_color.get_mut(selected) {
+            p.hue_shift = app.get_point_hue_shift().clamp(-180.0, 180.0);
+            p.saturation = app.get_point_saturation().clamp(-1.0, 1.0);
+            p.luminance = app.get_point_luminance().clamp(-1.0, 1.0);
+            p.hue_range = app.get_point_hue_range().clamp(1.0, 180.0);
+            p.chroma_range = app.get_point_chroma_range().clamp(0.01, 0.4);
+            p.luma_range = app.get_point_luma_range().clamp(0.01, 1.0);
+        }
+    }
     // A picture's sliders are an offset, a raw's a light: the kind is
     // the open file's, by its name (`show_edit` sets it), never what the
     // last decode said, which is the last frame's until this one's
@@ -1143,6 +1158,7 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     app.set_mixer_saturations(band_model(&look.mixer.saturation));
     app.set_mixer_luminances(band_model(&look.mixer.luminance));
     show_mixer_band(app);
+    crate::panel::color::show_point(app, &edit.point_color);
     app.set_color_enabled(look.color.enabled);
     app.set_saturation(look.color.saturation);
     app.set_vibrance(look.color.vibrance);
@@ -1274,6 +1290,11 @@ pub(crate) const FOLDS: &[Fold] = &[
         App::set_collapsed_curves,
     ),
     ("mixer", App::get_collapsed_mixer, App::set_collapsed_mixer),
+    (
+        "point-color",
+        App::get_collapsed_point_color,
+        App::set_collapsed_point_color,
+    ),
     (
         "black-and-white",
         App::get_collapsed_bw,

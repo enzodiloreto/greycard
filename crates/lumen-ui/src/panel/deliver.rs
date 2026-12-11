@@ -54,6 +54,10 @@ pub(crate) struct Landed {
     /// textures (`Renderer::developed_size`): the picture's own size,
     /// which its texture's is not. None for a develop just landed.
     pub(crate) full: Option<(u32, u32)>,
+    /// A binned stand-in for the open's full develop (§859): drawn
+    /// where the camera's JPEG stood, at its quarter size over the
+    /// frame's full geometry; never the edit's picture at rest.
+    pub(crate) proxy: bool,
 }
 
 /// A tool's hint on the status line, remembered so that putting the
@@ -982,6 +986,7 @@ pub(crate) fn deliver(app: &App, outcome: Outcome) {
             learned,
             fills,
             settles,
+            proxy,
         } => {
             release_thumbnails();
             let mut st = state.borrow_mut();
@@ -993,6 +998,56 @@ pub(crate) fn deliver(app: &App, outcome: Outcome) {
                 // Culling takes the develop and not its planes: a mask's
                 // Detail asks again when the panel is back.
                 st.develop.planes_asked = Default::default();
+                return;
+            }
+            if proxy {
+                // The binned stand-in for this open's full develop
+                // (§859), at a fit view only: up where the camera's
+                // JPEG stood, and never the edit's picture at rest — no
+                // save is made from it, the Original does not land on
+                // it, and the busy word stays until the full develop
+                // of this generation lands.
+                let zoom = st.develop.zoom;
+                if zoom == 0.0 || zoom <= 1.0 {
+                    st.develop.shown_size = (image.width(), image.height());
+                    st.develop.shown_turn = st.current.map(|c| (c, turn % 4));
+                    st.develop.drawn_camera = st
+                        .develop
+                        .frame
+                        .as_ref()
+                        .and_then(|(f, _)| crate::panel::viewport::camera_of_frame(f));
+                    st.develop.drawn_focus = st
+                        .develop
+                        .frame
+                        .as_ref()
+                        .and_then(|(f, _)| crate::panel::viewport::focus_of_frame(f));
+                    st.develop.planes_wants = planes.as_ref().map(|p| p.wants).unwrap_or_default();
+                    st.develop.planes_asked = Default::default();
+                    let shown = (image.width(), image.height());
+                    st.develop.pending = Some(Landed {
+                        image,
+                        kind,
+                        guide,
+                        planes,
+                        white,
+                        generation,
+                        full: None,
+                        proxy: true,
+                    });
+                    remember_last_file(&mut st);
+                    app.set_status(
+                        format!(
+                            "{}; developing...",
+                            crate::placeholder::picture_words(
+                                shown,
+                                true,
+                                crate::cull::Origin::Edit
+                            )
+                        )
+                        .into(),
+                    );
+                    app.window().request_redraw();
+                }
                 return;
             }
             // The Original's own, or the edit's, which the Original
@@ -1319,6 +1374,7 @@ pub(crate) fn deliver(app: &App, outcome: Outcome) {
                 white,
                 generation,
                 full: None,
+                proxy: false,
             });
             remember_last_file(&mut st);
             app.set_busy(false);

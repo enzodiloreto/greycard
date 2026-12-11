@@ -866,3 +866,8 @@ in its section; the roadmap and the changelog only point at it.
 - [§852. An export gives way to a develop](notes/852-an-export-gives-way-to-a-develop.md) (2026-12-11)
 - [§853. Several frames encode at once](notes/853-several-frames-encode-at-once.md) (2026-12-11)
 - [§854. The finish on the card](notes/854-the-finish-on-the-card.md) (2026-12-11)
+- [§855. Toning after a grey look](notes/855-toning-after-a-grey-look.md) (2026-12-11)
+- [§856. Grain is a field, melted by the footprint](notes/856-grain-is-a-field-melted-by-the-footprint.md) (2026-12-11)
+- [§857. Colors picked in the picture, shifted where they lie](notes/857-colors-picked-in-the-picture-shifted-where-they-lie.md) (2026-12-11)
+- [§858. Dithered and grey exports finish on the card too](notes/858-dithered-and-grey-exports-finish-on-the-card-too.md) (2026-12-11)
+- [§859. The binned develop stands in while the full one runs](notes/859-the-binned-develop-stands-in-while-the-full-one-runs.md) (2026-12-11)

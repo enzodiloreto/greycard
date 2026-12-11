@@ -35,6 +35,9 @@ pub enum Section {
     OutputSharpen,
     Curves,
     Mixer,
+    /// Picked point colors: hue, saturation and luminance shifts
+    /// around colors chosen in the picture.
+    PointColor,
     Color,
     #[serde(rename = "black-and-white")]
     BlackWhite,
@@ -69,6 +72,7 @@ impl Section {
         Section::Color,
         Section::Curves,
         Section::Mixer,
+        Section::PointColor,
         Section::BlackWhite,
         Section::Grading,
         Section::Tint,
@@ -97,6 +101,7 @@ impl Section {
             Section::Sharpen => "sharpen",
             Section::Curves => "curves",
             Section::Mixer => "mixer",
+            Section::PointColor => "point-color",
             Section::Color => "color",
             Section::BlackWhite => "black-and-white",
             Section::Grading => "grading",
@@ -124,6 +129,7 @@ impl Section {
             Section::Sharpen => "Sharpen",
             Section::Curves => "Curves",
             Section::Mixer => "Color mixer",
+            Section::PointColor => "Point color",
             Section::Color => "Color",
             Section::BlackWhite => "Black and white",
             Section::Grading => "Color grading",
@@ -204,6 +210,7 @@ impl Section {
             Section::Sharpen => onto.sharpen = from.sharpen,
             Section::Curves => onto.curves = from.curves.clone(),
             Section::Mixer => onto.mixer = from.mixer,
+            Section::PointColor => onto.point_color = from.point_color.clone(),
             Section::Color => onto.color = from.color,
             Section::BlackWhite => onto.bw = from.bw,
             Section::Grading => onto.grading = from.grading,
@@ -270,6 +277,7 @@ impl Section {
             Section::Sharpen => a.sharpen == b.sharpen,
             Section::Curves => a.curves == b.curves,
             Section::Mixer => a.mixer == b.mixer,
+            Section::PointColor => a.point_color == b.point_color,
             Section::Color => a.color == b.color,
             Section::BlackWhite => a.bw == b.bw,
             Section::Grading => a.grading == b.grading,
@@ -1266,6 +1274,21 @@ impl Preset {
                             -1.0,
                             1.0,
                         );
+                    }
+                }
+                Section::PointColor => {
+                    if base.point_color.len() == onto.point_color.len() {
+                        for (b, o) in base.point_color.iter().zip(onto.point_color.iter_mut()) {
+                            o.hue = blend_hue(b.hue, o.hue, t);
+                            o.chroma = blend(b.chroma, o.chroma, t, 0.0, 0.4);
+                            o.luma = blend(b.luma, o.luma, t, 0.0, 1.0);
+                            o.hue_range = blend(b.hue_range, o.hue_range, t, 1.0, 180.0);
+                            o.chroma_range = blend(b.chroma_range, o.chroma_range, t, 0.01, 0.4);
+                            o.luma_range = blend(b.luma_range, o.luma_range, t, 0.01, 1.0);
+                            o.hue_shift = blend(b.hue_shift, o.hue_shift, t, -180.0, 180.0);
+                            o.saturation = blend(b.saturation, o.saturation, t, -1.0, 1.0);
+                            o.luminance = blend(b.luminance, o.luminance, t, -1.0, 1.0);
+                        }
                     }
                 }
                 Section::Color => {
@@ -3505,6 +3528,7 @@ mod tests {
                 Section::Look,
                 Section::WhiteBalance,
                 Section::DisplayCurve,
+                Section::PointColor,
                 Section::Tint,
                 Section::Noise,
                 Section::Sharpen,
@@ -3810,7 +3834,7 @@ mod tests {
             );
         }
         let on: Vec<_> = Section::ALL.iter().filter(|s| s.by_default()).collect();
-        assert_eq!(on.len(), 15);
+        assert_eq!(on.len(), 16);
         // A film preset is a look and a strength, so the look comes
         // across by default as the rest of the look does.
         assert!(on.contains(&&Section::Look));

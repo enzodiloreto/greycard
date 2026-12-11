@@ -48,6 +48,7 @@ struct Defaults {
     stroke: Value,
     patch: Value,
     patch_stroke: Value,
+    point: Value,
 }
 
 static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| Defaults {
@@ -59,6 +60,7 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| Defaults {
     stroke: full_value(&brush::Stroke::default()),
     patch: full_value(&retouch::Patch::default()),
     patch_stroke: full_value(&retouch::Stroke::default()),
+    point: full_value(&crate::PointColor::default()),
 });
 
 /// Where a component's shape is.
@@ -74,6 +76,7 @@ impl Defaults {
             "adjustments[].mask.components[].shape.strokes" => Some(&self.stroke),
             "retouch.patches" => Some(&self.patch),
             "retouch.patches[].more" => Some(&self.patch_stroke),
+            "point_color" => Some(&self.point),
             _ => None,
         }
     }

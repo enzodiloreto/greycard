@@ -1806,6 +1806,19 @@ pub(super) fn run(
                             lenses.as_deref(),
                             gpu.is_some(),
                         );
+                        // The binned proxy first, where the frame bins:
+                        // the fit view judges the edit on it while the
+                        // full develop runs (§859).
+                        if let Some(proxy) = super::develop::develop_proxy(
+                            opened,
+                            &edit,
+                            turn,
+                            generation,
+                            lenses.as_deref(),
+                            &superseded,
+                        ) {
+                            deliver(proxy);
+                        }
                         let (mut outcome, _) = develop_round(
                             opened,
                             &edit,

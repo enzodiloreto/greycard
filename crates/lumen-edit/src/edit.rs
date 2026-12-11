@@ -9,8 +9,8 @@ use lumen_core::develop::denoise::{DenoiseOptions, Strength};
 use crate::halation;
 use crate::{
     BlackWhite, Camera, Color, Curves, Demosaic, Detail, DisplayCurve, Geometry, Grading, Lens,
-    Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen, Result, Sharpen, Tint,
-    VERSION, WhiteBalance, grain, mask, migrate, retouch, vignette,
+    Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen, PointColor, Result,
+    Sharpen, Tint, VERSION, WhiteBalance, grain, mask, migrate, retouch, vignette,
 };
 
 /// A development, described.
@@ -57,6 +57,11 @@ pub struct Edit {
     pub curves: Curves,
     /// The color mixer, by hue band, on the scene after exposure.
     pub mixer: Mixer,
+    /// Colors picked from the picture and shifted where the picture
+    /// is near them, in the same Oklab pass, after the mixer (§857).
+    /// Left out of a sidecar while there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_color: Vec<PointColor>,
     /// Global vibrance and saturation, in the same pass as the mixer.
     #[serde(alias = "colour")]
     pub color: Color,
@@ -685,6 +690,7 @@ impl Default for Edit {
             output_sharpen: OutputSharpen::default(),
             curves: Curves::default(),
             mixer: Mixer::default(),
+            point_color: Vec::new(),
             color: Color::default(),
             bw: BlackWhite::default(),
             grading: Grading::default(),

@@ -46,10 +46,6 @@ What we mean to build, in no order within a theme.
       one toning curve: detected as not monochrome today, so it takes
       the color fit and can leak color where the set has no samples
       (issue 144, §665)
-- [ ] Toning under a monochrome look: the tint, grading, and color
-      curves run before the look table, so at full Strength a grey
-      look erases them; a stage after the table, or the look routed
-      through the black and white section (§665)
 - [ ] A per-frame contrast term in the camera match's fit, measured
       first with `--match-compare`: the offset and slope oracle puts the
       held-out ceiling at 0.0131 per channel and 0.0146 under AgX (§238)
@@ -359,41 +355,33 @@ What we mean to build, in no order within a theme.
 
 ### Develop tools and film
 
-- [ ] Grain rebuilt to be the best there is (the owner, 2026-11-29,
-      who saw light and dark dots, not crystals, at a high Amount and
-      Size). Measured against flat-field scans of four stocks: ours
-      is a sparse field of round signed bumps, a few to a cell,
-      added to the encoded value: excess kurtosis 1.8 to 5.8 where
-      film's is 0.1 to 0.6, channels correlated at 0.93 to 0.99
-      where film's are at 0.17 to 0.64, a tone weight that floors at
-      55% where film falls to 20 to 40%, and, apart from the look,
-      point-sampled below 1:1, so at 25% it keeps 2.8 times the
-      strength averaging gives and turns to pixel noise. No editor
-      has it right at every scale: darktable's and RawTherapee's are
-      one simplex noise through a paper curve, Spektrafilm has the
-      variance law and no texture. The design: a multi-scale
-      Gaussian field with a closed-form pixel-footprint filter,
-      through a mean-preserving level cut in a virtual negative's
-      coverage, three partly correlated layers; staged as field and
-      footprint, tone, color, controls, then a core shared with
-      Spektrafilm. Every edit with grain changes, so a process
-      step. Roughness keeps its field and gets a new meaning.
-      Wants a step-wedge scan or bracketed grey-card scans for the
-      tone curve and the Amount's scale. Report, figures, and
-      scripts in the captures of 2026-11-29, grain-research
+- [ ] Grain's tone, controls, and shared core, after the field
+      (§856): the field and footprint landed — a multi-scale
+      Gaussian field in three partly correlated layers, melted by
+      the pixel footprint at every zoom. Remaining, from the
+      2026-11-29 measurements (ours then: excess kurtosis 1.8 to
+      5.8 where film's is 0.1 to 0.6, channels correlated at 0.93
+      to 0.99 where film's are at 0.17 to 0.64, a tone weight
+      flooring at 55% where film falls to 20 to 40%): the tone
+      weight and the mean-preserving level cut in a virtual
+      negative's coverage; Roughness' final meaning among the
+      controls; and a core shared with Spektrafilm, which has the
+      variance law and no texture. Wants a step-wedge scan or
+      bracketed grey-card scans. Report, figures, and scripts in
+      the captures of 2026-11-29, grain-research
 - [ ] Black and white on a dim, noisy frame still mottles under a
       weight (§802): a wider mean that stops at edges on every level,
       an à-trous of two or three passes into the held texture, where
       the two-level mean tried bled lips into skin
 - [ ] A mask's Grain with its own Size and kind (§752)
-- [ ] Point color, as Lightroom's Color Mixer has it: a color picked
-      from the picture with a dropper, then its hue, saturation, and
-      luminance shifted, with the range it reaches set on each of the
-      three (how wide a hue, how saturated, how bright) and shown as
-      a mask while it is set; several points on one frame. Finer
-      than the mixer's eight bands: one skin tone or one sky without
-      its neighbors. A color-range mask does the picking already
-      (the owner, 2026-11-29)
+- [ ] Point color's remainder, after the points themselves
+      (§857): the reach shown as a mask while it is set; points
+      in a mask, with the look; and the section's header reset.
+      The points land as Lightroom's Color Mixer has them: a
+      color picked with the dropper, its hue, saturation, and
+      luminance shifted, the reach set on each of the three,
+      several points on one frame — one skin tone or one sky
+      without its neighbors (the owner, 2026-11-29)
 - [ ] White balance presets from the camera's own, where a maker
       note carries them (Canon, Nikon), under the fixed six (§636)
 - [ ] History said by the setting: a step for each setting touched,
@@ -685,26 +673,18 @@ What we mean to build, in no order within a theme.
       provider's shader compile, not cached across sessions); a tester
       with People masks pays it per picture the card is given back
       (issue 92, §611)
-- [ ] A proxy develop for the fit view, as a placeholder and not a
-      mode: 2x2 Bayer quads binned to one RGB pixel, shown only while
-      the full develop is pending and replaced by it when it lands, so
-      the fit view at rest is still the export (§90, §115). The
-      camera's JPEG now stands in for the switch (§134), for about
-      7 s at 102 MP and 1 s at 24 MP on an M5 (§479): showing it is a
-      judgment on those. §270 builds the reduced develop itself, for
-      the edited thumbnails
 - [ ] The survey's ends for NEF, ARW, RW2 and DNG (§324): the IFD
       chain, EXIF and maker note walked to where they end and read as
       the head, the DNG's directory at its end as the tail, so those
       bodies read kilobytes over a share where today they read whole;
       a size cut through a TIFF is never safe, since a zeroed gap can
       make rawler ask for gigabytes, which aborts and no guard catches
-- [ ] The export's finish on the GPU, past the plain frames it
-      takes today — 8-bit sRGB at full size within the texture
-      limit, identity geometry, halation off, no dither (§854):
-      tiles past the limit, and 16-bit, grey, dithered and
-      halation exports on the CPU, which remains the fallback
-      and the reference
+- [ ] The export's finish on the GPU, past the frames it takes
+      today — 8-bit sRGB at full size within the texture limit,
+      identity geometry, halation off (§854, dithered and grey
+      since §858): tiles past the limit, and 16-bit and halation
+      exports on the CPU, which remains the fallback and the
+      reference
 - [ ] One memory policy: the shelf budget, the focus stack, the
       denoiser's tiles, and the remove each size themselves, HDR and
       panorama check no room, and unified memory is told from

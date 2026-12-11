@@ -177,6 +177,9 @@ pub struct View {
     pub vignette: Vignette,
     pub grain: Grain,
     pub halation: lumen_edit::Halation,
+    /// Picked point colors (§857), applied after the mixer pass.
+    /// Global only: locals keep to the mixer of their masks.
+    pub point_color: Vec<lumen_edit::PointColor>,
     /// The unsharp mask on the finished picture, its radius in the
     /// window's pixels under 1:1 and the full-size picture's past it
     /// (`osharp`).
@@ -269,6 +272,7 @@ impl View {
             vignette: Vignette::default(),
             grain: Grain::default(),
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
             output_sharpen: OutputSharpen::default(),
             warn: Warn::default(),
             peaking: None,
@@ -297,6 +301,7 @@ impl View {
             vignette: edit.vignette,
             grain: edit.grain,
             halation: edit.halation,
+            point_color: lumen_edit::point_color::effective(&edit.point_color),
             output_sharpen: edit.output_sharpen,
             ..View::blank()
         }

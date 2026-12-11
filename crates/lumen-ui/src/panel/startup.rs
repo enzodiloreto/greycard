@@ -3073,6 +3073,7 @@ pub(crate) fn develop_view(app: &App, edit: &Edit, d: Drawn) -> View {
         vignette,
         grain,
         halation,
+        point_color,
         output_sharpen,
         ..
     } = View::with_look(edit);
@@ -3092,6 +3093,7 @@ pub(crate) fn develop_view(app: &App, edit: &Edit, d: Drawn) -> View {
         vignette,
         grain,
         halation,
+        point_color,
         output_sharpen,
         matrix: edit.geometry.matrix(),
         persp: edit.geometry.perspective(sw, sh),
@@ -3494,7 +3496,13 @@ pub(crate) fn land_pending(st: &mut State, app: &App) -> Landing {
         crate::panel::original::went_up(st, landed);
     }
     let loupe = st.culling.cull.is_some() || standing_in(st).is_some();
-    if !loupe && let Some(landed) = &pending {
+    // A proxy's size is the binned picture's, not the frame's (§859):
+    // the frame's own size stands until the full develop lands.
+    let proxy = pending.as_ref().is_some_and(|l| l.proxy);
+    if !loupe
+        && !proxy
+        && let Some(landed) = &pending
+    {
         let (w, h) = (landed.image.width(), landed.image.height());
         st.develop.source_size = (w, h);
         // A turn pressed since its delivery stands it on end again.

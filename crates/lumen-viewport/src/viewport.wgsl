@@ -279,6 +279,13 @@ struct Params {
     // The texels `wide_mean` is read at, lowest (xy) and highest (zw):
     // none while it does not hold this draw's (`wide_held`).
     wide_box: vec4<f32>,
+    // Picked point colors (§857): per point [hue, chroma, luma,
+    // hue_range], [chroma_range, luma_range, hue_shift, saturation],
+    // [luminance, 0, 0, 0]; points.x the count.
+    pts_a: array<vec4<f32>, 8>,
+    pts_b: array<vec4<f32>, 8>,
+    pts_c: array<vec4<f32>, 8>,
+    points: vec4<f32>,
 };
 
 // A local adjustment: its look's parameters as the global ones are
@@ -792,6 +799,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
     // #endif
     var c = vec3<f32>(dot(wm0, td), dot(wm1, td), dot(wm2, td)) * exp2(look.exposure);
+    // A monochrome table at any strength takes the global tint, the
+    // color curves' shading and the point curves after it instead of
+    // before, as `finish_pixel_display` does (§665): the masks' own
+    // stay before.
+    let toning_after = p.look.x > 0.0 && p.look_min.w > 0.5;
     // The pass only where it would change something, as
     // `oklab_pass_acts` in `finish.rs`: not for the switches alone.
     // #if OKLAB
@@ -809,7 +821,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     mixer_acts = (shifts || lum_acts) && look.mixer;
     lum_acts = lum_acts && look.mixer;
     let color_acts = look.color && (look.saturation != 0.0 || look.vibrance != 0.0);
-    if (mixer_acts || color_acts || look.bw || length(look.tint) > 0.0) {
+    var pre_tint = look.tint;
+    if (toning_after) {
+        pre_tint = look.tint - p.tint.xy;
+    }
+    if (mixer_acts || color_acts || look.bw || length(pre_tint) > 0.0) {
         // The mixer and the black and white read their hue from the
         // source's mean a and b about this pixel, brought to this
         // exposure: Oklab's a and b scale with the cube root of a gain.
@@ -861,7 +877,12 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             ab = m * exp2(look.exposure / 3.0);
             wide = wd * exp2(look.exposure / 3.0);
         }
-        c = mix_color(c, look, ab, wide, by_mean, bands);
+        var pre_look = look;
+        pre_look.tint = pre_tint;
+        c = mix_color(c, pre_look, ab, wide, by_mean, bands);
+    }
+    if (p.points.x > 0.5) {
+        c = point_color(c);
     }
     // #endif
     // The guide is the scene's, before any exposure, as `local_ab`
@@ -915,7 +936,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (p.cubic.w > 1.5 && p.cubic.w < 2.5) {
         return vec4<f32>(curves_in, scope_weight(count, weights));
     }
-    let curved = curve(curves_in, count, weights);
+    let curved = select(curve(curves_in, count, weights), locals_curved(curves_in, count, weights), toning_after);
     // Tapped past every point curve: what the color curves read their
     // lightness from.
     if (p.cubic.w > 3.5) {
@@ -924,7 +945,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     c = decode(curved);
     // #if SHADE
     if (look.shaded) {
-        c = shade(c, count, weights);
+        c = shade(c, count, weights, !toning_after);
     }
     // #endif
     // The look table, last before the output transform, as
@@ -943,6 +964,24 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // #if AGX
         }
         // #endif
+    }
+    // The global toning kept back from before the table, now put on
+    // the grey result: the point curves on the encoded value, the
+    // color curves' shading, the tint in Oklab, as they ran before.
+    if (toning_after) {
+        let post_in = encode(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
+        c = decode(curve_global(post_in));
+        if (p.shaded > 0.5) {
+            c = shade(c, 0u, weights, true);
+        }
+        if (length(p.tint.xy) > 0.0) {
+            var post_look = look;
+            post_look.mixer = false;
+            post_look.color = false;
+            post_look.bw = false;
+            post_look.tint = p.tint.xy;
+            c = mix_color(c, post_look, vec2<f32>(0.0), vec3<f32>(0.0), false, false);
+        }
     }
     // #endif
     // The vignette on the picture as shown, as `finish_pixel_display`
@@ -1172,115 +1211,67 @@ fn grain_hash(x: u32, y: u32, seed: u32) -> u32 {
     return h;
 }
 
-// Which of a cell's four candidates stands for it one level up.
-fn grain_pick(level: u32, cell: vec2<u32>) -> u32 {
-    return grain_hash(cell.x, cell.y, 0x100u + level) & 3u;
-}
-
-// The clumps' slow value noise, -1 to 1, at a place in cells of its
-// lattice, as `clump` in `grain.rs` has it.
-fn grain_clump(at: vec2<f32>) -> f32 {
+// Value noise on a hashed lattice, -1 to 1, at a place in cells of
+// its lattice: `lattice` in `grain.rs` has it, with `seed` choosing
+// the layer.
+fn grain_lattice(at: vec2<f32>, seed: u32) -> f32 {
     let c = floor(at);
     let i = u32(c.x);
     let j = u32(c.y);
     let t = at - c;
     let s = t * t * (3.0 - 2.0 * t);
-    let h00 = f32(grain_hash(i, j, 0x200u) >> 8u) / 16777215.0 * 2.0 - 1.0;
-    let h10 = f32(grain_hash(i + 1u, j, 0x200u) >> 8u) / 16777215.0 * 2.0 - 1.0;
-    let h01 = f32(grain_hash(i, j + 1u, 0x200u) >> 8u) / 16777215.0 * 2.0 - 1.0;
-    let h11 = f32(grain_hash(i + 1u, j + 1u, 0x200u) >> 8u) / 16777215.0 * 2.0 - 1.0;
+    let h00 = f32(grain_hash(i, j, seed) >> 8u) / 16777215.0 * 2.0 - 1.0;
+    let h10 = f32(grain_hash(i + 1u, j, seed) >> 8u) / 16777215.0 * 2.0 - 1.0;
+    let h01 = f32(grain_hash(i, j + 1u, seed) >> 8u) / 16777215.0 * 2.0 - 1.0;
+    let h11 = f32(grain_hash(i + 1u, j + 1u, seed) >> 8u) / 16777215.0 * 2.0 - 1.0;
     let top = h00 + (h10 - h00) * s.x;
     let bottom = h01 + (h11 - h01) * s.x;
     return top + (bottom - top) * s.y;
 }
 
-// The grain at a place in the frame, as `Grain::at` has it: the field
-// at the size, and away from the default Roughness drawn more alike, or
-// gathered into clumps with a coarser field mixed in.
+// The grain at a place in the frame, as `Grain::at_footprint` in
+// `grain.rs` has it: five octaves of value noise about the Size, the
+// channels sharing a common field in the part `rho` (in `grain0.z`)
+// says, and each octave faded by how much of it one target pixel
+// covers, so the grain melts instead of aliasing below 1:1.
 fn grain_at(uv: vec2<f32>, aspect: f32) -> vec3<f32> {
-    let base_cell = 0.1 / 1000.0;
-    let x = uv.x / base_cell + 64.0;
-    let y = uv.y / aspect / base_cell + 64.0;
-    var sum = grain_field(u32(p.grain0.y), p.grain0.z, x, y);
-    if (p.grain2.w != 1.0) {
-        sum = sum * p.grain2.w;
+    let size = max(p.grain0.y, 0.1);
+    let fp = 1000.0 / (max(p.zoom, 0.0001) * max(p.frame_size.x, 1.0));
+    let x0 = uv.x * 1000.0;
+    let y0 = uv.y * 1000.0 / aspect;
+    let w = array<f32, 5>(p.grain1.x, p.grain1.y, p.grain1.z, p.grain1.w, p.grain2.x);
+    let sig = array<f32, 5>(0.25, 0.5, 1.0, 2.0, 4.0);
+    let p2 = fp * fp / 12.0;
+    var att = array<f32, 5>();
+    var sw = 0.0;
+    for (var k = 0u; k < 5u; k = k + 1u) {
+        let s = size * sig[k];
+        att[k] = w[k] * (s * s / (s * s + p2));
+        sw = sw + w[k] * w[k];
     }
-    return clamp(p.grain0.x, 0.0, 2.0) * p.grain1.w * sum;
-}
-
-// The crystals of the cell holding (x, y), in base cells, and its eight
-// neighbors at `level`, `f` of the way through its octave, as the
-// Roughness asks (`grain2`, `grain3`): `field` in `grain.rs`.
-fn grain_field(level: u32, f: f32, x: f32, y: f32) -> vec3<f32> {
-    let even = p.grain2.x;
-    let clumped = p.grain3.x;
-    let pitch = f32(1u << level);
-    let ix = u32(max(floor(x / pitch), 1.0));
-    let iy = u32(max(floor(y / pitch), 1.0));
-    var fade = (4.0 / (f * f) - 1.0) / 3.0;
-    if (even > 0.0) {
-        fade = fade * p.grain2.z;
+    let renorm = select(0.0, 1.0 / sqrt(sw), sw > 0.0);
+    var joint = 0.0;
+    for (var k = 0u; k < 5u; k = k + 1u) {
+        let s = size * sig[k];
+        joint = joint + att[k] * grain_lattice(vec2<f32>(x0 / s + 64.0, y0 / s + 64.0), 0x400u + k);
     }
-    var sum = vec3<f32>(0.0);
-    for (var j = 0u; j < 3u; j = j + 1u) {
-        for (var i = 0u; i < 3u; i = i + 1u) {
-            let cell = vec2<u32>(ix + i - 1u, iy + j - 1u);
-            let kept = grain_pick(level, cell);
-            for (var d = 0u; d < 4u; d = d + 1u) {
-                // The candidate's home, followed down the levels.
-                var home = cell;
-                var slot = d;
-                if (level > 0u) {
-                    home = vec2<u32>(2u * cell.x + (d & 1u), 2u * cell.y + (d >> 1u));
-                    var l = level - 1u;
-                    for (; l > 0u; l = l - 1u) {
-                        let c = grain_pick(l, home);
-                        home = vec2<u32>(2u * home.x + (c & 1u), 2u * home.y + (c >> 1u));
-                    }
-                    slot = grain_pick(0u, home);
-                }
-                let h = grain_hash(home.x, home.y, slot + 1u);
-                var ox = f32(h & 0x3fu) / 63.0;
-                var oy = f32((h >> 6u) & 0x3fu) / 63.0;
-                var r = f32((h >> 12u) & 0x1fu) / 31.0;
-                let amp = f32((h >> 17u) & 0x7fu) / 127.0 * 2.0 - 1.0;
-                let t1 = f32((h >> 24u) & 0xfu) / 15.0 * 2.0 - 1.0;
-                let t2 = f32((h >> 28u) & 0xfu) / 15.0 * 2.0 - 1.0;
-                var strength = p.grain1.y + (1.0 - p.grain1.y) * abs(amp);
-                if (even > 0.0) {
-                    r = r + even * (0.5 - r);
-                    strength = strength + even * (1.0 - strength);
-                    // Towards the middle of the quarter of the cell it
-                    // stands for, in its home cell's own terms.
-                    let half = 0.5 * pitch;
-                    let mx = f32(2u * cell.x + (d & 1u)) * half + 0.5 * half - f32(home.x);
-                    let my = f32(2u * cell.y + (d >> 1u)) * half + 0.5 * half - f32(home.y);
-                    ox = ox + p.grain2.y * (mx - ox);
-                    oy = oy + p.grain2.y * (my - oy);
-                }
-                let radius = (p.grain0.w + p.grain1.x * r) * f * pitch;
-                let dx = f32(home.x) + ox - x;
-                let dy = f32(home.y) + oy - y;
-                let q = (dx * dx + dy * dy) / (radius * radius);
-                if (q >= 1.0) { continue; }
-                if (clumped > 0.0) {
-                    // Where it stands in the clusters: kept by chance,
-                    // and stronger in the thick of one.
-                    let at = vec2<f32>(f32(home.x) + ox, f32(home.y) + oy) / p.grain3.y;
-                    let g = grain_clump(at);
-                    let chance = 1.0 - 0.5 * clumped * (1.0 - g) * 0.5;
-                    let v = f32(grain_hash(home.x, home.y, 0x300u + slot) >> 8u) / 16777216.0;
-                    if (v >= chance) { continue; }
-                    strength = strength * (1.0 + 0.4 * clumped * g);
-                }
-                let bump = (1.0 - q) * (1.0 - q);
-                let weight = select(fade, 1.0, d == kept);
-                let g = bump * (sign(amp) * strength) * weight;
-                sum = sum + g * vec3<f32>(1.0 + p.grain1.z * t1, 1.0 + p.grain1.z * t2, 1.0 - p.grain1.z * t1);
-            }
+    let shr = sqrt(p.grain0.z);
+    let own_scale = sqrt(1.0 - p.grain0.z);
+    var out = vec3<f32>(0.0);
+    for (var ch = 0u; ch < 3u; ch = ch + 1u) {
+        var own = 0.0;
+        for (var k = 0u; k < 5u; k = k + 1u) {
+            let s = size * sig[k];
+            own = own + att[k] * grain_lattice(vec2<f32>(x0 / s + 64.0, y0 / s + 64.0), 0x500u + ch * 16u + k);
         }
+        let v = (shr * joint + own_scale * own) * renorm;
+        if (ch == 0u) { out.x = v; } else if (ch == 1u) { out.y = v; } else { out.z = v; }
     }
-    return sum;
+    if (p.grain2.y > 0.0) {
+        let g = grain_lattice(vec2<f32>(x0 / (8.0 * size) + 64.0, y0 / (8.0 * size) + 64.0), 0x200u);
+        out = out * (1.0 + 0.75 * p.grain2.y * g);
+    }
+    return clamp(p.grain0.x, 0.0, 2.0) * p.grain0.w * out;
 }
 
 // The tonal weighting: peaks at 0.6, in the midtones and upper
@@ -2246,6 +2237,55 @@ fn color_scale(chroma: f32, hue_degrees: f32, look: Look) -> f32 {
     return sat_scale * vib_scale;
 }
 
+// Picked point colors, as `point_with` in `finish.rs`: the shifts
+// of every point whose ranges the pixel's own Oklab sits inside,
+// weighted by the same falloffs and the chroma confidence, turned
+// by the same k-scale-and-rotate arithmetic as `mix_color`.
+fn point_falloff(x: f32) -> f32 {
+    let t = clamp(x, 0.0, 1.0);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+fn point_color(c: vec3<f32>) -> vec3<f32> {
+    let lms = signed_cbrt(vec3<f32>(dot(p.ok_in0.xyz, c), dot(p.ok_in1.xyz, c), dot(p.ok_in2.xyz, c)));
+    let lab = LMS_TO_LAB * lms;
+    let chroma = length(lab.yz);
+    let hue = hue_of(lab.yz);
+    let trust = smoothstep(0.0, CHROMA_FULL, chroma);
+    var shift = 0.0;
+    var sat = 0.0;
+    var lum = 0.0;
+    let n = u32(p.points.x);
+    for (var i = 0u; i < n; i = i + 1u) {
+        let a = p.pts_a[i];
+        let b = p.pts_b[i];
+        var dh = abs(hue - a.x);
+        dh = min(dh, 360.0 - dh);
+        let w = point_falloff(dh / max(a.w, 1e-6))
+            * point_falloff(abs(chroma - a.y) / max(b.x, 1e-6))
+            * point_falloff(abs(lab.x - a.z) / max(b.y, 1e-6))
+            * trust;
+        shift += w * b.z;
+        sat += w * b.w;
+        lum += w * p.pts_c[i].x;
+    }
+    let light = exp2(lum / 3.0);
+    let k = select(max(1.0 + sat, 0.0) * light, 0.0, chroma <= 0.0);
+    var ab2 = lab.yz * k;
+    if (shift != 0.0) {
+        let r = radians(shift);
+        let cs = cos(r);
+        let sn = sin(r);
+        ab2 = vec2<f32>(ab2.x * cs - ab2.y * sn, ab2.x * sn + ab2.y * cs);
+    }
+    let lab2 = vec3<f32>(lab.x * light, ab2);
+    let lms2 = LAB_TO_LMS * lab2;
+    let lin = lms2 * lms2 * lms2;
+    let out = vec3<f32>(dot(p.ok_out0.xyz, lin), dot(p.ok_out1.xyz, lin), dot(p.ok_out2.xyz, lin));
+    let top = max(max(abs(out.x), abs(out.y)), abs(out.z));
+    return select(out, vec3<f32>(0.0), abs(out) < vec3<f32>(RESIDUE * top));
+}
+
 // `SHADE_BLACK` and `SHADE_LIGHT` in `finish.rs`: the light the color
 // shifts read as black, and from which they read it as it is.
 const SHADE_BLACK: f32 = 2e-6;
@@ -2254,28 +2294,28 @@ const SHADE_LIGHT: f32 = 4e-6;
 // The color curves, as `shade` in `finish.rs`: to Oklab, a and b
 // shifted by the global table at the lightness and each local's by
 // its weight, back.
-fn shade(c_in: vec3<f32>, count: u32, weights: array<f32, 16>) -> vec3<f32> {
+fn shade(c_in: vec3<f32>, count: u32, weights: array<f32, 16>, global: bool) -> vec3<f32> {
     // Under `SHADE_LIGHT` the shift is read on the light faded to black
     // and its change added to the pixel as it is, as `shade_by` does:
     // the cube root's slope at zero would make a rounding's residue a
     // cast.
     let top = max(c_in.x, max(c_in.y, c_in.z));
     if (top >= SHADE_LIGHT) {
-        return shade_full(c_in, count, weights);
+        return shade_full(c_in, count, weights, global);
     }
     let t = clamp((top - SHADE_BLACK) / (SHADE_LIGHT - SHADE_BLACK), 0.0, 1.0);
     let g = t * (2.0 - t);
     let read = c_in * (g * g * g);
-    return c_in - read + shade_full(read, count, weights);
+    return c_in - read + shade_full(read, count, weights, global);
 }
 
-fn shade_full(c: vec3<f32>, count: u32, weights: array<f32, 16>) -> vec3<f32> {
+fn shade_full(c: vec3<f32>, count: u32, weights: array<f32, 16>, global: bool) -> vec3<f32> {
     let lms = signed_cbrt(vec3<f32>(dot(p.ok_in0.xyz, c), dot(p.ok_in1.xyz, c), dot(p.ok_in2.xyz, c)));
     let lab = LMS_TO_LAB * lms;
     let v = clamp(lab.x, 0.0, 1.0) * 255.0;
     let i = min(u32(v), 254u);
     let f = v - f32(i);
-    var shift = mix(curves[256u + i].xy, curves[257u + i].xy, f);
+    var shift = select(vec2<f32>(0.0), mix(curves[256u + i].xy, curves[257u + i].xy, f), global);
     // #if MASKS
     for (var k = 0u; k < count; k = k + 1u) {
         let w = weights[k] * f32(locals[k].enabled) * locals[k].tone.y;
@@ -2541,6 +2581,17 @@ fn locals_curved(e: vec3<f32>, count: u32, weights: array<f32, 16>) -> vec3<f32>
 // through the global table, linearly between entries.
 fn curve(e: vec3<f32>, count: u32, weights: array<f32, 16>) -> vec3<f32> {
     let v = locals_curved(e, count, weights) * 255.0;
+    let i = min(vec3<u32>(v), vec3<u32>(254u));
+    let f = v - vec3<f32>(i);
+    let a = vec3<f32>(curves[i.x].x, curves[i.y].y, curves[i.z].z);
+    let b = vec3<f32>(curves[i.x + 1u].x, curves[i.y + 1u].y, curves[i.z + 1u].z);
+    return a + f * (b - a);
+}
+
+// The global table alone, linearly between entries: the point
+// curves held back past a monochrome look table.
+fn curve_global(e: vec3<f32>) -> vec3<f32> {
+    let v = e * 255.0;
     let i = min(vec3<u32>(v), vec3<u32>(254u));
     let f = v - vec3<f32>(i);
     let a = vec3<f32>(curves[i.x].x, curves[i.y].y, curves[i.z].z);

@@ -19,7 +19,7 @@ import { AdjustmentsList, AdjustmentsSection } from "panel/mask.slint";
 import { CameraSection, LookSection } from "panel/assets.slint";
 import { PresetsSection, PresetWords } from "panel/presets.slint";
 export { PresetWords }
-import { WhiteBalanceSection, ColorSection, MixerSection, BlackWhiteSection, GradingSection, TintSection } from "panel/color.slint";
+import { WhiteBalanceSection, ColorSection, MixerSection, PointColorSection, BlackWhiteSection, GradingSection, TintSection } from "panel/color.slint";
 import { CurvesSection } from "panel/curve.slint";
 import { LightSection, NoiseSection, DetailSection, OutputSharpenSection, SharpenSection, VignetteSection, GrainSection, DemosaicSection } from "panel/edit.slint";
 export { DetailWords, NoiseWords } from "panel/edit.slint";
@@ -1582,6 +1582,7 @@ export component App inherits Window {
     in-out property <bool> collapsed-light: false;
     in-out property <bool> collapsed-curves: false;
     in-out property <bool> collapsed-mixer: false;
+    in-out property <bool> collapsed-point-color: false;
     in-out property <bool> collapsed-color: false;
     in-out property <bool> collapsed-bw: false;
     in-out property <bool> collapsed-grading: false;
@@ -2176,6 +2177,17 @@ export component App inherits Window {
     callback mixer-band-changed();
     callback mixer-changed();
     callback mixer-reset();
+    in-out property <int> point-count: 0;
+    in-out property <int> point-selected: 0;
+    in-out property <float> point-hue-shift: 0;
+    in-out property <float> point-saturation: 0;
+    in-out property <float> point-luminance: 0;
+    in-out property <float> point-hue-range: 40;
+    in-out property <float> point-chroma-range: 0.12;
+    in-out property <float> point-luma-range: 0.35;
+    callback point-changed();
+    callback point-selected-changed();
+    callback point-delete();
     // Black and white: off by default, the eight bands' weights, the
     // chosen band on the slider, and which contrast filter the
     // weights are (0 None; -1 for a set of weights that is no
@@ -5327,6 +5339,34 @@ export component App inherits Window {
                                     mixer-reset => { root.mixer-reset(); }
                                     bw-enabled <=> root.bw-enabled;
                                     target <=> root.target;
+                                    view-changed => { root.view-changed(); }
+                                }
+                                // Global only: picked colors are the
+                                // picture's, like the black and white
+                                // below, so this one is not offered on
+                                // the Masks tab.
+                                if section == "point-color" && root.shown-tab == "Develop": PointColorSection {
+                                    reorderable: develop-stack.movable;
+                                    reorder-started => { develop-stack.start(i); }
+                                    reorder-moved(x, y) => { develop-stack.move(x, y); }
+                                    reorder-ended(commit) => { return develop-stack.end(commit); }
+                                    one-of-panel: !root.grid-open;
+                                    collapsed-point-color <=> root.collapsed-point-color;
+                                    opened-alone => { root.alone-with-masks(); }
+                                    picking <=> root.picking;
+                                    pick-started(a) => { root.pick-started(a); }
+                                    target-name <=> root.target-name;
+                                    point-count <=> root.point-count;
+                                    point-selected <=> root.point-selected;
+                                    point-hue-shift <=> root.point-hue-shift;
+                                    point-saturation <=> root.point-saturation;
+                                    point-luminance <=> root.point-luminance;
+                                    point-hue-range <=> root.point-hue-range;
+                                    point-chroma-range <=> root.point-chroma-range;
+                                    point-luma-range <=> root.point-luma-range;
+                                    point-changed => { root.point-changed(); }
+                                    point-selected-changed => { root.point-selected-changed(); }
+                                    point-delete => { root.point-delete(); }
                                     view-changed => { root.view-changed(); }
                                 }
                                 // Global only: a mask carries a look, and a

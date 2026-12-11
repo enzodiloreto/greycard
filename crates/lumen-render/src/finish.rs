@@ -91,6 +91,9 @@ pub struct Baked {
     /// Global only: optical highlight halation applied in display-linear
     /// working RGB right before grain and output encoding.
     pub halation: lumen_edit::Halation,
+    /// Global only: picked point colors, applied after the mixer
+    /// pass over the working picture.
+    pub point_color: Vec<lumen_edit::PointColor>,
 }
 
 /// What the finish is handed. A raw's develop is a scene, which the
@@ -374,6 +377,7 @@ impl Baked {
             vignette_shown: false,
             grain: look.grain.acting(),
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         }
     }
 
@@ -392,6 +396,7 @@ impl Baked {
             vignette_shown: edit.vignette.on_display(),
             grain: edit.grain.acting(),
             halation: edit.halation,
+            point_color: lumen_edit::point_color::effective(&edit.point_color),
             ..Self::of(&edit.look())
         }
     }
@@ -1106,7 +1111,17 @@ pub fn finish_pixel_display(
         tint[1] += w * v[1];
         shaded |= b.curves.shaded;
     }
-    let tint = Tint::from_vector(tint);
+    // A monochrome table at any strength takes the global tint, the
+    // color curves' shading and the point curves after it instead of
+    // before: the table would erase all three at full strength
+    // (§665). The masks' own tint, curves and shading stay before.
+    let toning_after = look.is_some_and(|l| l.is_grey() && l.strength > 0.0);
+    let tint = Tint::from_vector(if toning_after {
+        let v = global.tint.vector();
+        [tint[0] - v[0], tint[1] - v[1]]
+    } else {
+        tint
+    });
     t.contrast = t.contrast.max(MIN_CONTRAST);
     let gain = 2f32.powf(exposure);
     let mut c = px.map(|v| v * gain);
@@ -1118,6 +1133,9 @@ pub fn finish_pixel_display(
         // source's mean is the exposed picture's mean, scaled.
         let reference = reference.map(|r| r.scaled(gain.cbrt()));
         c = mix_with(c, &mixer, &color, &bw, &tint, reference);
+    }
+    if !global.point_color.is_empty() {
+        c = point_with(c, &global.point_color);
     }
     // The guide is the scene's, before any exposure: the exposure at
     // this pixel is a shift of it in stops and the contrast a scale,
@@ -1154,11 +1172,19 @@ pub fn finish_pixel_display(
         for (b, w) in locals {
             x2 += w * (lookup(&b.curves, k, x) - x);
         }
-        decode(lookup(&global.curves, k, x2.clamp(0.0, 1.0)))
+        if toning_after {
+            decode(x2.clamp(0.0, 1.0))
+        } else {
+            decode(lookup(&global.curves, k, x2.clamp(0.0, 1.0)))
+        }
     });
     if shaded {
         c = shade_by(c, |l| {
-            let mut shift = color_shift(&global.curves, l);
+            let mut shift = if toning_after {
+                [0.0, 0.0]
+            } else {
+                color_shift(&global.curves, l)
+            };
             for (b, w) in locals {
                 let s = color_shift(&b.curves, l);
                 shift[0] += w * s[0];
@@ -1185,6 +1211,28 @@ pub fn finish_pixel_display(
         } else {
             crate::gamut::look_kept(look, c)
         };
+    }
+    // The global toning kept back from before the table, now put on
+    // the grey result: the point curves on the encoded value, the
+    // color curves' shading, the tint in Oklab, as they ran before.
+    if toning_after {
+        c = [0, 1, 2].map(|k| decode(lookup(&global.curves, k, encode(c[k].clamp(0.0, 1.0)))));
+        if global.curves.shaded {
+            c = shade_by(c, |l| color_shift(&global.curves, l));
+        }
+        if !global.tint.is_identity() {
+            let mixer = Mixer {
+                enabled: false,
+                ..Default::default()
+            }
+            .effective();
+            let color = Color {
+                enabled: false,
+                ..Default::default()
+            }
+            .effective();
+            c = mix_with(c, &mixer, &color, &BlackWhite::OFF, &global.tint, None);
+        }
     }
     // The vignette on the picture as shown: after the display curve,
     // every point and color curve and the look table, so a bright edge
@@ -1521,6 +1569,42 @@ pub fn mix_with(
             lab[1] = a;
             lab[2] = b;
         }
+        let lms = apply3(&LAB_TO_LMS, lab).map(|v| v * v * v);
+        snap_residue(apply3(&ok.from_lms, lms))
+    })
+}
+
+/// Picked point colors over `c` in Oklab: each point weighs the
+/// pixel by its distance from the picked color on hue, chroma and
+/// lightness, and the shifts it carries are weighted alike. The
+/// same arithmetic as [`mix_with`]'s band pass — scale a and b by
+/// k and rotate — for the shader's twin to follow.
+pub fn point_with(c: [f32; 3], points: &[lumen_edit::PointColor]) -> [f32; 3] {
+    OKLAB.with(|ok| {
+        let lms = apply3(&ok.to_lms, c).map(|v| v.abs().cbrt().copysign(v));
+        let lab = apply3(&LMS_TO_LAB, lms);
+        let own = (lab[1] * lab[1] + lab[2] * lab[2]).sqrt();
+        let hue = lab[2].atan2(lab[1]).to_degrees();
+        let (mut shift, mut sat, mut lum) = (0.0f32, 0.0f32, 0.0f32);
+        for p in points {
+            let w = p.weight(hue, own, lab[0]);
+            shift += w * p.hue_shift;
+            sat += w * p.saturation;
+            lum += w * p.luminance;
+        }
+        let chroma_scale = (1.0 + sat).max(0.0);
+        let light_scale = 2f32.powf(lum / 3.0);
+        let k = if own > 0.0 {
+            chroma_scale * light_scale
+        } else {
+            0.0
+        };
+        let (mut a, mut b) = (lab[1] * k, lab[2] * k);
+        if shift != 0.0 {
+            let (sn, cs) = shift.to_radians().sin_cos();
+            (a, b) = (a * cs - b * sn, a * sn + b * cs);
+        }
+        let lab = [lab[0] * light_scale, a, b];
         let lms = apply3(&LAB_TO_LMS, lab).map(|v| v * v * v);
         snap_residue(apply3(&ok.from_lms, lms))
     })
@@ -3648,6 +3732,7 @@ mod tests {
             vignette_shown: false,
             grain: 0.0,
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         };
         finish_pixel(px, &global, &[], m)
     }
@@ -3679,6 +3764,7 @@ mod tests {
             vignette_shown: false,
             grain: 0.0,
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         }
     }
 
@@ -3954,6 +4040,109 @@ mod tests {
             // Half the light is about 0.73 of the encoded value.
             let want = encode(decode(bare[k]) * 0.5);
             assert!((mid[k] - want).abs() < 0.01, "{mid:?} wanted {want}");
+        }
+    }
+
+    /// Toning under a monochrome look (§855): the tint runs after a
+    /// grey table instead of before it, so the table no longer
+    /// erases it at full strength; a color table still takes the
+    /// tint with it.
+    #[test]
+    fn toning_survives_a_grey_look_but_not_a_color_one() {
+        let m = crate::export::Space::Srgb.matrix();
+        let px = [0.18; 3];
+        let spread = |c: [f32; 3]| {
+            c.iter().cloned().fold(f32::MIN, f32::max) - c.iter().cloned().fold(f32::MAX, f32::min)
+        };
+        let mut global = plain_look();
+        global.tint = Tint {
+            enabled: true,
+            hue: 30.0,
+            amount: 0.8,
+        };
+        // The tint alone, no table.
+        let bare = finish_pixel_look(px, &global, None, &m);
+        assert!(spread(bare) > 0.02, "{bare:?}");
+        // A grey identity table at full strength: the tint is laid
+        // after it, so most of its spread survives.
+        let mut grey = lut::Lut3d::identity(17);
+        for v in grey.data.iter_mut() {
+            v[1] = v[0];
+            v[2] = v[0];
+        }
+        let grey_look = lut::Look::new(Arc::new(grey), 1.0).unwrap();
+        assert!(grey_look.is_grey());
+        let toned = finish_pixel_look(px, &global, Some(&grey_look), &m);
+        assert!(spread(toned) > spread(bare) * 0.5, "{toned:?} {bare:?}");
+        // A color table at full strength runs after the tint: with
+        // the tint and without it come out the same table color.
+        let flat = lut::Look::new(flat_table([0.3, 0.2, 0.1]), 1.0).unwrap();
+        assert!(!flat.is_grey());
+        let with_tint = finish_pixel_look(px, &global, Some(&flat), &m);
+        let without_tint = finish_pixel_look(px, &plain_look(), Some(&flat), &m);
+        for k in 0..3 {
+            assert!(
+                (with_tint[k] - without_tint[k]).abs() < 0.005,
+                "{with_tint:?} {without_tint:?}"
+            );
+        }
+    }
+
+    /// A point color shifts the color it was picked on — hue,
+    /// saturation and luminance — and leaves colors outside its
+    /// ranges alone (§857).
+    #[test]
+    fn a_point_color_shifts_only_the_color_it_was_picked_on() {
+        use lumen_edit::PointColor;
+        // A saturated red-orange working pixel, picked as it would
+        // be in the panel.
+        let px = [0.5, 0.15, 0.05];
+        let s = sample(px, None, 0.0);
+        let mut global = plain_look();
+        global.point_color = vec![PointColor {
+            hue: s.hue(),
+            chroma: s.chroma(),
+            luma: s.lightness,
+            hue_range: 40.0,
+            chroma_range: 0.12,
+            luma_range: 0.35,
+            hue_shift: 60.0,
+            saturation: -0.5,
+            luminance: 0.3,
+        }];
+        let m = crate::export::Space::Srgb.matrix();
+        let plain = finish_pixel_look(px, &plain_look(), None, &m);
+        let pointed = finish_pixel_look(px, &global, None, &m);
+        // At its own color the point is fully there: turned 60
+        // degrees toward green, so the red falls and the green
+        // rises through the whole finish.
+        assert!(pointed[0] < plain[0] - 0.01, "{pointed:?} {plain:?}");
+        assert!(pointed[1] > plain[1] + 0.05, "{pointed:?} {plain:?}");
+        // In the working picture the shift itself: chroma halved
+        // (the luminance lift scales it back a little), lightness
+        // up by the lift, hue turned by the shift.
+        let shifted = point_with(px, &global.point_color);
+        let (before, after) = (sample(px, None, 0.0), sample(shifted, None, 0.0));
+        assert!(
+            after.chroma() < before.chroma() * 0.75,
+            "{after:?} {before:?}"
+        );
+        assert!(after.lightness > before.lightness, "{after:?} {before:?}");
+        let turned = (after.hue() - before.hue()).rem_euclid(360.0);
+        assert!((turned - 60.0).abs() < 12.0, "{turned}");
+        // A far color (the blue opposite) is outside every range.
+        let far = [0.05, 0.2, 0.5];
+        let a = finish_pixel_look(far, &plain_look(), None, &m);
+        let b = finish_pixel_look(far, &global, None, &m);
+        for k in 0..3 {
+            assert!((a[k] - b[k]).abs() < 0.002, "{a:?} {b:?}");
+        }
+        // A rested point (no shifts) changes nothing anywhere.
+        let mut idle = plain_look();
+        idle.point_color = vec![PointColor::picked(s.hue(), s.chroma(), s.lightness)];
+        let c = finish_pixel_look(px, &idle, None, &m);
+        for k in 0..3 {
+            assert!((c[k] - plain[k]).abs() < 0.002, "{c:?} {plain:?}");
         }
     }
 
@@ -4804,6 +4993,7 @@ mod tests {
                 vignette_shown: false,
                 grain: 0.0,
                 halation: lumen_edit::Halation::default(),
+                point_color: Vec::new(),
             };
             let mut last = -1.0;
             for i in 0..=1400 {
@@ -5490,6 +5680,7 @@ mod tests {
             vignette_shown: false,
             grain: 0.0,
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         };
         let g = guide.map(|g| (g.at(x as f32 + 0.5, y as f32 + 0.5), g.range));
         let px = image.pixel(x, y);
@@ -6596,6 +6787,7 @@ mod tests {
             vignette_shown: false,
             grain: 0.0,
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         };
         let m = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let out = finish_pixel(px, &global, &[], &m);
@@ -6645,6 +6837,7 @@ mod tests {
             vignette_shown: false,
             grain: 0.0,
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         };
         let bare = Baked {
             tint: idle,
@@ -6736,6 +6929,7 @@ mod tests {
             vignette_shown: false,
             grain: 0.0,
             halation: lumen_edit::Halation::default(),
+            point_color: Vec::new(),
         };
         let local = Baked {
             tint,
