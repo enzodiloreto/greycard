@@ -96,6 +96,11 @@ pub(crate) fn current_turn(st: &State) -> u8 {
 /// How long the sliders must rest before a develop starts.
 pub(crate) const DEBOUNCE_MS: u64 = 300;
 
+/// How often a held slider drag asks for a develop (§851): often
+/// enough for Detail, dehaze and the capture sharpen to follow the
+/// hand, never faster than a develop can be judged thrown away.
+pub(crate) const DRAG_SEND_MS: u64 = 150;
+
 /// The slider a timing run moves: `--time-sharpen` the sharpen's
 /// radius, `--time-clarity` the Detail section's Clarity,
 /// `--time-dehaze` its Dehaze, and `--time-texture` its Texture with
@@ -1468,6 +1473,35 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             }
             app.window().request_redraw();
             schedule_save(&mut st, app.as_weak());
+            // A slider held: ask for the develop at a throttle while
+            // it moves, so what only a develop shows (Detail, dehaze,
+            // the capture sharpen) follows the hand instead of
+            // waiting for the rest and the debounce (§851). Past 1:1
+            // the picture is judged at its pixels, and a develop
+            // begun now would be thrown away at the rest.
+            let zoomed_out = st.develop.zoom == 0.0 || st.develop.zoom <= 1.0;
+            if zoomed_out
+                && develops_here(&st)
+                && app.global::<lumen_slint::SliderKeys>().get_dragging()
+                && st
+                    .develop
+                    .drag_sent
+                    .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(DRAG_SEND_MS))
+            {
+                st.develop.generation += 1;
+                app.set_status(tr!("developing...").into());
+                app.set_busy(true);
+                let edit = edit_to_develop(&app, &st.develop.edit);
+                worker.send(Job::Develop {
+                    edit: edit.clone(),
+                    generation: st.develop.generation,
+                    turn: current_turn(&st),
+                    of: develop_of(&st),
+                });
+                st.develop.drag_sent = Some(std::time::Instant::now());
+                st.develop.drag_sent_edit = Some(edit);
+                st.develop.drag_sent_generation = st.develop.generation;
+            }
             let (state, worker, app_weak) = (state.clone(), worker.clone(), app.as_weak());
             st.develop.debounce.start(
                 slint::TimerMode::SingleShot,
@@ -1478,6 +1512,14 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     };
                     let mut st = state.borrow_mut();
                     if !develops_here(&st) {
+                        return;
+                    }
+                    // The last mid-drag develop (§851) landed with
+                    // the edit standing: nothing more to ask.
+                    if st.develop.drawn_generation == st.develop.drag_sent_generation
+                        && st.develop.drag_sent_edit.as_ref()
+                            == Some(&edit_to_develop(&app, &st.develop.edit))
+                    {
                         return;
                     }
                     st.develop.generation += 1;

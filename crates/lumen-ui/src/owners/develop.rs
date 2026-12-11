@@ -514,6 +514,13 @@ pub(crate) struct Develop {
     /// way. Cleared when a develop lands.
     pub(crate) planes_asked: lumen_edit::DetailWants,
     pub(crate) generation: u64,
+    /// The last develop sent mid-drag, at a throttle (§851): when it
+    /// was sent, the edit it carried, and its generation. The rest
+    /// debounce sends nothing when that develop has landed with the
+    /// edit standing.
+    pub(crate) drag_sent: Option<std::time::Instant>,
+    pub(crate) drag_sent_edit: Option<Edit>,
+    pub(crate) drag_sent_generation: u64,
     /// The last open sent to the worker: its generation and its frame,
     /// the file and the version. What that open says of the frame is
     /// taken while the frame is still the one chosen, a develop asked
