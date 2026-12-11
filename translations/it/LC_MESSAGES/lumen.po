@@ -4234,9 +4234,8 @@ msgstr "Dimensione pennello, più piccolo e più grande"
 msgid "Brush feather, less and more"
 msgstr "Sfumatura pennello, meno e più"
 
-#: crates/lumen-ui/src/keys.rs
-msgid "Brush opacity, less and more"
-msgstr "Opacità pennello, meno e più"
+#~ msgid "Brush opacity, less and more"
+#~ msgstr "Opacità pennello, meno e più"
 
 #: crates/lumen-ui/src/keys.rs
 msgid "Show the mask"
@@ -9578,3 +9577,43 @@ msgstr "la pagina della release è aperta nel browser: {url}"
 
 #~ msgid "learned: not on X-Trans yet"
 #~ msgstr "appreso: non ancora su X-Trans"
+
+#: crates/lumen-slint/ui/kit/slider.slint:956
+msgid "{} minimum"
+msgstr ""
+
+#: crates/lumen-slint/ui/kit/slider.slint:969
+msgid "{} maximum"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/filter.slint:83
+msgid "Click to filter; Ctrl+click to exclude"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/preset-palette-sheet.slint:12
+msgid "Apply preset"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/preset-palette-sheet.slint:13
+msgid "Search presets"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/preset-palette-sheet.slint:14
+msgid "No matching presets."
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/presets.slint:420
+msgid "Apply preset..."
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/presets.slint:421
+msgid "Apply preset (Ctrl+P)"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:169
+msgid "Exclude matching frames in the filter bar"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:440
+msgid "Brush flow / patch opacity, less and more"
+msgstr ""

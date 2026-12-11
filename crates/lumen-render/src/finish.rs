@@ -1607,11 +1607,183 @@ fn wrap360(v: f32) -> f32 {
 
 /// Every pixel's own Oklab L, a, and b.
 fn pixel_lab(image: &WorkingImage) -> Vec<[f32; 3]> {
-    image
-        .data
+    pixel_lab_rows(image, 0, image.height)
+}
+
+/// Oklab L, a, and b for rows `y_lo..y_hi` of `image`.
+fn pixel_lab_rows(image: &WorkingImage, y_lo: usize, y_hi: usize) -> Vec<[f32; 3]> {
+    let w = image.width;
+    image.data[y_lo * w * 3..y_hi * w * 3]
         .par_chunks(3)
         .map(|px| oklab([px[0], px[1], px[2]]))
         .collect()
+}
+
+/// Vertical half-radius (in rows) read by [`box_ab`].
+fn box_ab_radius(reach: f32) -> usize {
+    let half = ((MEAN_RADIUS as f32 + 0.5) * reach).max(0.5);
+    (half - 0.5).ceil().max(0.0) as usize
+}
+
+/// Box mean of Oklab a and b for rows `y_lo..y_hi`, reading from `lab`
+/// which covers rows `lab_lo..lab_hi` of the `w × h` image (must include
+/// `box_ab_radius(reach)` halo rows above `y_lo` and below `y_hi`, clamped
+/// to `0..h`). Bit-identical to [`box_ab`].
+fn box_ab_rows(
+    lab: &[[f32; 3]],
+    w: usize,
+    h: usize,
+    lab_lo: usize,
+    y_lo: usize,
+    y_hi: usize,
+    reach: f32,
+) -> Vec<[f32; 2]> {
+    let half = ((MEAN_RADIUS as f32 + 0.5) * reach).max(0.5);
+    let r = (half - 0.5).ceil() as isize;
+    let weights: Vec<f32> = (-r..=r)
+        .map(|d| (half + 0.5 - d.abs() as f32).clamp(0.0, 1.0))
+        .collect();
+    let n = 2.0 * half;
+    let r_u = r.max(0) as usize;
+    let horz_lo = y_lo.saturating_sub(r_u);
+    let horz_hi = (y_hi + r_u).min(h);
+    let horz_rows = horz_hi - horz_lo;
+    let mut rows = vec![[0.0f32; 2]; w * horz_rows];
+    rows.par_chunks_mut(w)
+        .zip(lab[(horz_lo - lab_lo) * w..(horz_hi - lab_lo) * w].par_chunks(w))
+        .for_each(|(out, row)| {
+            for (x, o) in out.iter_mut().enumerate() {
+                let mut acc = [0.0f32; 2];
+                for (d, k) in (-r..=r).zip(&weights) {
+                    let sx = (x as isize + d).clamp(0, w as isize - 1) as usize;
+                    acc[0] += k * row[sx][1];
+                    acc[1] += k * row[sx][2];
+                }
+                *o = [acc[0] / n, acc[1] / n];
+            }
+        });
+    let mut out = vec![[0.0f32; 2]; w * (y_hi - y_lo)];
+    out.par_chunks_mut(w).enumerate().for_each(|(dy, line)| {
+        let y = y_lo + dy;
+        for (x, o) in line.iter_mut().enumerate() {
+            let mut acc = [0.0f32; 2];
+            for (d, k) in (-r..=r).zip(&weights) {
+                let sy = (y as isize + d).clamp(0, h as isize - 1) as usize;
+                acc[0] += k * rows[(sy - horz_lo) * w + x][0];
+                acc[1] += k * rows[(sy - horz_lo) * w + x][1];
+            }
+            *o = [acc[0] / n, acc[1] / n];
+        }
+    });
+    out
+}
+
+/// Cross-bilateral wide Oklab mean for rows `y_lo..y_hi`, reading `lab`
+/// covering `lab_lo..` (with `WIDE_TAPS * wide_step(reach)` halo) and
+/// `local` covering `y_lo..y_hi`. Bit-identical to [`wide_lab`].
+#[allow(clippy::too_many_arguments)]
+fn wide_lab_rows(
+    lab: &[[f32; 3]],
+    local: &[[f32; 2]],
+    w: usize,
+    h: usize,
+    lab_lo: usize,
+    y_lo: usize,
+    y_hi: usize,
+    reach: f32,
+) -> Vec<[f32; 3]> {
+    use lumen_edit::bw::{WIDE_LIGHT_FLOOR, WIDE_SIGMA, WIDE_TAPS, wide_step};
+    let step = wide_step(reach) as isize;
+    let offsets: Vec<isize> = (-WIDE_TAPS..=WIDE_TAPS)
+        .map(|i| i as isize * step)
+        .collect();
+    let mut out = vec![[0.0f32; 3]; w * (y_hi - y_lo)];
+    out.par_chunks_mut(w.max(1))
+        .enumerate()
+        .for_each(|(dy_out, line)| {
+            let y = y_lo + dy_out;
+            for (x, o) in line.iter_mut().enumerate() {
+                let m = local[dy_out * w + x];
+                let own = lab[(y - lab_lo) * w + x][0];
+                let sigma = WIDE_SIGMA * own.max(WIDE_LIGHT_FLOOR);
+                let k = -0.5 / (sigma * sigma);
+                let (mut acc, mut total) = ([own, m[0], m[1]], 1.0f32);
+                for dy in &offsets {
+                    let sy = (y as isize + dy).clamp(0, h as isize - 1) as usize;
+                    for dx in &offsets {
+                        let sx = (x as isize + dx).clamp(0, w as isize - 1) as usize;
+                        let t = lab[(sy - lab_lo) * w + sx];
+                        let (da, db) = (t[1] - m[0], t[2] - m[1]);
+                        let wt = (k * (da * da + db * db)).exp();
+                        for c in 0..3 {
+                            acc[c] += wt * t[c];
+                        }
+                        total += wt;
+                    }
+                }
+                *o = acc.map(|v| half_of(v / total));
+            }
+        });
+    out
+}
+
+/// Band-scoped Oklab reference buffers for `y_lo..y_hi` in `finish_in_bands`,
+/// avoiding whole-frame ~1.5-2.4 GB scratch allocations on 45-61 MP exports.
+struct BandRef {
+    y_lo: usize,
+    local: Option<Vec<[f32; 2]>>,
+    wide: Option<Vec<[f32; 3]>>,
+    mean: Option<Vec<[f32; 2]>>,
+}
+
+impl BandRef {
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        image: &WorkingImage,
+        source: Option<&WorkingImage>,
+        y_lo: usize,
+        y_hi: usize,
+        reach: f32,
+        need_ref: bool,
+        need_wide: bool,
+        need_mean: bool,
+    ) -> Self {
+        let (w, h) = (image.width, image.height);
+        let r_box = box_ab_radius(reach);
+        let (local, wide) = if need_ref {
+            let r_wide = if need_wide {
+                lumen_edit::bw::WIDE_TAPS as usize
+                    * lumen_edit::bw::wide_step(reach).max(0) as usize
+            } else {
+                0
+            };
+            let halo = r_box.max(r_wide);
+            let lab_lo = y_lo.saturating_sub(halo);
+            let lab_hi = (y_hi + halo).min(h);
+            let lab = pixel_lab_rows(image, lab_lo, lab_hi);
+            let local = box_ab_rows(&lab, w, h, lab_lo, y_lo, y_hi, reach);
+            let wide =
+                need_wide.then(|| wide_lab_rows(&lab, &local, w, h, lab_lo, y_lo, y_hi, reach));
+            (Some(local), wide)
+        } else {
+            (None, None)
+        };
+        let mean = if need_mean && !(need_ref && source.is_none()) {
+            let src = source.unwrap_or(image);
+            let lab_lo = y_lo.saturating_sub(r_box);
+            let lab_hi = (y_hi + r_box).min(h);
+            let lab = pixel_lab_rows(src, lab_lo, lab_hi);
+            Some(box_ab_rows(&lab, w, h, lab_lo, y_lo, y_hi, reach))
+        } else {
+            None
+        };
+        Self {
+            y_lo,
+            local,
+            wide,
+            mean,
+        }
+    }
 }
 
 /// The black and white's mean of Oklab L, a, and b about every pixel:
@@ -2667,38 +2839,20 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
     let locals = &locals[..locals.len().min(MAX_LOCALS)];
     // The mean the mixer and the black and white read a hue from,
     // only when one of them acts, and the black and white's wider one
-    // only when it does.
-    let reference = (!global.mixer.is_identity()
+    // only when it does. Computed per horizontal band below so 45-61 MP
+    // exports stay L3-resident and avoid ~1.5-2.4 GB whole-frame buffers.
+    let need_ref = !global.mixer.is_identity()
         || global.bw.enabled
         || locals
             .iter()
-            .any(|l| l.enabled && !l.baked.mixer.is_identity()))
-    .then(|| {
-        let (w, h) = (image.width, image.height);
-        let lab = pixel_lab(image);
-        let local = box_ab(&lab, w, h, reach);
-        let wide = global
-            .bw
-            .enabled
-            .then(|| wide_lab(&lab, &local, w, h, reach));
-        (local, wide)
-    });
-    let (reference, wide) = match reference {
-        Some((local, wide)) => (Some(local), wide),
-        None => (None, None),
-    };
+            .any(|l| l.enabled && !l.baked.mixer.is_identity());
+    let need_wide = need_ref && global.bw.enabled;
     // The range masks' sample, at the global exposure alone, and the
     // same mean of their picture only when a color window reads it:
     // the mixer's when that is the same picture.
     let reads = locals.iter().any(Local::reads_picture);
     let source = sampled.filter(|s| s.width == image.width && s.height == image.height);
-    let mean = locals
-        .iter()
-        .any(Local::reads_color)
-        .then(|| match (&reference, source) {
-            (Some(_), None) => None,
-            _ => Some(local_ab_at(source.unwrap_or(image), reach)),
-        });
+    let need_mean = locals.iter().any(Local::reads_color);
     let exposure = global.light.exposure;
     // The bands only where a local puts some on, and only of the
     // picture's own size.
@@ -2726,23 +2880,27 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
     let display_at = |x: usize,
                       y: usize,
                       px: &[f32; 3],
+                      bref: &BandRef,
                       on: &mut Vec<(&'l Baked, f32)>|
      -> ([f32; 3], Option<[f32; 3]>, f32) {
         on.clear();
         let mut g = None;
-        let i = y * image.width + x;
-        let ab = reference.as_ref().map(|r| Reference {
+        let i = (y - bref.y_lo) * image.width + x;
+        let ab = bref.local.as_ref().map(|r| Reference {
             mean: r[i],
-            wide: wide.as_ref().map(|w| w[i]),
+            wide: bref.wide.as_ref().map(|w| w[i]),
         });
         if !locals.is_empty() || guide.is_some() {
             let (u, v) = position(x, y);
             let s = reads.then(|| {
                 let px = source.map_or(*px, |s| s.pixel(x, y));
-                let mean_ab = match &mean {
-                    Some(Some(m)) => Some(m[i]),
-                    Some(None) => ab.map(|r| r.mean),
-                    None => None,
+                let mean_ab = if need_mean {
+                    match &bref.mean {
+                        Some(m) => Some(m[i]),
+                        None => ab.map(|r| r.mean),
+                    }
+                } else {
+                    None
                 };
                 sample(px, mean_ab, exposure)
             });
@@ -2770,49 +2928,65 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
         )
     };
     let w = image.width;
-    let mut out = vec![T::default(); w * image.height * N];
+    let h = image.height;
+    let mut out = vec![T::default(); w * h * N];
     // The picture's sharpen and the masks' shares of it, their terms,
     // and whether a mask's share makes each pixel's amounts its own.
     // Held at zero under AgX's rail, as before the gamut op.
     match crate::output_sharpen::Plan::finishing(&global.output_sharpen, locals)
         .map(|p| p.holding(global.agx_railed()))
     {
-        // One pass, each pixel to its output at once.
-        None => out
-            .par_chunks_mut(w * N)
-            .zip(image.data.par_chunks(w * 3))
-            .enumerate()
-            .for_each(|(y, (row_out, row_in))| {
-                let mut on = Vec::with_capacity(locals.len());
-                for (x, (o, px)) in row_out
-                    .as_chunks_mut::<N>()
-                    .0
-                    .iter_mut()
-                    .zip(row_in.as_chunks::<3>().0)
+        // One pass, each pixel to its output at once; banded when Oklab
+        // reference buffers are needed so peak scratch RAM stays bounded.
+        None => {
+            let step = if need_ref || need_mean {
+                band.max(1)
+            } else {
+                h.max(1)
+            };
+            for y0 in (0..h).step_by(step) {
+                let y1 = (y0 + step).min(h);
+                let bref =
+                    BandRef::build(image, source, y0, y1, reach, need_ref, need_wide, need_mean);
+                out[y0 * w * N..y1 * w * N]
+                    .par_chunks_mut(w * N)
+                    .zip(image.data[y0 * w * 3..y1 * w * 3].par_chunks(w * 3))
                     .enumerate()
-                {
-                    let (c, grain, share) = display_at(x, y, px, &mut on);
-                    let grain = if grain_shared {
-                        grain_scaled(grain, share)
-                    } else {
-                        grain
-                    };
-                    *o = encode(finish_pixel_output(c, global, grain, to_out), x, y);
-                }
-            }),
+                    .for_each(|(dy, (row_out, row_in))| {
+                        let y = y0 + dy;
+                        let mut on = Vec::with_capacity(locals.len());
+                        for (x, (o, px)) in row_out
+                            .as_chunks_mut::<N>()
+                            .0
+                            .iter_mut()
+                            .zip(row_in.as_chunks::<3>().0)
+                            .enumerate()
+                        {
+                            let (c, grain, share) = display_at(x, y, px, &bref, &mut on);
+                            let grain = if grain_shared {
+                                grain_scaled(grain, share)
+                            } else {
+                                grain
+                            };
+                            *o = encode(finish_pixel_output(c, global, grain, to_out), x, y);
+                        }
+                    });
+            }
+        }
         // A band of rows at a time to the look table, with the rows its
         // blur reads above and below, since the sharpen reads each
         // pixel's neighbors there; then the band to the output, its
         // grain drawn again. Only a band is ever held, and a band comes
         // out as the same rows of the whole frame would.
         Some(plan) => {
-            let h = image.height;
             let reach_rows = plan.reach();
             let (shared, terms) = (plan.shared, plan.terms());
             for y0 in (0..h).step_by(band.max(1)) {
                 let count = band.max(1).min(h - y0);
                 let lo = y0.saturating_sub(reach_rows);
                 let hi = (y0 + count + reach_rows).min(h);
+                let bref =
+                    BandRef::build(image, source, lo, hi, reach, need_ref, need_wide, need_mean);
                 let mut held = vec![[0.0f32; 3]; w * (hi - lo)];
                 // Each pixel's amounts, only where a mask puts a share on:
                 // the picture's and the shares under the masks' weights,
@@ -2834,7 +3008,7 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
                         .zip(row_in.as_chunks::<3>().0)
                         .enumerate()
                     {
-                        let (c, _, share) = display_at(x, lo + r, px, &mut on);
+                        let (c, _, share) = display_at(x, lo + r, px, &bref, &mut on);
                         *o = c;
                         if let Some(a) = amounts.as_deref_mut() {
                             plan.amounts_at(&on, &mut a[x * terms..(x + 1) * terms]);

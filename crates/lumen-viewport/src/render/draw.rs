@@ -1,7 +1,7 @@
 use super::variants::Features;
-/// Reusable GPU buffers for `draw_source` so steady-state interactive frames
-/// update in place via `queue.write_buffer` instead of allocating and dropping
-/// 5 fresh buffers per draw.
+/// Reusable GPU buffers and cached `BindGroup`s for `draw_source` so
+/// steady-state interactive frames update in place via `queue.write_buffer`
+/// with zero per-frame buffer, texture-view, or bind-group allocations.
 #[derive(Default)]
 pub(super) struct DrawBuffers {
     curves: Option<gpu::Buffer>,
@@ -9,6 +9,41 @@ pub(super) struct DrawBuffers {
     local_tables: Option<gpu::Buffer>,
     shapes: Option<gpu::Buffer>,
     profile: Option<gpu::Buffer>,
+    params: [Option<gpu::Buffer>; 2],
+    bind_groups: [Option<CachedBindGroup>; 2],
+}
+
+#[derive(PartialEq, Eq)]
+struct BindGroupKey {
+    params: usize,
+    curves: usize,
+    locals: usize,
+    local_tables: usize,
+    shapes: usize,
+    profile: usize,
+    source: usize,
+    lut: usize,
+    brushes: usize,
+    guide: usize,
+    look: usize,
+    detail: usize,
+    wide: usize,
+    sharpen: usize,
+    sample: usize,
+    across: usize,
+    wide_mean: usize,
+}
+
+struct CachedBindGroup {
+    key: BindGroupKey,
+    bind_group: gpu::BindGroup,
+}
+
+fn id_of<T: std::hash::Hash>(v: &T) -> usize {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish() as usize
 }
 
 impl DrawBuffers {
@@ -792,22 +827,38 @@ impl Renderer {
         };
         // One draw of the shader with `params` through `pipeline` into
         // `into`, the output sharpen's blur across read from `across`.
+        let draw_slot = std::cell::Cell::new(0usize);
         let shade = |encoder: &mut gpu::CommandEncoder,
                      params: &Params,
                      pipeline: &gpu::RenderPipeline,
                      into: &gpu::Texture,
                      load: gpu::LoadOp<gpu::Color>,
                      across: &gpu::Texture| {
-            // Each draw has its own uniform buffer, since two draws
-            // share a submission.
-            let params_buffer = self.device.create_buffer(&gpu::BufferDescriptor {
-                label: Some("viewport params"),
-                size: std::mem::size_of::<Params>() as u64,
-                usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.queue
-                .write_buffer(&params_buffer, 0, bytemuck::bytes_of(params));
+            let slot = draw_slot.get();
+            draw_slot.set(slot + 1);
+            // Each draw in a submission gets its own uniform buffer slot
+            // (slots 0 and 1 are reused across frames; 2+ only happens in
+            // test variant-checking mode).
+            let params_buffer = if slot < 2 {
+                let mut bufs = self.draw_bufs.lock().unwrap();
+                DrawBuffers::upload(
+                    &mut bufs.params[slot],
+                    &self.device,
+                    &self.queue,
+                    "viewport params",
+                    gpu::BufferUsages::UNIFORM,
+                    bytemuck::bytes_of(params),
+                )
+            } else {
+                let buf = self.device.create_buffer(&gpu::BufferDescriptor {
+                    label: Some("viewport params"),
+                    size: std::mem::size_of::<Params>() as u64,
+                    usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.queue.write_buffer(&buf, 0, bytemuck::bytes_of(params));
+                buf
+            };
             let view = into.create_view(&Default::default());
             let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
                 label: Some("viewport"),
@@ -829,75 +880,116 @@ impl Renderer {
             let Some(source) = source else {
                 return;
             };
-            let source_view = source.create_view(&Default::default());
             let lut = if encoded {
                 &self.lut_encoded
             } else {
                 &self.lut
             };
-            let lut_view = lut.create_view(&Default::default());
             let brushes_view = self.brushes.view();
             let wide_view = self.wide.view();
-            let guide_view = self.guide.create_view(&Default::default());
-            let detail_view = self.detail.create_view(&Default::default());
-            let sharpen_view = self.sharpen.create_view(&Default::default());
-            let sample_view = self.sample.create_view(&Default::default());
-            let look_view = self.look.texture.create_view(&Default::default());
-            let across_view = osharp::OutputSharpen::layers_view(across);
-            let wide_mean_view = wide_texture.create_view(&Default::default());
-            let texture = |binding: u32, view| gpu::BindGroupEntry {
-                binding,
-                resource: gpu::BindingResource::TextureView(view),
+            let make_bind_group = || {
+                let source_view = source.create_view(&Default::default());
+                let lut_view = lut.create_view(&Default::default());
+                let guide_view = self.guide.create_view(&Default::default());
+                let detail_view = self.detail.create_view(&Default::default());
+                let sharpen_view = self.sharpen.create_view(&Default::default());
+                let sample_view = self.sample.create_view(&Default::default());
+                let look_view = self.look.texture.create_view(&Default::default());
+                let across_view = osharp::OutputSharpen::layers_view(across);
+                let wide_mean_view = wide_texture.create_view(&Default::default());
+                let texture = |binding: u32, view| gpu::BindGroupEntry {
+                    binding,
+                    resource: gpu::BindingResource::TextureView(view),
+                };
+                self.device.create_bind_group(&gpu::BindGroupDescriptor {
+                    label: Some("viewport"),
+                    layout: &self.layout,
+                    entries: &[
+                        gpu::BindGroupEntry {
+                            binding: 0,
+                            resource: params_buffer.as_entire_binding(),
+                        },
+                        texture(1, &source_view),
+                        gpu::BindGroupEntry {
+                            binding: 2,
+                            resource: gpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        texture(3, &lut_view),
+                        gpu::BindGroupEntry {
+                            binding: 4,
+                            resource: gpu::BindingResource::Sampler(&self.lut_sampler),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 5,
+                            resource: curves_buffer.as_entire_binding(),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 6,
+                            resource: locals_buffer.as_entire_binding(),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 7,
+                            resource: local_tables_buffer.as_entire_binding(),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 8,
+                            resource: shapes_buffer.as_entire_binding(),
+                        },
+                        texture(9, &brushes_view),
+                        texture(10, &guide_view),
+                        texture(11, &look_view),
+                        texture(12, &detail_view),
+                        texture(13, &wide_view),
+                        texture(14, &sharpen_view),
+                        texture(15, &sample_view),
+                        texture(16, &across_view),
+                        gpu::BindGroupEntry {
+                            binding: 17,
+                            resource: profile_buffer.as_entire_binding(),
+                        },
+                        texture(18, &wide_mean_view),
+                    ],
+                })
             };
-            let bind_group = self.device.create_bind_group(&gpu::BindGroupDescriptor {
-                label: Some("viewport"),
-                layout: &self.layout,
-                entries: &[
-                    gpu::BindGroupEntry {
-                        binding: 0,
-                        resource: params_buffer.as_entire_binding(),
-                    },
-                    texture(1, &source_view),
-                    gpu::BindGroupEntry {
-                        binding: 2,
-                        resource: gpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    texture(3, &lut_view),
-                    gpu::BindGroupEntry {
-                        binding: 4,
-                        resource: gpu::BindingResource::Sampler(&self.lut_sampler),
-                    },
-                    gpu::BindGroupEntry {
-                        binding: 5,
-                        resource: curves_buffer.as_entire_binding(),
-                    },
-                    gpu::BindGroupEntry {
-                        binding: 6,
-                        resource: locals_buffer.as_entire_binding(),
-                    },
-                    gpu::BindGroupEntry {
-                        binding: 7,
-                        resource: local_tables_buffer.as_entire_binding(),
-                    },
-                    gpu::BindGroupEntry {
-                        binding: 8,
-                        resource: shapes_buffer.as_entire_binding(),
-                    },
-                    texture(9, &brushes_view),
-                    texture(10, &guide_view),
-                    texture(11, &look_view),
-                    texture(12, &detail_view),
-                    texture(13, &wide_view),
-                    texture(14, &sharpen_view),
-                    texture(15, &sample_view),
-                    texture(16, &across_view),
-                    gpu::BindGroupEntry {
-                        binding: 17,
-                        resource: profile_buffer.as_entire_binding(),
-                    },
-                    texture(18, &wide_mean_view),
-                ],
-            });
+            let bind_group = if slot < 2 {
+                let key = BindGroupKey {
+                    params: id_of(&params_buffer),
+                    curves: id_of(&curves_buffer),
+                    locals: id_of(&locals_buffer),
+                    local_tables: id_of(&local_tables_buffer),
+                    shapes: id_of(&shapes_buffer),
+                    profile: id_of(&profile_buffer),
+                    source: id_of(source),
+                    lut: id_of(lut),
+                    brushes: id_of(&brushes_view),
+                    guide: id_of(&self.guide),
+                    look: id_of(&self.look.texture),
+                    detail: id_of(&self.detail),
+                    wide: id_of(&wide_view),
+                    sharpen: id_of(&self.sharpen),
+                    sample: id_of(&self.sample),
+                    across: id_of(across),
+                    wide_mean: id_of(wide_texture),
+                };
+                let mut bufs = self.draw_bufs.lock().unwrap();
+                let hit = bufs.bind_groups[slot]
+                    .as_ref()
+                    .filter(|c| c.key == key)
+                    .map(|c| c.bind_group.clone());
+                match hit {
+                    Some(bg) => bg,
+                    None => {
+                        let bg = make_bind_group();
+                        bufs.bind_groups[slot] = Some(CachedBindGroup {
+                            key,
+                            bind_group: bg.clone(),
+                        });
+                        bg
+                    }
+                }
+            } else {
+                make_bind_group()
+            };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.draw(0..3, 0..1);
