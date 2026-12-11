@@ -357,6 +357,57 @@ pub(crate) struct GpuFinisher {
     pub(crate) most_side: u32,
 }
 
+/// The guide plane cropped to one export tile (§867): the texels
+/// the tile reads, resampled bilinearly at the crop's fractional
+/// texel offset, the tile's own `scale` kept. The shader samples a
+/// source position by `pos / scale`, and under the tile's lie the
+/// position is the crop's, so texel `j` of the crop must hold the
+/// plane's value at texel-coordinate `crop_origin / scale + j` —
+/// which is what is sampled here. The half-texel the shader's edge
+/// clamp misreads at the crop's rim falls inside the tile's halo,
+/// which the stitch discards.
+fn crop_guide(
+    guide: &lumen_render::finish::Guide,
+    cx0: u32,
+    cy0: u32,
+    cw: u32,
+    ch: u32,
+) -> lumen_render::finish::Guide {
+    let s = guide.scale.max(1) as f32;
+    let (gx0, gy0) = (cx0 as f32 / s, cy0 as f32 / s);
+    let gw = ((cw as f32 / s).ceil() as usize + 1).max(1);
+    let gh = ((ch as f32 / s).ceil() as usize + 1).max(1);
+    let sample = |u: f32, v: f32| -> f32 {
+        let (x0, y0) = (u.floor(), v.floor());
+        let (fx, fy) = (u - x0, v - y0);
+        let cx = |t: f32| (t as isize).clamp(0, guide.width as isize - 1) as usize;
+        let cy = |t: f32| (t as isize).clamp(0, guide.height as isize - 1) as usize;
+        let (xa, xb) = (cx(x0), cx(x0 + 1.0));
+        let (ya, yb) = (cy(y0), cy(y0 + 1.0));
+        let a = guide.data[ya * guide.width + xa];
+        let b = guide.data[ya * guide.width + xb];
+        let c = guide.data[yb * guide.width + xa];
+        let d = guide.data[yb * guide.width + xb];
+        let top = a + (b - a) * fx;
+        let bottom = c + (d - c) * fx;
+        top + (bottom - top) * fy
+    };
+    let mut data = Vec::with_capacity(gw * gh);
+    for j in 0..gh {
+        for i in 0..gw {
+            data.push(sample(gx0 + i as f32, gy0 + j as f32));
+        }
+    }
+    lumen_render::finish::Guide {
+        width: gw,
+        height: gh,
+        scale: guide.scale,
+        data,
+        range: guide.range,
+        picture: None,
+    }
+}
+
 impl GpuFinisher {
     fn new(ctx: &lumen_gpu::Context) -> Option<Self> {
         let key = ctx.device() as *const _ as usize;
@@ -398,10 +449,11 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
         // against the output sharpen is the CPU finish's own), and a
         // geometry the picture was cut by. Past the device's largest
         // texture the picture finishes in tiles (§863), each rendered
-        // with a halo the marks around it read, and stitched: the
-        // guide and the locals are left to the CPU there, the guide
-        // sampling the whole frame's coordinates and the locals
-        // their placements, neither of which a crop can stand in for.
+        // with a halo the marks around it read, and stitched. The
+        // guide rides along cropped per tile (§867), its texels
+        // resampled at the crop's fractional offset; the locals are
+        // left to the CPU there — their placements normalize by the
+        // whole frame's size, which a crop cannot stand in for.
         // Declining is the CPU finish.
         let image = job.image;
         let (w, h) = (image.width as u32, image.height as u32);
@@ -418,7 +470,7 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
             return None;
         }
         let tiled = w > self.most_side || h > self.most_side;
-        if tiled && (job.guide.is_some() || !job.locals.is_empty()) {
+        if tiled && !job.locals.is_empty() {
             return None;
         }
         let edit = job.edit;
@@ -427,16 +479,17 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
             let (renderer, guide_on) = &mut *guard;
             renderer.set_detail(None);
             match job.guide {
-                Some((guide, _)) => {
+                Some((guide, _)) if !tiled => {
                     renderer.set_guide(guide);
                     *guide_on = true;
                 }
-                None => {
-                    if *guide_on {
-                        renderer.set_guide(&lumen_render::finish::Guide::NONE);
-                        *guide_on = false;
-                    }
+                None if *guide_on => {
+                    renderer.set_guide(&lumen_render::finish::Guide::NONE);
+                    *guide_on = false;
                 }
+                // Tiled with a guide: each tile uploads its crop of
+                // the plane below (§867).
+                _ => {}
             }
             renderer.set_look(job.look);
             renderer.set_output(*job.to_out);
@@ -517,6 +570,10 @@ impl lumen_render::export::GpuFinish for GpuFinisher {
                         lumen_core::image::WorkingImage::from_data(cw as usize, ch as usize, data)
                             .ok()?;
                     renderer.upload(&lumen_render::halves::Halves::from_image(&crop, None));
+                    if let Some((guide, _)) = job.guide {
+                        renderer.set_guide(&crop_guide(guide, cx0, cy0, cw, ch));
+                        *guide_on = true;
+                    }
                     let mut view = make_view();
                     view.center = (cx0 as f32 + cw as f32 / 2.0, cy0 as f32 + ch as f32 / 2.0);
                     view.frame_origin = (

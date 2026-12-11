@@ -223,6 +223,11 @@ pub struct Look {
     /// its default.
     #[serde(skip_serializing_if = "grain::LocalGrain::is_default")]
     pub grain: grain::LocalGrain,
+    /// A mask's picked point colors, weighted by the mask (the
+    /// global edit's own are on `Edit`). Never read on the global
+    /// look. Left out of a sidecar while none is picked (§868).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_color: Vec<PointColor>,
 }
 
 /// Which of the detail bands some mask asks the develop for: the
@@ -487,6 +492,7 @@ impl Edit {
             white_balance: LocalWhite::Off,
             detail: Detail::default(),
             grain: grain::LocalGrain::default(),
+            point_color: self.point_color.clone(),
         }
     }
 

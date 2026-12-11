@@ -267,6 +267,10 @@ pub(crate) const TABLE: &[Group] = &[
                 &["|"],
                 marked::tr!("Split view: the Original against the edit, and back"),
             ),
+            line(
+                &["Shift+R"],
+                marked::tr!("Pin the frame as a reference beside the edit, and back"),
+            ),
             shown(
                 &["Return"],
                 "Enter",

@@ -335,6 +335,14 @@ struct Local {
     // scales the picture's and over it adds: nothing while its Detail
     // is off.
     tone: vec4<f32>,
+    // Its picked point colors (§868), packed as the global points
+    // are: per point [hue, chroma, luma, hue_range],
+    // [chroma_range, luma_range, hue_shift, saturation],
+    // [luminance, 0, 0, 0]; pts_n.x the count.
+    pts_a: array<vec4<f32>, 8>,
+    pts_b: array<vec4<f32>, 8>,
+    pts_c: array<vec4<f32>, 8>,
+    pts_n: vec4<f32>,
 };
 
 // A mask's shape, as `mask.rs` has it: kind 0 is linear (a: from,
@@ -805,6 +813,10 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // before, as `finish_pixel_display` does (§665): the masks' own
     // stay before.
     let toning_after = p.look.x > 0.0 && p.look_min.w > 0.5;
+    // The picked point color's reach, filled inside the Oklab
+    // gate and read by the mask overlay below it, so it stands
+    // at function scope (§868).
+    var point_w = 0.0;
     // The pass only where it would change something, as
     // `oklab_pass_acts` in `finish.rs`: not for the switches alone.
     // #if OKLAB
@@ -882,12 +894,25 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         pre_look.tint = pre_tint;
         c = mix_color(c, pre_look, ab, wide, by_mean, bands);
     }
-    var point_w = 0.0;
     if (p.points.x > 0.5) {
-        let pc = point_color(c);
+        let pc = point_color(c, p.pts_a, p.pts_b, p.pts_c, u32(p.points.x), select(0xFFFFFFFFu, u32(p.points.y) - 1u, p.points.y > 0.5));
         c = pc.rgb;
         point_w = pc.w;
     }
+    // #if MASKS
+    // Each local's own picked colors, put on by its mask's weight,
+    // as the CPU puts them on in turn (§868): the reach is the
+    // global point's alone, so a local's asks for none.
+    for (var k = 0u; k < min(u32(p.locals), MAX_LOCALS); k = k + 1u) {
+        if (locals[k].pts_n.x > 0.5) {
+            let w = weights[k] * f32(locals[k].enabled) * locals[k].tone.y;
+            if (w > 0.0) {
+                let lp = point_color(c, locals[k].pts_a, locals[k].pts_b, locals[k].pts_c, u32(locals[k].pts_n.x), 0xFFFFFFFFu);
+                c = mix(c, lp.rgb, w);
+            }
+        }
+    }
+    // #endif
     // #endif
     // The guide is the scene's, before any exposure, as `local_ab`
     // is: the exposure here is a shift of it in stops and the contrast
@@ -2259,7 +2284,7 @@ fn point_falloff(x: f32) -> f32 {
     return 1.0 - t * t * (3.0 - 2.0 * t);
 }
 
-fn point_color(c: vec3<f32>) -> vec4<f32> {
+fn point_color(c: vec3<f32>, a_in: array<vec4<f32>, 8>, b_in: array<vec4<f32>, 8>, c_in: array<vec4<f32>, 8>, n: u32, reach_slot: u32) -> vec4<f32> {
     let lms = signed_cbrt(vec3<f32>(dot(p.ok_in0.xyz, c), dot(p.ok_in1.xyz, c), dot(p.ok_in2.xyz, c)));
     let lab = LMS_TO_LAB * lms;
     let chroma = length(lab.yz);
@@ -2269,22 +2294,21 @@ fn point_color(c: vec3<f32>) -> vec4<f32> {
     var sat = 0.0;
     var lum = 0.0;
     var reach = 0.0;
-    let n = u32(p.points.x);
     for (var i = 0u; i < n; i = i + 1u) {
-        let a = p.pts_a[i];
-        let b = p.pts_b[i];
+        let a = a_in[i];
+        let b = b_in[i];
         var dh = abs(hue - a.x);
         dh = min(dh, 360.0 - dh);
         let w = point_falloff(dh / max(a.w, 1e-6))
             * point_falloff(abs(chroma - a.y) / max(b.x, 1e-6))
             * point_falloff(abs(lab.x - a.z) / max(b.y, 1e-6))
             * trust;
-        if (p.points.y > 0.5 && i == u32(p.points.y) - 1u) {
+        if (i == reach_slot) {
             reach = w;
         }
         shift += w * b.z;
         sat += w * b.w;
-        lum += w * p.pts_c[i].x;
+        lum += w * c_in[i].x;
     }
     let light = exp2(lum / 3.0);
     let k = select(max(1.0 + sat, 0.0) * light, 0.0, chroma <= 0.0);

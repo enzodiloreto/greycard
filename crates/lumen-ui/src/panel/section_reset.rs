@@ -60,6 +60,7 @@ pub(crate) const MASK_SECTIONS: &[&str] = &[
     "color",
     "curves",
     "mixer",
+    "point-color",
     "grading",
     "tint",
     "detail",
@@ -92,6 +93,7 @@ pub(crate) fn reset_section(
             "tint" => look.tint = fresh.tint,
             "detail" => look.detail = fresh.detail,
             "grain" => look.grain = fresh.grain,
+            "point-color" => look.point_color = fresh.point_color,
             _ => return false,
         }
         return true;
@@ -188,6 +190,7 @@ pub(crate) fn section_at_reset(
             "tint" => look.tint == fresh.tint,
             "detail" => look.detail == fresh.detail,
             "grain" => look.grain == fresh.grain,
+            "point-color" => look.point_color == fresh.point_color,
             _ => true,
         };
     }

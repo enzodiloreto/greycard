@@ -362,9 +362,12 @@ What we mean to build, in no order within a theme.
       weight flooring at 30% of peak with a mean-preserving cut
       in coverage. Remaining: Roughness' final meaning among the
       controls; and a core shared with Spektrafilm, which has the
-      variance law and no texture. Wants a step-wedge scan or
-      bracketed grey-card scans. Report, figures, and scripts in
-      the captures of 2026-11-29, grain-research
+      variance law and no texture. The measurement harness has
+      landed (§871: `measure_patch`/`calibrate` in lumen-edit,
+      the `grain_calibrate` example over a scan); the constants
+      still want a step-wedge scan or bracketed grey-card scans
+      to be measured rather than chosen. Report, figures, and
+      scripts in the captures of 2026-11-29, grain-research
 - [ ] Black and white on a dim, noisy frame still mottles under a
       weight (§802): a wider mean that stops at edges on every level,
       an à-trous of two or three passes into the held texture, where
@@ -622,11 +625,6 @@ What we mean to build, in no order within a theme.
 
 ### Speed and memory
 
-- [ ] The GPU AMaZE is not the same twice on a real card: on an RTX
-      5070 Ti two runs of one build match on 1035 of 1698 outputs,
-      the differences at x mod 128 in 32 to 63, within the tests'
-      tolerance; bit-exact on the software device. Look for a race
-      or an unset read at the tile columns
 - [ ] A slow GPU, integrated or a 2 GB card, runs the learned models at
       a minute or more a frame and stalls the desktop, at any tile
       (§431): time the first tiles and finish on the CPU below a floor
@@ -677,10 +675,12 @@ What we mean to build, in no order within a theme.
       make rawler ask for gigabytes, which aborts and no guard catches
 - [ ] The export's finish on the GPU, past the frames it takes
       today — 8-bit sRGB at full size (§854, dithered and grey
-      since §858, tiled past the texture limit since §863),
-      identity geometry, halation off: 16-bit and halation
-      exports, and a guide's or a mask's past the limit, on the
-      CPU, which remains the fallback and the reference
+      since §858, tiled past the texture limit since §863, the
+      guide cropped into the tiles since §867), identity
+      geometry, halation off (the CPU's halation order against
+      the output sharpen fixed, §867): 16-bit exports and a
+      mask's past the limit, on the CPU, which remains the
+      fallback and the reference
 - [ ] One memory policy: the shelf budget, the focus stack, the
       denoiser's tiles, and the remove each size themselves, HDR and
       panorama check no room, and unified memory is told from
@@ -840,18 +840,12 @@ What we mean to build, in no order within a theme.
 - [ ] Every section switch and button a bindable action in the keys
       table (§390), so a key applies the lens correction or opens the
       crop; a key that applies a named preset beside it
-- [ ] A reference view: another frame pinned beside the one
-      being edited, the panel live and the reference untouchable,
-      drawn from the developed preview the thumbnails keep so it
-      costs no second develop; a frame menu entry and a key to
-      pin the current frame, cleared by the key again, kept
-      across frame changes and not across runs. Asked for to
-      match color and exposure across frames (issue 339; pixls,
-      2026-12-02). The divider layout — the frame's own Original
-      against the edit, split at the same zoom — shipped in 0.21
-      and §849. The full version, the reference redeveloped at
-      the viewport's size and following a proof, waits for
-      someone to ask
+- [ ] The full reference view: the pinned frame redeveloped at
+      the viewport's size and following a proof, zoomed with the
+      edit (§870). The pinned preview beside the edit — Shift+R
+      or the Reference button, kept across frame changes in the
+      run, drawn from the preview the thumbnails keep — shipped
+      in §870; this waits for someone to ask
 - [ ] A menu bar: File, Edit, View, Frame and Help through Slint's
       MenuBar, which the winit backend hands to the native bar on
       macOS and Windows (muda, already in the build; SLINT_NO_MUDA

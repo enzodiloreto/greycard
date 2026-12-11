@@ -35,7 +35,7 @@ use crate::plumbing::{
     PICTURE, PICTURE_OUT, STORAGE_BUFFER, STORAGE_BUFFER_READ, Uniforms, groups, layout_at,
     picture_texture, picture_view, pipeline,
 };
-use crate::{Context, Error, Result};
+use crate::{Context, Error, Image, Result};
 
 /// The shader's uniform, laid out as WGSL lays it out.
 #[repr(C)]
@@ -301,11 +301,13 @@ pub(crate) struct Pipelines {
     pyramid_layout: wgpu::BindGroupLayout,
     atrous_layout: wgpu::BindGroupLayout,
     finish_layout: wgpu::BindGroupLayout,
+    peak_layout: wgpu::BindGroupLayout,
     means: wgpu::ComputePipeline,
     stabilize: wgpu::ComputePipeline,
     pyramid: wgpu::ComputePipeline,
     atrous: wgpu::ComputePipeline,
     finish: wgpu::ComputePipeline,
+    peak: wgpu::ComputePipeline,
 }
 
 /// The sums, read and written by the same kernel.
@@ -358,6 +360,7 @@ impl Pipelines {
                 (SUMS, SUMS_TYPE),
             ],
         );
+        let peak_layout = layout_at(device, "denoise peak", &[(6, PICTURE), (7, STORAGE_BUFFER)]);
         let made = |label: &str, l: &wgpu::BindGroupLayout, entry: &str| {
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -372,10 +375,12 @@ impl Pipelines {
             pyramid: made("denoise pyramid", &pyramid_layout, "pyramid"),
             atrous: made("denoise atrous", &atrous_layout, "atrous"),
             finish: made("denoise finish", &finish_layout, "finish"),
+            peak: made("denoise peak", &peak_layout, "peak"),
             means_layout,
             pyramid_layout,
             atrous_layout,
             finish_layout,
+            peak_layout,
         }
     }
 }
@@ -453,6 +458,23 @@ fn means_fit(plan: &Plan) -> std::result::Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// How a band's rows reach the `up` texture in
+/// `Context::denoise_unscoped`: from the caller's buffer, or copied
+/// on the device from a picture already there (§866).
+enum BandFill<'a> {
+    Cpu(&'a [f32]),
+    Image(&'a Image),
+}
+
+impl BandFill<'_> {
+    fn samples(&self) -> usize {
+        match self {
+            Self::Cpu(rgb) => rgb.len(),
+            Self::Image(image) => image.width() as usize * image.height() as usize * 3,
+        }
+    }
 }
 
 impl Context {
@@ -549,7 +571,7 @@ impl Context {
             }
             self.denoise_unscoped(
                 pipelines,
-                rgb,
+                &BandFill::Cpu(rgb),
                 &layout,
                 &plan,
                 (terms.budget, terms.give_way),
@@ -559,10 +581,174 @@ impl Context {
         Ok(plan.stats)
     }
 
+    /// [`Self::denoise_profiled`] with the picture already on the
+    /// device (§866): the demosaic's planes are the source and the
+    /// denoised samples come back a buffer, as they do there. The
+    /// peak the means gate reads is taken on the device and the
+    /// bands are copied there, so no sample crosses to the CPU until
+    /// the answer does. The samples are empty when the plan's
+    /// transform is none (the denoise is then a no-op and the source
+    /// stands, as the buffer path leaves its buffer).
+    pub fn denoise_profiled_image(
+        &self,
+        src: &Image,
+        model: &NoiseModel,
+        options: &DenoiseOptions,
+        terms: &DenoiseTerms,
+    ) -> Result<(DenoiseStats, Vec<f32>)> {
+        let (width, height) = (src.width() as usize, src.height() as usize);
+        let (w, h) = self.fits(width, height)?;
+        let plan = Plan::new(width, height, model, options);
+        if plan.vst.is_none() {
+            return Ok((plan.stats, Vec::new()));
+        }
+        means_fit(&plan).map_err(Error::Unsupported)?;
+        let pipelines = self.denoise_pipelines()?;
+        if plan.means.is_some() {
+            let peak = self.image_peak(pipelines, src)?;
+            means_hold(&plan, peak).map_err(Error::Unsupported)?;
+        }
+        let most = match self.denoise_rows.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            r => Some(r),
+        };
+        let layout = Layout::new(w, h, &plan, most);
+        if let Some(why) = (terms.room)(layout.peak()) {
+            return Err(Error::Unsupported(why));
+        }
+        let out = self.scoped("denoising", || {
+            if self
+                .denoise_fails
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                return Err(Error::Gpu {
+                    what: "denoising",
+                    error: "out of memory, as a test asked".into(),
+                });
+            }
+            self.denoise_unscoped(
+                pipelines,
+                &BandFill::Image(src),
+                &layout,
+                &plan,
+                (terms.budget, terms.give_way),
+            )
+        })?;
+        Ok((plan.stats, out))
+    }
+
+    /// The picture's peak sample, on the device (§866): the max the
+    /// profiled path takes over the buffer, started at 0.
+    fn image_peak(&self, k: &Pipelines, image: &Image) -> Result<f32> {
+        let cell = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("denoise peak"),
+            size: 4,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&cell, 0, &0u32.to_le_bytes());
+        let view = picture_view(&image.texture);
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("denoise peak"),
+            layout: &k.peak_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: cell.as_entire_binding(),
+                },
+            ],
+        });
+        let groups = (image.width() * image.height()).div_ceil(256).max(1);
+        let mut encoder = self.encoder("denoise peak");
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&k.peak);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
+        }
+        let staging = self.staging_buffer(
+            "denoise peak read back",
+            4,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
+        encoder.copy_buffer_to_buffer(&cell, 0, &staging, 0, 4);
+        let sub = self.queue.submit([encoder.finish()]);
+        self.wait_for(sub)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        staging.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let mapped = match rx.try_recv() {
+            Ok(mapped) => mapped,
+            Err(_) => {
+                self.wait()?;
+                rx.recv()
+                    .map_err(|_| Error::ReadBack("the map callback never came".into()))?
+            }
+        };
+        mapped.map_err(|e| Error::Gpu {
+            what: "denoising",
+            error: e.to_string(),
+        })?;
+        let bytes: [u8; 4] = {
+            let view = staging
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| Error::ReadBack(e.to_string()))?;
+            view[..4].try_into().unwrap()
+        };
+        staging.unmap();
+        self.staging_return(staging);
+        Ok(f32::from_le_bytes(bytes))
+    }
+
+    /// One band's rows of `image` into `up` at its top, layer by
+    /// layer, on the device (§866): what the CPU slice upload did
+    /// when the picture was in a buffer.
+    fn copy_band(&self, image: &Image, up: &wgpu::Texture, u0: u32, w: u32, rows: u32) {
+        let mut encoder = self.encoder("denoise band copy");
+        for layer in 0..3 {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &image.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: u0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: up,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        self.queue.submit([encoder.finish()]);
+    }
+
     fn denoise_unscoped(
         &self,
         k: &Pipelines,
-        rgb: &[f32],
+        fill: &BandFill<'_>,
         layout: &Layout,
         plan: &Plan,
         (budget, give_way): (std::time::Duration, &dyn Fn() -> bool),
@@ -570,7 +756,7 @@ impl Context {
         let (w, h) = (layout.width, layout.height);
         let line = w as usize * 3;
         let rows_of = |(y0, y1): (u32, u32)| y0 as usize * line..y1 as usize * line;
-        let mut out = vec![0f32; rgb.len()];
+        let mut out = vec![0f32; fill.samples()];
         let vst = plan.vst.expect("a plan that runs");
         let mut vst_a = [0f32; 4];
         let mut vst_s0 = [0f32; 4];
@@ -739,7 +925,10 @@ impl Context {
         for (y0, y1) in bands(layout.first_rows) {
             let u0 = y0.saturating_sub(HALO as u32);
             let u1 = h.min(y1 + HALO as u32);
-            self.write_rows(&up, &rgb[rows_of((u0, u1))], w, 0)?;
+            match fill {
+                BandFill::Cpu(rgb) => self.write_rows(&up, &rgb[rows_of((u0, u1))], w, 0)?,
+                BandFill::Image(image) => self.copy_band(image, &up, u0, w, u1 - u0),
+            }
             let dst_y0 = if scales > 0 { 0 } else { y0 };
             match &plan.means {
                 Some(kernel) => {

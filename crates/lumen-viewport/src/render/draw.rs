@@ -1222,6 +1222,7 @@ impl Renderer {
         tiles: &[Tile],
         peaking: Option<[f32; 3]>,
     ) -> gpu::Texture {
+        self.ref_drawn = None;
         let target = match &self.target {
             Some(t) if t.width() == width && t.height() == height => t.clone(),
             _ => {
@@ -1272,6 +1273,59 @@ impl Renderer {
         }
         self.queue.submit(Some(encoder.finish()));
         target
+    }
+
+    /// Draw the view, then `tile` — an encoded picture of another
+    /// frame — into its rectangle over it: the pinned reference
+    /// (§870). The composite is cached as `render` and `render_split`
+    /// cache theirs, and a plain `render` after it never hands back
+    /// the composited target, so the tile cannot outlive its key.
+    pub fn render_with_tile(
+        &mut self,
+        width: u32,
+        height: u32,
+        v: &View,
+        tile: &Tile,
+    ) -> (gpu::Texture, bool) {
+        let key = (
+            width,
+            height,
+            v.clone(),
+            tile.view.clone(),
+            tile.rect,
+            tile.full,
+            tile.texture.clone(),
+        );
+        let same = !self.redraw && self.ref_drawn.as_ref() == Some(&key);
+        if same && let Some(t) = &self.target {
+            return (t.clone(), false);
+        }
+        // The main draw must be fresh: margins the plain cache kept
+        // could already carry an older tile.
+        self.drawn = None;
+        self.split_drawn = None;
+        let (target, _) = self.render(width, height, v);
+        let mut encoder = self
+            .device
+            .create_command_encoder(&gpu::CommandEncoderDescriptor {
+                label: Some("viewport reference"),
+            });
+        self.draw_source(
+            &mut encoder,
+            &target,
+            &tile.view,
+            Some((tile.texture, tile.full)),
+            Through::Encoded,
+            Part {
+                rect: Some(tile.rect),
+                layer: Layer::Both,
+            },
+        );
+        self.queue.submit(Some(encoder.finish()));
+        self.ref_drawn = Some(key);
+        // No plain cache on the composite: the next `render` redraws.
+        self.drawn = None;
+        (target, true)
     }
 
     /// The peaking passes over what `target` holds, made the first
@@ -1402,6 +1456,7 @@ impl Renderer {
     /// Draw the view: `width` by `height` display pixels, `zoom` display
     /// pixels per image pixel, the image pixel `center` in the middle.
     pub fn render(&mut self, width: u32, height: u32, v: &View) -> (gpu::Texture, bool) {
+        self.ref_drawn = None;
         self.sync_sample(v);
         self.sync_wide(v);
         let same = !self.redraw
@@ -1525,6 +1580,7 @@ impl Renderer {
         after: &View,
         split_x: f32,
     ) -> (gpu::Texture, bool) {
+        self.ref_drawn = None;
         let sx = ((split_x.clamp(0.0, 1.0) * width as f32).round() as u32).min(width);
         self.sync_sample(after);
         self.sync_wide(after);

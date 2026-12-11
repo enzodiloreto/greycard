@@ -2766,6 +2766,8 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 stood_view: _,
                 zoom_free: _,
                 renderer: _,
+                reference: _,
+                reference_texture: _,
                 gpu: _,
                 start_note: _,
                 bins: _,

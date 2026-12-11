@@ -16,7 +16,9 @@ use crate::panel::browser::{
     grid_filled, open_folder, rebuild_browser, row_of, show_thumb, time_select,
 };
 use crate::panel::color::{preview_white, white_key};
-use crate::panel::cull::{cull_frame, develop_landed, show_filter, standing_in};
+use crate::panel::cull::{
+    TileDraw, cull_frame, develop_landed, show_filter, standing_in, thumb_turns_of, tile_view,
+};
 use crate::panel::curve::{PARAMETRIC, draw_curve};
 use crate::panel::deliver::{chosen_preset, deliver, read_sheet, show_presets_picker, show_sheet};
 use crate::panel::edit::{read_edit, read_folds, save_edit, show_folds, time_moves};
@@ -1709,6 +1711,58 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                     } else {
                         None
                     };
+                    // The pinned reference's tile, fitted to the left
+                    // half as the cull tiles are (§870): resolved here,
+                    // before the renderer is borrowed. The split view
+                    // takes the window over it.
+                    let reference_tile = if app.get_split_compare()
+                        || app.get_cull_mode()
+                        || app.get_grid_open()
+                    {
+                        None
+                    } else {
+                        st.develop
+                            .reference
+                            .filter(|&cell| cell < st.cells.len())
+                            .and_then(|cell| {
+                                let preview = st
+                                    .culling
+                                    .cull
+                                    .as_ref()
+                                    .or(st.culling.hold.as_ref())?
+                                    .cache
+                                    .best(cell)?
+                                    .clone();
+                                let panel = Some(cell) == st.current;
+                                let (turns, flip) = thumb_turns_of(
+                                    &st.sidecars,
+                                    &st.from_row,
+                                    &st.cells,
+                                    cell,
+                                    &app,
+                                    panel,
+                                );
+                                let geometry = lumen_edit::geometry::Geometry {
+                                    turns,
+                                    flip,
+                                    ..Default::default()
+                                };
+                                let (view, _) = tile_view(
+                                    (preview.width, preview.height),
+                                    preview.source,
+                                    &geometry,
+                                    ((vw / 2).max(1), vh),
+                                    0.0,
+                                    (preview.source.0 as f32 / 2.0, preview.source.1 as f32 / 2.0),
+                                    TileDraw {
+                                        canvas: [0.0; 3],
+                                        blocks: false,
+                                        most: None,
+                                    },
+                                );
+                                Some((cell, preview, view))
+                            })
+                    };
                     let Some(renderer) = st.develop.renderer.as_mut() else {
                         return;
                     };
@@ -1809,6 +1863,36 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
                             }
                         };
                         renderer.render_split(rw, rh, &before_view, &render_view, app.get_split_x())
+                    } else if let Some((cell, preview, mut tile_view)) = reference_tile {
+                        let fresh = st
+                            .develop
+                            .reference_texture
+                            .as_ref()
+                            .is_none_or(|(c, id, _)| *c != cell || *id != preview.id);
+                        if fresh {
+                            let texture = renderer.encoded_texture(
+                                preview.width,
+                                preview.height,
+                                &preview.rgba,
+                            );
+                            st.develop.reference_texture = Some((cell, preview.id, texture));
+                        }
+                        let texture = &st.develop.reference_texture.as_ref().expect("made above").2;
+                        if rw != vw {
+                            tile_view.zoom *= rw as f32 / vw as f32;
+                        }
+                        tile_view.canvas = render_view.canvas;
+                        renderer.render_with_tile(
+                            rw,
+                            rh,
+                            &render_view,
+                            &crate::render::Tile {
+                                texture,
+                                full: (preview.width, preview.height),
+                                view: tile_view,
+                                rect: (0, 0, (rw / 2).max(1), rh),
+                            },
+                        )
                     } else {
                         renderer.render(rw, rh, &render_view)
                     };

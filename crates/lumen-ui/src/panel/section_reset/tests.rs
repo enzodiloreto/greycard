@@ -23,6 +23,7 @@ fn moved_look() -> Look {
     };
     look.detail.clarity = 0.2;
     look.grain.amount = -0.4;
+    look.point_color = vec![lumen_edit::PointColor::picked(210.0, 0.08, 0.45)];
     look
 }
 

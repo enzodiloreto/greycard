@@ -636,5 +636,32 @@ mod tests {
             worst <= 3,
             "tiled device and CPU finishes differ by {worst}"
         );
+        // Tiled with the guide (§867): a highlights shift reads the
+        // guide plane; each tile uploads its crop of it. The guide
+        // must act, or the comparison proves nothing.
+        let mut guided = edit.clone();
+        guided.light.tone.highlights = 0.5;
+        guided.light.tone.shadows = -0.3;
+        let mut guided_input = input.clone();
+        guided_input.guide = Some(std::sync::Arc::new(lumen_render::finish::guide_plane(
+            &image,
+        )));
+        let cpu = finish_file(&image, &guided, &guided_input, &settings, None, None).unwrap();
+        let plain = finish_file(&image, &guided, &input, &settings, None, None).unwrap();
+        assert!(pixels(&plain) != pixels(&cpu), "the guide must act");
+        let gpu =
+            finish_file(&image, &guided, &guided_input, &settings, Some(tiled), None).unwrap();
+        let (a, b) = (pixels(&cpu), pixels(&gpu));
+        assert_eq!(a.len(), b.len());
+        let worst = a
+            .iter()
+            .zip(b)
+            .map(|(&x, &y)| x.abs_diff(y))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            worst <= 3,
+            "tiled guided device and CPU finishes differ by {worst}"
+        );
     }
 }

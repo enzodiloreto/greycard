@@ -2340,6 +2340,22 @@ fn steps_name(steps: &Steps, i: usize) -> &'static str {
 /// after it the plan puts there, and the keeps between them.
 fn run_end(steps: &Steps, plan: &[Place], i: usize) -> usize {
     let mut end = i + 1;
+    // A demosaic with the denoise right behind it, both on the
+    // device, runs as one: the demosaic's picture stays on the card
+    // for the denoiser, no download between (§866). The pure AMaZE
+    // and the Markesteijns are not demosaiced into a picture yet.
+    if let Step::Op(Stage::Demosaic(
+        DemosaicMethod::Rcd
+        | DemosaicMethod::Vng4
+        | DemosaicMethod::RcdVng4
+        | DemosaicMethod::AmazeVng4,
+        _,
+    )) = &steps.steps[i]
+        && matches!(steps.steps.get(i + 1), Some(Step::Op(Stage::Denoise(_))))
+        && plan.get(i + 1) == Some(&Place::Gpu)
+    {
+        return i + 2;
+    }
     // The CA, the demosaic, the denoise, the lens, and the defringe run
     // on pictures in memory, one at a time.
     if matches!(
@@ -2492,6 +2508,39 @@ fn demosaic_on_device(
         }
         m => Err(lumen_gpu::Error::Unsupported(format!(
             "{} has no device version",
+            m.name()
+        ))),
+    }
+}
+
+/// `method`'s device version as a device picture instead of the
+/// demosaic's download: the denoise behind it reads the picture
+/// where it lies (§866). The pure AMaZE and the Markesteijns are
+/// not demosaiced into a picture yet; declining is the CPU
+/// demosaic's, as ever.
+fn demosaic_on_device_image(
+    ctx: &lumen_gpu::Context,
+    method: DemosaicMethod,
+    prepared: &Prepared,
+    settings: &DevelopSettings,
+) -> lumen_gpu::Result<lumen_gpu::Image> {
+    let Some(pattern) = prepared.pattern.as_ref() else {
+        return Err(lumen_gpu::Error::Unsupported(
+            "a file with no mosaic".into(),
+        ));
+    };
+    let (samples, w, h) = (&prepared.samples, prepared.width, prepared.height);
+    let contrast =
+        || core_develop::dual_contrast(settings, prepared.noise.as_ref(), prepared.gains);
+    match method {
+        DemosaicMethod::Rcd => ctx.demosaic_rcd_image(samples, w, h, pattern),
+        DemosaicMethod::Vng4 => ctx.demosaic_vng4_image(samples, w, h, pattern),
+        DemosaicMethod::RcdVng4 => ctx.demosaic_rcd_dual_image(samples, w, h, pattern, contrast()),
+        DemosaicMethod::AmazeVng4 => {
+            ctx.demosaic_amaze_dual_image(samples, w, h, pattern, contrast())
+        }
+        m => Err(lumen_gpu::Error::Unsupported(format!(
+            "{} has no image form yet",
             m.name()
         ))),
     }
@@ -3073,6 +3122,101 @@ fn device_run(
             let Buf::Mosaic(prepared) = &st.buf else {
                 unreachable!("the demosaic is the mosaic's")
             };
+            // Fused with the denoise behind it (§866): one run, the
+            // demosaic's picture read by the denoiser where it lies.
+            // A monochrome frame declines whole, as its denoise does
+            // alone; a frame with no noise model takes the plain
+            // demosaic and the denoise's empty place beside it.
+            if end == i + 2 {
+                let Step::Op(denoise_stage @ Stage::Denoise(denoise_options)) = &steps.steps[i + 1]
+                else {
+                    unreachable!("the fused run's second stage is the denoise")
+                };
+                if prepared.monochrome {
+                    return Err(lumen_gpu::Error::Unsupported(
+                        "a monochrome frame's denoise".into(),
+                    ));
+                }
+                if let Some(model) = prepared.noise_model() {
+                    let started = Instant::now();
+                    let image = demosaic_on_device_image(ctx, *method, prepared, &st.settings)?;
+                    walked
+                        .seconds
+                        .push(("demosaic on the GPU", started.elapsed().as_secs_f64()));
+                    let started = Instant::now();
+                    let room = |need| crate::ai::op_room(need, "the denoise", || ctx.release());
+                    let terms = lumen_gpu::DenoiseTerms {
+                        room: &room,
+                        budget: hold.budget(),
+                        give_way: &|| hold.give_way_inside(denoise_stage),
+                    };
+                    match ctx.denoise_profiled_image(&image, &model, denoise_options, &terms) {
+                        Ok((_, out)) => {
+                            let rgb = if out.is_empty() {
+                                ctx.download(&image)?.data
+                            } else {
+                                out
+                            };
+                            let Buf::Mosaic(prepared) = std::mem::replace(
+                                &mut st.buf,
+                                Buf::Working(Arc::new(WorkingImage::new(0, 0))),
+                            ) else {
+                                unreachable!("checked above")
+                            };
+                            st.buf = Buf::Camera { prepared, rgb };
+                            walked
+                                .seconds
+                                .push(("denoise on the GPU", started.elapsed().as_secs_f64()));
+                            places.push(Place::Gpu);
+                            places.push(Place::Gpu);
+                        }
+                        Err(lumen_gpu::Error::GaveWay) => {
+                            return Err(lumen_gpu::Error::GaveWay);
+                        }
+                        Err(_) => {
+                            // The denoise is the CPU's for the frame,
+                            // the demosaic stands (§866): its picture
+                            // comes down and the CPU denoise takes it
+                            // from there, as the denoise alone falling
+                            // back always has.
+                            let rgb = ctx.download(&image)?.data;
+                            let Buf::Mosaic(prepared) = std::mem::replace(
+                                &mut st.buf,
+                                Buf::Working(Arc::new(WorkingImage::new(0, 0))),
+                            ) else {
+                                unreachable!("checked above")
+                            };
+                            st.buf = Buf::Camera { prepared, rgb };
+                            places.push(Place::Gpu);
+                            let started = Instant::now();
+                            let Buf::Camera { prepared, rgb } = &mut st.buf else {
+                                unreachable!("checked above")
+                            };
+                            if let Some(model) = prepared.noise_model() {
+                                denoise::denoise_picture(
+                                    rgb,
+                                    prepared.width,
+                                    prepared.height,
+                                    &model,
+                                    denoise_options,
+                                    prepared.monochrome,
+                                )
+                                .map_err(|e| {
+                                    lumen_gpu::Error::Gpu {
+                                        what: "the CPU denoise",
+                                        error: e.to_string(),
+                                    }
+                                })?;
+                            }
+                            walked
+                                .seconds
+                                .push((denoise_stage.name(), started.elapsed().as_secs_f64()));
+                            places.push(Place::Cpu);
+                        }
+                    }
+                    return Ok(());
+                }
+            }
             let started = Instant::now();
             let rgb = demosaic_on_device(ctx, *method, prepared, &st.settings)?;
             let Buf::Mosaic(prepared) =
@@ -3085,6 +3229,12 @@ fn device_run(
                 .seconds
                 .push(("demosaic on the GPU", started.elapsed().as_secs_f64()));
             places.push(Place::Gpu);
+            if end == i + 2 {
+                // The denoise that found no model: its place, empty,
+                // as the denoise's own arm records it.
+                walked.seconds.push(("denoise on the GPU", 0.0));
+                places.push(Place::Gpu);
+            }
             return Ok(());
         }
         Step::Op(stage @ Stage::Denoise(options)) => {

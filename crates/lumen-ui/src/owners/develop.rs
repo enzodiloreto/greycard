@@ -131,6 +131,12 @@ pub(crate) struct Develop {
     /// a named level (a key, a click to 1:1, the zoom menu).
     pub(crate) zoom_free: bool,
     pub(crate) renderer: Option<Renderer>,
+    /// The frame pinned as a reference beside the edit (§870), by
+    /// cell: kept across frame changes in this run only.
+    pub(crate) reference: Option<usize>,
+    /// The pinned frame's preview texture, with the cell and the
+    /// preview id it was made from.
+    pub(crate) reference_texture: Option<(usize, u64, slint::wgpu_30::wgpu::Texture)>,
     /// The viewport's adapter as the log names it, for a report; none
     /// until the rendering setup has run.
     pub(crate) gpu: Option<String>,

@@ -114,6 +114,41 @@ fn apart(cpu: &[f32], gpu: &[f32], w: usize, tolerance: f32) -> (f32, (usize, us
     (worst.0, worst.1, over)
 }
 
+/// The image form (§866) is the download form's to the bit: the
+/// same kernels write the same values, the split only changes
+/// where they land. The dual's threshold search still reads its
+/// detail on the CPU, as it always has.
+#[test]
+fn the_image_demosaics_are_the_downloaded_ones_to_the_bit() {
+    let Some(ctx) = context() else {
+        return;
+    };
+    for name in BAYER {
+        let p = pattern(name);
+        for (w, h) in [(129, 97), (64, 64)] {
+            let s = mosaic(w, h, &p, 0.005, 5);
+            let want = ctx.demosaic_rcd(&s, w, h, &p).unwrap();
+            let img = ctx.demosaic_rcd_image(&s, w, h, &p).unwrap();
+            assert_eq!(ctx.download(&img).unwrap().data, want, "{name} {w}x{h} rcd");
+            let want = ctx.demosaic_vng4(&s, w, h, &p).unwrap();
+            let img = ctx.demosaic_vng4_image(&s, w, h, &p).unwrap();
+            assert_eq!(
+                ctx.download(&img).unwrap().data,
+                want,
+                "{name} {w}x{h} vng4"
+            );
+            let contrast = DualContrast::Fixed(0.2);
+            let want = ctx.demosaic_rcd_dual(&s, w, h, &p, contrast).unwrap();
+            let img = ctx.demosaic_rcd_dual_image(&s, w, h, &p, contrast).unwrap();
+            assert_eq!(
+                ctx.download(&img).unwrap().data,
+                want,
+                "{name} {w}x{h} dual"
+            );
+        }
+    }
+}
+
 /// RCD's ratios and divisions round on the GPU as WGSL's operations
 /// do, and a device may fuse a multiply and an add in its quadratic
 /// forms, where the terms cancel: a few ULP of a value apart from the

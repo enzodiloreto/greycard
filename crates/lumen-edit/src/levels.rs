@@ -130,6 +130,15 @@ pub const LEVELS: &[Level] = &[
         name: "point_color",
         holds: |e| !e.point_color.is_empty(),
     },
+    // 2026-12-11: picked point colors inside a mask's look
+    // (Look::point_color), away from no points in any adjustment.
+    // A build at 22 reads the edit without them and drops them on
+    // its next save (§868).
+    Level {
+        level: 23,
+        name: "adjustments[].look.point_color",
+        holds: |e| e.adjustments.iter().any(|a| !a.look.point_color.is_empty()),
+    },
 ];
 
 /// A level a field outside every state holds: the meta, a line's
@@ -389,6 +398,19 @@ mod tests {
             .push(crate::PointColor::picked(200.0, 0.08, 0.5));
         assert!((LEVELS[11].holds)(&e));
         assert_eq!(write_floor([&e]), 22);
+    }
+
+    #[test]
+    fn an_adjustments_point_color_holds_level_23() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[12].holds)(&e));
+        let mut a = crate::Adjustment::default();
+        a.look
+            .point_color
+            .push(crate::PointColor::picked(200.0, 0.08, 0.5));
+        e.adjustments.push(a);
+        assert!((LEVELS[12].holds)(&e));
+        assert_eq!(write_floor([&e]), 23);
     }
 
     #[test]

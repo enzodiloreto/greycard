@@ -66,6 +66,74 @@ fn render_split_draws_before_left_and_after_right() {
     );
 }
 
+/// The pinned reference (§870): the tile's picture over the left
+/// half, the edited view untouched at the right, the composite
+/// cached, and no tile left behind by a plain render after it.
+#[test]
+fn a_reference_tile_draws_over_the_left_of_the_edit() {
+    let Some((device, queue)) = device("reference") else {
+        return;
+    };
+    let (w, h) = (64usize, 64usize);
+    let image = WorkingImage {
+        width: w,
+        height: h,
+        data: vec![0.18f32; w * h * 3],
+    };
+    let halves = Halves::from_image(&image, None);
+    let mut renderer = Renderer::new(&device, &queue);
+    renderer.upload(&halves);
+    let mut view = View::blank();
+    view.center = (w as f32 / 2.0, h as f32 / 2.0);
+    view.plane = (w as f32, h as f32);
+    view.frame_size = (w as f32, h as f32);
+    let red: Vec<u8> = (0..w * h).flat_map(|_| [255u8, 0, 0, 255]).collect();
+    let texture = renderer.encoded_texture(w as u32, h as u32, &red);
+    let tile_view = View {
+        zoom: 2.0,
+        pixel: 1.0,
+        center: (w as f32 / 2.0, h as f32 / 2.0),
+        plane: (w as f32, h as f32),
+        frame_size: (w as f32, h as f32),
+        canvas: [0.0, 0.0, 0.0],
+        ..View::blank()
+    };
+    let tile = Tile {
+        texture: &texture,
+        full: (w as u32, h as u32),
+        view: tile_view,
+        rect: (0, 0, w as u32 / 2, h as u32),
+    };
+    let (target, drew) = renderer.render_with_tile(w as u32, h as u32, &view, &tile);
+    assert!(drew);
+    let shown = renderer.read_back(&target).expect("read back");
+    let left = shown.get_pixel(16, 32);
+    let right = shown.get_pixel(48, 32);
+    assert!(
+        left[0] > 200 && left[1] < 80,
+        "reference must draw red over the left half ({left:?})"
+    );
+    assert!(
+        right[1] > 100 && (right[0] as i32 - right[1] as i32).abs() < 12,
+        "the edit must stand untouched at the right ({right:?})"
+    );
+    // The same composite again is not drawn.
+    let (_, drew) = renderer.render_with_tile(w as u32, h as u32, &view, &tile);
+    assert!(!drew, "the same reference composite is cached");
+    // A plain render after it redraws, with no red left behind.
+    let (target, drew) = renderer.render(w as u32, h as u32, &view);
+    assert!(drew, "a plain render after the composite redraws");
+    let shown = renderer.read_back(&target).expect("read back");
+    let left = shown.get_pixel(16, 32);
+    assert!(
+        left[1] > 100 && (left[0] as i32 - left[1] as i32).abs() < 12,
+        "no reference left behind ({left:?})"
+    );
+    // And the composite draws again when asked.
+    let (_, drew) = renderer.render_with_tile(w as u32, h as u32, &view, &tile);
+    assert!(drew);
+}
+
 /// A literal of the viewport shader's, `const NAME: f32 = value;` at
 /// the start of a line.
 fn shader_literal(name: &str) -> f32 {
@@ -4553,6 +4621,104 @@ fn point_color_on_the_gpu_is_the_cpus() {
     assert!(apart <= 2.5 / 255.0, "{apart}");
 }
 
+/// A point color in a mask goes on by its weight on the card as
+/// on the CPU (§868): one local covering the whole frame at full
+/// weight, its point shifting the picked red, against the CPU's
+/// `finish_pixel_with` with the same local at weight one.
+#[test]
+fn a_locals_point_color_on_the_gpu_is_the_cpus() {
+    let Some((device, queue)) = device("the local point color check") else {
+        return;
+    };
+    let image = saturated_frame();
+    let (w, h) = (image.width, image.height);
+    let mut renderer = Renderer::new(&device, &queue);
+    renderer.upload(&Halves::from_image(&image, None));
+    let seen: Vec<f32> = image
+        .data
+        .iter()
+        .map(|v| half::f16::from_f32(*v).to_f32())
+        .collect();
+    let mut best = (0usize, f32::MAX);
+    for i in 0..w * h {
+        let px = [seen[i * 3], seen[i * 3 + 1], seen[i * 3 + 2]];
+        let d: f32 = (0..3).map(|k| (px[k] - [0.9, 0.1, 0.05][k]).powi(2)).sum();
+        if d < best.1 {
+            best = (i, d);
+        }
+    }
+    let i = best.0 * 3;
+    let red = lumen_render::finish::sample([seen[i], seen[i + 1], seen[i + 2]], None, 0.0);
+    let mut local = local_of(vec![(
+        Shape::Radial {
+            center: (w as f32 / 2.0, h as f32 / 2.0).into(),
+            radius: (10.0 * w as f32, 10.0 * h as f32).into(),
+            angle: 0.0,
+            feather: 0.0,
+        },
+        Mode::Add,
+    )]);
+    local.baked.point_color = lumen_edit::point_color::effective(&[lumen_edit::PointColor {
+        hue: red.hue(),
+        chroma: red.chroma(),
+        luma: red.lightness,
+        hue_shift: 50.0,
+        saturation: -0.4,
+        luminance: 0.2,
+        ..Default::default()
+    }]);
+    let edit = lumen_edit::Edit::default();
+    let to_out = lumen_render::export::Space::Srgb.matrix();
+    renderer.set_output(to_out);
+    let render = |renderer: &mut Renderer, locals: Vec<Local>| {
+        let view = View {
+            center: (w as f32 / 2.0, h as f32 / 2.0),
+            plane: (w as f32, h as f32),
+            frame_size: (w as f32, h as f32),
+            locals,
+            ..View::with_look(&edit)
+        };
+        let target = renderer.render(w as u32, h as u32, &view).0;
+        renderer.read_back(&target).expect("read back")
+    };
+    let shown = render(&mut renderer, vec![local.clone()]);
+    let unpointed = render(&mut renderer, vec![]);
+    let global = Baked::global(&edit, Source::SCENE);
+    let (mut apart, mut moved) = (0.0f32, 0.0f32);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 3;
+            let px = [seen[i], seen[i + 1], seen[i + 2]];
+            let cpu = lumen_render::finish::finish_pixel_with(
+                px,
+                &global,
+                &[(&local.baked, 1.0)],
+                0.0,
+                None,
+                None,
+                None,
+                None,
+                None,
+                &to_out,
+            );
+            let gpu = shown.get_pixel(x as u32, y as u32);
+            let gpu = [0, 1, 2].map(|k| f32::from(gpu[k]) / 255.0);
+            let off = unpointed.get_pixel(x as u32, y as u32);
+            for k in 0..3 {
+                apart = apart.max((cpu[k] - gpu[k]).abs());
+                moved = moved.max((gpu[k] - f32::from(off[k]) / 255.0).abs());
+            }
+        }
+    }
+    eprintln!(
+        "local point color: the GPU moved a channel by {:.2} levels at most, and sits {:.2} levels from the CPU",
+        moved * 255.0,
+        apart * 255.0
+    );
+    assert!(moved > 4.0 / 255.0, "{moved}");
+    assert!(apart <= 2.5 / 255.0, "{apart}");
+}
+
 /// The reach-on-show (§862): with a point picked as shown, its own
 /// pixel is painted toward the overlay red by the point's full
 /// weight, and a pixel of a far hue is left alone.
@@ -8987,6 +9153,7 @@ fn case_fields(case: &Case, seen: &mut Moved) {
             white_balance,
             detail,
             grain,
+            point_color: _,
         } = look;
         light_fields(seen, "local.light", light, false);
         curves_fields(seen, "local.curves", curves);

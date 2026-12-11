@@ -1531,7 +1531,7 @@ fn lay_out_current(
 /// the most a zoom draws at (a camera picture standing in,
 /// `stand_in_most`), which a fit is not held to and which is always
 /// smooth.
-fn tile_view(
+pub(crate) fn tile_view(
     copy: (u32, u32),
     drawn: (u32, u32),
     geometry: &Geometry,
@@ -1604,10 +1604,10 @@ type TileView = (View, (u32, u32));
 /// canvas round it, the actual pixels switch in Settings, and
 /// the most a zoom on it draws at.
 #[derive(Clone, Copy, Debug, Default)]
-struct TileDraw {
-    canvas: [f32; 3],
-    blocks: bool,
-    most: Option<f32>,
+pub(crate) struct TileDraw {
+    pub(crate) canvas: [f32; 3],
+    pub(crate) blocks: bool,
+    pub(crate) most: Option<f32>,
 }
 
 /// The views of the loupe's tiles, one a row of `rows` in `rects`, for

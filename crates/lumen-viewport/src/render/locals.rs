@@ -53,6 +53,14 @@ pub(super) struct LocalGpu {
     /// its share of the output sharpen (`Baked::output_share`), in z;
     /// and in w the sharpen's term its share goes to (`Plan::term_of`).
     tone: [f32; 4],
+    /// Its picked point colors (§868), packed as the global points
+    /// are (`draw.rs`): per point [hue, chroma, luma, hue_range],
+    /// [chroma_range, luma_range, hue_shift, saturation],
+    /// [luminance, 0, 0, 0]; `pts_n.x` the count.
+    pts_a: [[f32; 4]; 8],
+    pts_b: [[f32; 4]; 8],
+    pts_c: [[f32; 4]; 8],
+    pts_n: [f32; 4],
 }
 
 /// A mask's shape as the shader has it. A brush is a layer of the
@@ -441,6 +449,15 @@ pub(super) fn locals_gpu(
                 }
             }
         }
+        let mut pts_a = [[0.0; 4]; 8];
+        let mut pts_b = [[0.0; 4]; 8];
+        let mut pts_c = [[0.0; 4]; 8];
+        for (i, pt) in b.point_color.iter().take(8).enumerate() {
+            pts_a[i] = [pt.hue, pt.chroma, pt.luma, pt.hue_range];
+            pts_b[i] = [pt.chroma_range, pt.luma_range, pt.hue_shift, pt.saturation];
+            pts_c[i] = [pt.luminance, 0.0, 0.0, 0.0];
+        }
+        let pts_n = [b.point_color.len().min(8) as f32, 0.0, 0.0, 0.0];
         params.push(LocalGpu {
             exposure: b.light.exposure,
             contrast: b.light.tone.contrast,
@@ -480,6 +497,10 @@ pub(super) fn locals_gpu(
                 b.output_share,
                 osharp.map_or(0.0, |p| p.term_of(b) as f32),
             ],
+            pts_a,
+            pts_b,
+            pts_c,
+            pts_n,
         });
         tables.extend_from_slice(&b.curves.tone);
         tables.extend(b.curves.color.iter().map(|c| [c[0], c[1], 0.0, 0.0]));

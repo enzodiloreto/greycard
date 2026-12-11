@@ -1623,6 +1623,9 @@ export component App inherits Window {
     in-out property <bool> split-compare: false;
     in-out property <float> split-x: 0.5;
     callback split-compare-changed();
+    /// The frame pinned as a reference beside the edit (Shift+R).
+    in-out property <bool> reference-pinned: false;
+    callback reference-key();
     /// The row whose bin was clicked, waiting on the Remove that
     /// names it; -1 for none. Nothing is removed until then.
     in-out property <int> preset-confirm-remove: -1;
@@ -4277,6 +4280,11 @@ export component App inherits Window {
                 }
                 return accept;
             }
+            if (chord == "Shift+R" && !root.grid-open && !root.cull-mode
+                && (!root.lightbox || root.lightbox-loupe)) {
+                if (!e.repeat) { root.reference-key(); }
+                return accept;
+            }
             if (chord == "Z" && !root.grid-open) { root.zoom-key(3); return accept; }
             if (chord == "F" && !root.grid-open) { root.mat-key(); return accept; }
             if (chord == "S" && !root.grid-open) {
@@ -4916,7 +4924,8 @@ export component App inherits Window {
                         // state across a switch between them. A section of one tab only
                         // holds nothing on the other and takes no room there.
                         // Quick workflow actions on Develop: Match Previous (Shift+P),
-                        // Before/After Split-Screen (Shift+\), and Solo Mode (accordion).
+                        // Before/After Split-Screen (Shift+\), the pinned Reference
+                        // (Shift+R), and Solo Mode (accordion).
                         if root.shown-tab == "Develop": HorizontalLayout {
                             spacing: Theme.space-1;
                             padding-bottom: Theme.space-2;
@@ -4937,6 +4946,14 @@ export component App inherits Window {
                                     root.split-compare = !root.split-compare;
                                     root.split-compare-changed();
                                 }
+                            }
+                            PanelButton {
+                                horizontal-stretch: 1;
+                                text: @tr("Reference");
+                                words: @tr("Pinned reference beside the edit (Shift+R)");
+                                primary: root.reference-pinned;
+                                enabled: root.selected >= 0;
+                                clicked => { root.reference-key(); }
                             }
                             PanelButton {
                                 horizontal-stretch: 1;
@@ -5344,11 +5361,10 @@ export component App inherits Window {
                                     target <=> root.target;
                                     view-changed => { root.view-changed(); }
                                 }
-                                // Global only: picked colors are the
-                                // picture's, like the black and white
-                                // below, so this one is not offered on
-                                // the Masks tab.
-                                if section == "point-color" && root.shown-tab == "Develop": PointColorSection {
+                                // A mask carries a look of its own, so
+                                // a target's points are its (§868), as
+                                // the mixer's are.
+                                if section == "point-color" && (root.shown-tab == "Develop" || (root.shown-tab == "Masks" && root.target > 0)): PointColorSection {
                                     reorderable: develop-stack.movable;
                                     reorder-started => { develop-stack.start(i); }
                                     reorder-moved(x, y) => { develop-stack.move(x, y); }

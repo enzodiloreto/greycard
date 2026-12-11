@@ -6,6 +6,7 @@
 
 use lumen_core::develop::denoise::{DenoiseMethod, DenoiseOptions, Strength, denoise_profiled};
 use lumen_core::develop::noise::NoiseModel;
+use lumen_core::image::WorkingImage;
 use lumen_gpu::{Context, DenoiseTerms, Error};
 
 fn context() -> Option<Context> {
@@ -96,6 +97,40 @@ fn options(method: DenoiseMethod) -> DenoiseOptions {
     DenoiseOptions {
         method,
         ..DenoiseOptions::default()
+    }
+}
+
+/// The image form (§866) — a picture already on the card, the
+/// demosaic's — denoises to the buffer form's results to the bit:
+/// the same kernels, the band fill a device copy instead of an
+/// upload, the peak a kernel instead of a scan.
+#[test]
+fn the_image_denoise_is_the_buffer_denoise_to_the_bit() {
+    let Some(ctx) = context() else {
+        return;
+    };
+    for (w, h) in [(333, 251), (640, 480)] {
+        for method in DenoiseMethod::ALL {
+            let input = noisy(w, h, (w * 7 + h) as u64);
+            let mut gpu = input.clone();
+            let o = options(method);
+            let want = ctx
+                .denoise_profiled(&mut gpu, w, h, &model(), &o, &DenoiseTerms::default())
+                .unwrap();
+            let img = ctx
+                .upload(&WorkingImage::from_data(w, h, input).unwrap())
+                .unwrap();
+            let (got, out) = ctx
+                .denoise_profiled_image(&img, &model(), &o, &DenoiseTerms::default())
+                .unwrap();
+            assert_eq!(want, got, "{w}x{h} {method:?}: the stats");
+            let out = if out.is_empty() {
+                ctx.download(&img).unwrap().data
+            } else {
+                out
+            };
+            assert_eq!(out, gpu, "{w}x{h} {method:?}: the picture");
+        }
     }
 }
 

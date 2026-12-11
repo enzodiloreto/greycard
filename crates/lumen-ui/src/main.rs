@@ -1024,6 +1024,8 @@ impl State {
                 stood_view: None,
                 zoom_free: false,
                 renderer: None,
+                reference: None,
+                reference_texture: None,
                 gpu: None,
                 start_note: None,
                 bins: None,

@@ -2487,6 +2487,29 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             }
         });
     }
+    // The pinned reference (Shift+R / Reference button): toggle the
+    // current frame beside the edit. The Rust state is authoritative;
+    // the Slint property only mirrors it for the button.
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.on_reference_key(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            let pinned = {
+                let mut st = state.borrow_mut();
+                st.develop.reference = if st.develop.reference.is_some() {
+                    st.develop.reference_texture = None;
+                    None
+                } else {
+                    st.current
+                };
+                st.develop.reference.is_some()
+            };
+            app.set_reference_pinned(pinned);
+            app.window().request_redraw();
+        });
+    }
     // Match Previous Photo (Shift+P / Previous button): copy global develop
     // settings from the previously visited frame onto the current frame as one
     // undoable history step (leaving crop/geometry, retouch, lens, noise, and

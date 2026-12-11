@@ -120,6 +120,11 @@ impl Pipelines {
                 STORAGE_BUFFER,
                 STORAGE_BUFFER,
                 STORAGE_BUFFER_READ,
+                // Binding 9: `s1` or `s3` again, viewed atomically
+                // — pass 6 binds `s1`'s buffer there and pass 9
+                // `s3`'s, one binding being all the limit of eight
+                // storage buffers leaves (§865).
+                STORAGE_BUFFER,
             ],
         );
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -487,10 +492,34 @@ impl Context {
             binding: 8,
             resource: ring_buf.as_entire_binding(),
         });
+        entries.push(wgpu::BindGroupEntry {
+            binding: 9,
+            resource: planes[1].as_entire_binding(),
+        });
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("amaze"),
             layout: &pipelines.layout,
             entries: &entries,
+        });
+        // The second bind group differs only at binding 9: pass 9
+        // reads and writes `s3` through the atomic view there
+        // (§865).
+        let mut entries3: Vec<_> = entries
+            .iter()
+            .map(|e| wgpu::BindGroupEntry {
+                binding: e.binding,
+                resource: e.resource.clone(),
+            })
+            .collect();
+        entries3.retain(|e| e.binding != 9);
+        entries3.push(wgpu::BindGroupEntry {
+            binding: 9,
+            resource: planes[3].as_entire_binding(),
+        });
+        let bind3 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("amaze diagonal"),
+            layout: &pipelines.layout,
+            entries: &entries3,
         });
 
         let rows_of = |b: usize| {
@@ -517,19 +546,32 @@ impl Context {
                 },
             );
             let mut encoder = self.encoder("amaze");
-            {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_bind_group(0, &bind, &[slot]);
-                let cells = groups(TS as u32, 16);
-                for (kernel, shape) in &pipelines.kernels {
-                    pass.set_pipeline(kernel);
-                    match shape {
-                        Shape::Cells => pass.dispatch_workgroups(cells, cells, tiles),
-                        Shape::Walks => {
-                            pass.dispatch_workgroups(2 * groups(TS as u32, WALKERS), tiles, 1)
-                        }
-                        Shape::Tiles => pass.dispatch_workgroups(tiles, 1, 1),
+            // One pass a kernel: dispatches within a pass are not
+            // ordered against each other, and every pass here reads
+            // the planes the one before wrote (§865).
+            let cells = groups(TS as u32, 16);
+            // The two Tiles kernels are passes 6 and 9, the atomic
+            // passes: the first binds `s1` at binding 9, the second
+            // `s3` (§865).
+            let mut tiles_seen = false;
+            for (kernel, shape) in &pipelines.kernels {
+                let bg = match shape {
+                    Shape::Tiles if !tiles_seen => {
+                        tiles_seen = true;
+                        &bind
                     }
+                    Shape::Tiles => &bind3,
+                    _ => &bind,
+                };
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_bind_group(0, bg, &[slot]);
+                pass.set_pipeline(kernel);
+                match shape {
+                    Shape::Cells => pass.dispatch_workgroups(cells, cells, tiles),
+                    Shape::Walks => {
+                        pass.dispatch_workgroups(2 * groups(TS as u32, WALKERS), tiles, 1)
+                    }
+                    Shape::Tiles => pass.dispatch_workgroups(tiles, 1, 1),
                 }
             }
             if let Some(frame) = frame {

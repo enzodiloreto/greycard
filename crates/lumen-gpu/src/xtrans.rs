@@ -379,9 +379,12 @@ impl Context {
                     )
                 };
                 let slots: Vec<u32> = (0..passes.count()).map(slot).collect();
-                let mut pass = encoder.begin_compute_pass(&Default::default());
+                // One pass a kernel: dispatches within a pass are not
+                // ordered against each other, and each of these reads
+                // what the ones before wrote (§865).
                 let sites = groups(TS as u32, 16);
                 let mut run = |kernel: &wgpu::ComputePipeline, shape: Shape, slot: u32| {
+                    let mut pass = encoder.begin_compute_pass(&Default::default());
                     pass.set_pipeline(kernel);
                     pass.set_bind_group(0, &bind, &[slot]);
                     match shape {

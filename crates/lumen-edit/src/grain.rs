@@ -455,6 +455,201 @@ impl Grain {
         ]
     }
 }
+/// What one flat patch of a scan measures: its level, and how much
+/// it varies at that level. The unit of the grain calibration
+/// harness (§871): measure clipped patches of one neutral step
+/// wedge (or bracketed grey cards) at a fixed pitch, and
+/// [`calibrate`] reads the tone law and the ends' floor off them,
+/// against the law [`Grain::weight`] and the coverage cut now use —
+/// both of which §861 left chosen inside a measured band rather
+/// than measured on the user's film and scanner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PatchStats {
+    /// The patch's encoded luma (Rec. 709), the mean over its pixels.
+    pub level: f32,
+    /// The standard deviation of each channel about its own mean:
+    /// the grain's spread at that level, with the scanner's noise
+    /// (and any texture in the wedge itself) still in it.
+    pub sigma: [f32; 3],
+    /// The raw kurtosis of the luma deviations: 3 for a Gaussian,
+    /// under for a bounded field, over for a spiky one. A film's
+    /// grain is one or the other; the field's lattice, a value
+    /// noise, is under (§856 holds it there).
+    pub kurtosis: f32,
+    /// The mean correlation between the channels' deviations: 1
+    /// would be luma alone, 0 three independent noises. A scan's
+    /// dyes sit between, and the field's shared fraction would be
+    /// set from this number.
+    pub channels: f32,
+}
+
+impl PatchStats {
+    /// The channels' spread averaged: the one number the tone law
+    /// is read from.
+    pub fn spread(&self) -> f32 {
+        (self.sigma[0] + self.sigma[1] + self.sigma[2]) / 3.0
+    }
+}
+
+/// Measure one flat patch of encoded pixels `0..1`. An empty patch
+/// measures nothing: level and spread 0, kurtosis 0.
+pub fn measure_patch(pixels: &[[f32; 3]]) -> PatchStats {
+    let n = pixels.len() as f32;
+    if n == 0.0 {
+        return PatchStats {
+            level: 0.0,
+            sigma: [0.0; 3],
+            kurtosis: 0.0,
+            channels: 0.0,
+        };
+    }
+    let mut mean = [0.0f32; 3];
+    for p in pixels {
+        for k in 0..3 {
+            mean[k] += p[k];
+        }
+    }
+    mean = mean.map(|m| m / n);
+    let level = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
+    let mut var = [0.0f32; 3];
+    let mut cov = [[0.0f32; 3]; 3];
+    let (mut m2, mut m4) = (0.0f32, 0.0f32);
+    for p in pixels {
+        let d = [p[0] - mean[0], p[1] - mean[1], p[2] - mean[2]];
+        for a in 0..3 {
+            var[a] += d[a] * d[a];
+            for b in 0..3 {
+                cov[a][b] += d[a] * d[b];
+            }
+        }
+        let l = 0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2];
+        m2 += l * l;
+        m4 += l * l * l * l;
+    }
+    let sigma = var.map(|v| (v / n).sqrt());
+    let kurtosis = if m2 > 0.0 {
+        (m4 / n) / ((m2 / n) * (m2 / n))
+    } else {
+        0.0
+    };
+    let mut channels = 0.0f32;
+    for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+        if sigma[a] > 0.0 && sigma[b] > 0.0 {
+            channels += (cov[a][b] / n) / (sigma[a] * sigma[b]);
+        }
+    }
+    PatchStats {
+        level,
+        sigma,
+        kurtosis,
+        channels: channels / 3.0,
+    }
+}
+
+/// The tone law as a spread: [`Grain::weight`] with the coverage
+/// cut of [`Grain::apply`] at a neutral level, the shape a flat
+/// patch's spread follows if the law is the film's.
+fn law_shape(luma: f32) -> f32 {
+    let l = luma.clamp(0.0, 1.0);
+    let c = 1.0 - l;
+    Grain::weight(l) * (0.65 + 0.35 * (4.0 * c * (1.0 - c)))
+}
+
+/// One patch read against the law: its measured spread, that
+/// spread and the law each taken against their peak, and their
+/// ratio — 1 where the film and the law agree.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CalRow {
+    pub level: f32,
+    pub measured: f32,
+    pub shape: f32,
+    pub law: f32,
+    pub ratio: f32,
+}
+
+/// What a set of measured patches says: the level of the most
+/// grain, the floor the ends imply, and every patch's row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Calibration {
+    /// The suggested `GRAIN_FLOOR`: the law's floor rescaled by
+    /// what the end patches (level at most 0.1 or at least 0.9)
+    /// measure against it. The current floor when no end patch
+    /// was measured, or nothing spread at all.
+    pub floor: f32,
+    /// The level whose patch spread most, scanner noise removed.
+    pub peak: f32,
+    pub rows: Vec<CalRow>,
+}
+
+/// Read the tone law off measured patches (§871).
+///
+/// `scanner` is the spread of the scanner alone — a blank or
+/// re-scanned flat field measured the same way — subtracted in
+/// quadrature from every patch, as independent noises add. The
+/// patches are assumed neutral (one level, three channels alike),
+/// at one pitch, with the film's own grain the only spread left
+/// after that subtraction: a wedge with texture of its own, or
+/// patches at mixed sizes, read as grain that is not there.
+///
+/// The peak is the level that spread most. Each patch's shape is
+/// its corrected spread over the peak's, its law the same ratio
+/// for [`law_shape`]; a ratio under 1 says the film falls off
+/// faster than the law there. The floor suggestion is the law's
+/// `GRAIN_FLOOR` scaled by the mean ratio of the end patches.
+pub fn calibrate(patches: &[PatchStats], scanner: f32) -> Calibration {
+    let measured: Vec<f32> = patches
+        .iter()
+        .map(|p| {
+            let s = p.spread();
+            (s * s - scanner * scanner).max(0.0).sqrt()
+        })
+        .collect();
+    let (mut peak_at, mut peak_spread) = (usize::MAX, 0.0f32);
+    for (i, &m) in measured.iter().enumerate() {
+        if m > peak_spread {
+            peak_spread = m;
+            peak_at = i;
+        }
+    }
+    let peak = if peak_at == usize::MAX {
+        GRAIN_PEAK
+    } else {
+        patches[peak_at].level
+    };
+    let law_peak = law_shape(peak);
+    let mut rows = Vec::with_capacity(patches.len());
+    let (mut ratio_sum, mut ratio_n) = (0.0f32, 0u32);
+    for (p, &m) in patches.iter().zip(&measured) {
+        let shape = if peak_spread > 0.0 {
+            m / peak_spread
+        } else {
+            0.0
+        };
+        let law = if law_peak > 0.0 {
+            law_shape(p.level) / law_peak
+        } else {
+            0.0
+        };
+        let ratio = if law > 0.0 { shape / law } else { 0.0 };
+        if (p.level <= 0.1 || p.level >= 0.9) && law > 0.0 {
+            ratio_sum += ratio;
+            ratio_n += 1;
+        }
+        rows.push(CalRow {
+            level: p.level,
+            measured: m,
+            shape,
+            law,
+            ratio,
+        });
+    }
+    let floor = if peak_spread > 0.0 && ratio_n > 0 {
+        (GRAIN_FLOOR * ratio_sum / ratio_n as f32).clamp(0.02, 0.9)
+    } else {
+        GRAIN_FLOOR
+    };
+    Calibration { floor, peak, rows }
+}
 
 /// What a kind's field is like: its octaves' weights (five, from a
 /// quarter of the size's cell to four times it), how much of the
@@ -873,6 +1068,96 @@ mod tests {
         for k in 0..3 {
             let want = (0.5 + noise[k] * w).clamp(0.0, 1.0);
             assert!((got[k] - want).abs() < 1e-6, "{k} {} {want}", got[k]);
+        }
+    }
+
+    /// A flat synthetic patch at `level` with `sigma` of spread:
+    /// each channel the sum of three hash uniforms (standard
+    /// deviation 1), so the patch measures back what was planted.
+    fn patch_at(level: f32, sigma: f32, n: usize, seed: u32) -> Vec<[f32; 3]> {
+        (0..n as u32)
+            .map(|i| {
+                let g = |k: u32| {
+                    let mut s = 0.0f32;
+                    for m in 0..3 {
+                        s += (hash(i, seed * 31 + k * 7 + m, 0x900 + m) >> 8) as f32 / 16_777_215.0
+                            * 2.0
+                            - 1.0;
+                    }
+                    s
+                };
+                [
+                    level + sigma * g(0),
+                    level + sigma * g(1),
+                    level + sigma * g(2),
+                ]
+            })
+            .collect()
+    }
+
+    /// The weight's bump without its floor, and the coverage cut:
+    /// the two halves of a planted tone law.
+    fn bump(l: f32) -> f32 {
+        let r = l / GRAIN_PEAK;
+        r * r.sqrt() * ((1.0 - l) / (1.0 - GRAIN_PEAK))
+    }
+
+    fn cut(l: f32) -> f32 {
+        let c = 1.0 - l;
+        0.65 + 0.35 * (4.0 * c * (1.0 - c))
+    }
+
+    #[test]
+    fn a_patch_measures_back_its_level_and_spread() {
+        let p = measure_patch(&patch_at(0.5, 0.02, 20_000, 3));
+        assert!((p.level - 0.5).abs() < 0.002, "{}", p.level);
+        for s in p.sigma {
+            assert!((s - 0.02).abs() / 0.02 < 0.05, "{s}");
+        }
+        // A sum of three uniforms: raw kurtosis 2.6, under a
+        // Gaussian's 3, and the channels independent.
+        assert!(p.kurtosis > 2.2 && p.kurtosis < 3.0, "{}", p.kurtosis);
+        assert!(p.channels.abs() < 0.04, "{}", p.channels);
+        let empty = measure_patch(&[]);
+        assert_eq!(empty.spread(), 0.0);
+        assert_eq!(empty.kurtosis, 0.0);
+    }
+
+    #[test]
+    fn a_measured_wedge_recovers_a_planted_floor() {
+        let levels = [0.02f32, 0.1, 0.25, 0.4, 0.6, 0.75, 0.9, 0.98];
+        let shape = |l: f32| (0.20 + 0.80 * bump(l)) * cut(l);
+        let top = shape(GRAIN_PEAK);
+        let patches: Vec<PatchStats> = levels
+            .iter()
+            .enumerate()
+            .map(|(i, &l)| measure_patch(&patch_at(l, 0.02 * shape(l) / top, 8_000, i as u32 + 1)))
+            .collect();
+        let cal = calibrate(&patches, 0.0);
+        assert!((cal.peak - GRAIN_PEAK).abs() < 0.01, "{}", cal.peak);
+        assert!(cal.floor > 0.15 && cal.floor < 0.25, "{}", cal.floor);
+    }
+
+    #[test]
+    fn the_law_as_measured_reads_back_as_the_law() {
+        let levels = [0.02f32, 0.1, 0.25, 0.4, 0.6, 0.75, 0.9, 0.98];
+        let top = law_shape(GRAIN_PEAK);
+        let patches: Vec<PatchStats> = levels
+            .iter()
+            .enumerate()
+            .map(|(i, &l)| {
+                measure_patch(&patch_at(
+                    l,
+                    0.02 * law_shape(l) / top,
+                    8_000,
+                    i as u32 + 11,
+                ))
+            })
+            .collect();
+        let cal = calibrate(&patches, 0.0);
+        assert!((cal.floor - GRAIN_FLOOR).abs() < 0.03, "{}", cal.floor);
+        for row in &cal.rows {
+            assert!((row.ratio - 1.0).abs() < 0.08, "{row:?}");
         }
     }
 

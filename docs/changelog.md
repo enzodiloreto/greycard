@@ -3,6 +3,38 @@
 What's new in each version, newest first. Each item links to the
 design note behind it.
 
+## 0.25.0
+
+### Develop
+
+- Point colors in a mask follow the mask: a picked color can now live
+  in a mask's look and is blended by the mask's weight, instead of
+  covering the whole frame
+  ([§868](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/868-point-colors-in-a-mask-follow-the-mask.md)).
+- Shift+R pins the current frame beside the edit: its kept preview is
+  fitted into the left half of the window while the panel stays live,
+  cleared by the key again
+  ([§870](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/870-a-frame-pinned-beside-the-edit.md)).
+- Output sharpen now applies before halation at export, as
+  documented, and the guide plane works on GPU finishes tiled past
+  the texture limit
+  ([§867](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/867-output-sharpen-before-halation-and-the-guide-in-the-tiles.md)).
+- The grain can now be measured against a step-wedge or grey-card
+  scan, ready for its constants to be calibrated from real scans
+  ([§871](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/871-the-grain-measured-against-a-wedge.md)).
+
+### Export & speed
+
+- The GPU demosaic is bit-identical run to run on a real card
+  ([§865](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/865-the-amaze-is-the-same-twice-on-a-real-card.md)).
+- The demosaic stays on the card for the learned denoise, one trip
+  fewer between them
+  ([§866](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/866-the-demosaic-stays-on-the-card-for-the-denoise.md)).
+- Learned models race the graphics card against the CPU at first
+  load and keep the faster, so a slow card no longer means a slow
+  model
+  ([§869](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/869-webgpu-races-the-cpu-at-load.md)).
+
 ## 0.24.0
 
 ### Develop

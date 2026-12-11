@@ -419,3 +419,25 @@ fn finish(@builtin(global_invocation_id) id: vec3<u32>) {
     );
     store3(at, unstabilized(from_yuv(load3(at) + detail)));
 }
+
+// The picture's peak sample, for the profiled means' gate (§866):
+// the max the CPU takes over the buffer, started at 0, by bit
+// pattern under an atomic max (non-negative floats order as their
+// bits do).
+@group(0) @binding(6) var pic: texture_2d_array<f32>;
+@group(0) @binding(7) var<storage, read_write> peak_cell: array<atomic<u32>>;
+
+@compute @workgroup_size(256)
+fn peak(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(pic);
+    let n = size.x * size.y;
+    let i = id.x + id.y * 65535u * 256u;
+    if (i >= n) {
+        return;
+    }
+    let at = vec2<i32>(i32(i % size.x), i32(i / size.x));
+    for (var c = 0u; c < 3u; c = c + 1u) {
+        let v = textureLoad(pic, at, c, 0).x;
+        atomicMax(&peak_cell[0], bitcast<u32>(max(v, 0.0)));
+    }
+}

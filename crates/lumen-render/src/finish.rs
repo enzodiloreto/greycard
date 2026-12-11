@@ -377,7 +377,7 @@ impl Baked {
             vignette_shown: false,
             grain: look.grain.acting(),
             halation: lumen_edit::Halation::default(),
-            point_color: Vec::new(),
+            point_color: lumen_edit::point_color::effective(&look.point_color),
         }
     }
 
@@ -1136,6 +1136,15 @@ pub fn finish_pixel_display(
     }
     if !global.point_color.is_empty() {
         c = point_with(c, &global.point_color);
+    }
+    // A mask's own picked colors, each blended in at its mask's
+    // weight, in the masks' order (§868): the local counterpart of
+    // the global pass above, as a local's other look parts blend.
+    for (b, w) in locals {
+        if !b.point_color.is_empty() && *w > 0.0 {
+            let pointed = point_with(c, &b.point_color);
+            c = [0, 1, 2].map(|k| c[k] + (pointed[k] - c[k]) * *w);
+        }
     }
     // The guide is the scene's, before any exposure: the exposure at
     // this pixel is a shift of it in stops and the contrast a scale,
@@ -3044,10 +3053,23 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
     let h = image.height;
     let mut out = vec![T::default(); w * h * N];
     // Optical highlight halation is a spatial blur over the display-linear
-    // frame right before grain + output encoding; only allocated when enabled.
+    // frame, after the look table and the output sharpen (§867, as
+    // `crate::halation` has always said), right before grain + output
+    // encoding; only allocated when enabled. The sharpen's amounts are
+    // recorded as the banded path below records them, and the whole
+    // display frame — already held whole here — is sharpened in one
+    // call before the halation's own blur. (`amounts` holds a row of
+    // dummies when no mask's share makes amounts its own, so the row
+    // zips below always meet.)
     if !global.halation.is_off() {
+        let plan = crate::output_sharpen::Plan::finishing(&global.output_sharpen, locals)
+            .map(|p| p.holding(global.agx_railed()));
+        let shared = plan.as_ref().is_some_and(|p| p.shared);
+        let terms = plan.as_ref().map_or(0, |p| p.terms());
+        let at = terms.max(1);
         let mut display = vec![[0.0f32; 3]; w * h];
         let mut shares = vec![1.0f32; if grain_shared { w * h } else { 0 }];
+        let mut amounts = vec![0.0f32; w * h * if shared { terms } else { 1 }];
         let step = if need_ref || need_mean {
             band.max(1)
         } else {
@@ -3061,14 +3083,18 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
             let bref = BandRef::build(image, source, y0, y1, reach, need_ref, need_wide, need_mean);
             let disp_slice = &mut display[y0 * w..y1 * w];
             let in_slice = &image.data[y0 * w * 3..y1 * w * 3];
+            let amt_slice = &mut amounts[y0 * w * at..y1 * w * at];
+            let rows_in = in_slice.par_chunks(w * 3);
+            let rows_amt = amt_slice.par_chunks_mut(w * at);
             if grain_shared {
                 let share_slice = &mut shares[y0 * w..y1 * w];
                 disp_slice
                     .par_chunks_mut(w)
                     .zip(share_slice.par_chunks_mut(w))
-                    .zip(in_slice.par_chunks(w * 3))
+                    .zip(rows_amt)
+                    .zip(rows_in)
                     .enumerate()
-                    .for_each(|(dy, ((row_d, row_s), row_in))| {
+                    .for_each(|(dy, (((row_d, row_s), row_a), row_in))| {
                         let y = y0 + dy;
                         let mut on = Vec::with_capacity(locals.len());
                         for (x, ((d, s), px)) in row_d
@@ -3080,14 +3106,20 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
                             let (c, _, share) = display_at(x, y, px, &bref, &mut on);
                             *d = c;
                             *s = share;
+                            if shared {
+                                plan.as_ref()
+                                    .expect("shared amounts have a plan")
+                                    .amounts_at(&on, &mut row_a[x * terms..(x + 1) * terms]);
+                            }
                         }
                     });
             } else {
                 disp_slice
                     .par_chunks_mut(w)
-                    .zip(in_slice.par_chunks(w * 3))
+                    .zip(rows_amt)
+                    .zip(rows_in)
                     .enumerate()
-                    .for_each(|(dy, (row_d, row_in))| {
+                    .for_each(|(dy, ((row_d, row_a), row_in))| {
                         let y = y0 + dy;
                         let mut on = Vec::with_capacity(locals.len());
                         for (x, (d, px)) in
@@ -3095,9 +3127,28 @@ fn finish_in_bands<'l, T: Copy + Default + Send, const N: usize>(
                         {
                             let (c, _, _) = display_at(x, y, px, &bref, &mut on);
                             *d = c;
+                            if shared {
+                                plan.as_ref()
+                                    .expect("shared amounts have a plan")
+                                    .amounts_at(&on, &mut row_a[x * terms..(x + 1) * terms]);
+                            }
                         }
                     });
             }
+        }
+        if let Some(plan) = &plan {
+            if let Some(gave) = give_way.and_then(|g| g()) {
+                return Err(gave);
+            }
+            display = crate::output_sharpen::sharpen_plan_rows(
+                &display,
+                w,
+                h,
+                0,
+                h,
+                plan,
+                shared.then_some(&amounts[..]),
+            );
         }
         crate::halation::apply_in_place(&mut display, w, h, global.halation);
         out.par_chunks_mut(w * N)
@@ -4138,6 +4189,87 @@ mod tests {
     /// erases it at full strength; a color table still takes the
     /// tint with it.
     #[test]
+    fn halation_runs_after_the_output_sharpen_not_instead_of_it() {
+        // §867: halation and the output sharpen both act, sharpen first
+        // (as `crate::halation` has always described): at the dark side
+        // of a bright edge the sharpen's undershoot survives under the
+        // halation, and at the bright side the halation's glow survives
+        // over the sharpen.
+        let (w, h) = (32usize, 16usize);
+        let mut data = vec![0.0f32; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                let v = if x >= w / 2 { 0.9 } else { 0.1 };
+                data[(y * w + x) * 3..(y * w + x) * 3 + 3].fill(v);
+            }
+        }
+        let image = WorkingImage::from_data(w, h, data).unwrap();
+        let to_out = crate::export::Space::Srgb.matrix();
+        let run = |halation: bool, sharpen: bool| {
+            let mut edit = Edit::default();
+            if halation {
+                edit.halation = lumen_edit::Halation {
+                    enabled: true,
+                    amount: 0.7,
+                    radius: 0.5,
+                    threshold: 0.5,
+                };
+            }
+            if sharpen {
+                edit.output_sharpen = lumen_edit::OutputSharpen {
+                    enabled: true,
+                    amount: 1.0,
+                    radius: 1.2,
+                    threshold: 0.0,
+                };
+            }
+            let global = Baked::global(&edit, Source::SCENE);
+            finish_in_bands(
+                h,
+                &image,
+                1.0,
+                None,
+                &global,
+                &[],
+                |x, y| (x as f32, y as f32),
+                |_, _| (0.0, None),
+                None,
+                None,
+                None,
+                &to_out,
+                None,
+                |c: [f32; 3], _, _| c,
+            )
+            .unwrap()
+        };
+        let plain = run(false, false);
+        let hal = run(true, false);
+        let shp = run(false, true);
+        let both = run(true, true);
+        let at = |v: &[f32], x: usize, y: usize| v[(y * w + x) * 3];
+        // The edge's dark neighbour: halation alone lifts it (the glow
+        // spills); with both, the sharpen's undershoot is under the glow.
+        let (ex, ey) = (w / 2 - 1, h / 2);
+        assert!(
+            at(&hal, ex, ey) > at(&plain, ex, ey) + 0.001,
+            "halation spills onto the dark side"
+        );
+        assert!(
+            at(&shp, ex, ey) < at(&plain, ex, ey) - 0.001,
+            "the sharpen undershoots"
+        );
+        assert!(
+            at(&both, ex, ey) < at(&hal, ex, ey) - 0.001,
+            "the sharpen acts under the halation"
+        );
+        // A bright pixel away from the edge keeps the halation's glow.
+        assert!(
+            at(&both, 24, ey) > at(&shp, 24, ey) + 0.001,
+            "halation acts over the sharpen"
+        );
+    }
+
+    #[test]
     fn toning_survives_a_grey_look_but_not_a_color_one() {
         let m = crate::export::Space::Srgb.matrix();
         let px = [0.18; 3];
@@ -4234,6 +4366,61 @@ mod tests {
         for k in 0..3 {
             assert!((c[k] - plain[k]).abs() < 0.002, "{c:?} {plain:?}");
         }
+    }
+
+    /// A local's point colors go on by the local's weight, in turn
+    /// after the global's: nothing at zero, the whole shift at one,
+    /// halfway between at a half (§868).
+    #[test]
+    fn a_locals_point_color_goes_on_by_its_weight() {
+        use lumen_edit::PointColor;
+        let px = [0.5, 0.15, 0.05];
+        let s = sample(px, None, 0.0);
+        let mut local = plain_look();
+        local.point_color = vec![PointColor {
+            hue: s.hue(),
+            chroma: s.chroma(),
+            luma: s.lightness,
+            hue_range: 40.0,
+            chroma_range: 0.12,
+            luma_range: 0.35,
+            hue_shift: 60.0,
+            saturation: -0.5,
+            luminance: 0.3,
+        }];
+        let m = crate::export::Space::Srgb.matrix();
+        let global = plain_look();
+        let run = |w: f32| {
+            finish_pixel_with(
+                px,
+                &global,
+                &[(&local, w)],
+                0.0,
+                None,
+                None,
+                None,
+                None,
+                None,
+                &m,
+            )
+        };
+        let plain = finish_pixel_look(px, &plain_look(), None, &m);
+        let (zero, full, half) = (run(0.0), run(1.0), run(0.5));
+        for k in 0..3 {
+            assert!((zero[k] - plain[k]).abs() < 1e-6, "zero {zero:?} {plain:?}");
+            // Halfway in the working picture, carried through the
+            // display encode: strictly between the ends, not at
+            // either (the encode's curve takes it off the midpoint).
+            let (lo, hi) = (zero[k].min(full[k]), zero[k].max(full[k]));
+            assert!(
+                half[k] > lo && half[k] < hi || (hi - lo) < 1e-6,
+                "half {half:?} {zero:?} {full:?}"
+            );
+        }
+        assert!(
+            full[0] < plain[0] - 0.01 && full[1] > plain[1] + 0.05,
+            "{full:?} {plain:?}"
+        );
     }
 
     /// A look is one stage of the finish, so the whole-image path

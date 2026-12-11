@@ -941,8 +941,10 @@ pub(crate) fn dropper_down(st: &mut State, app: &App) -> bool {
 /// tool off the Retouch tab.
 pub(crate) fn dropper_on_tab(kind: &str, tab: &str, masked: bool) -> bool {
     match kind {
-        "White" | "Curve" | "Mixer" => tab == "Develop" || (tab == "Masks" && masked),
-        "Defringe" | "PointColor" => tab == "Develop",
+        "White" | "Curve" | "Mixer" | "PointColor" => {
+            tab == "Develop" || (tab == "Masks" && masked)
+        }
+        "Defringe" => tab == "Develop",
         "Range" => tab == "Masks" && masked,
         _ => false,
     }
@@ -2189,8 +2191,11 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     let m = preview_white(&mut st, key);
                     let px: [f32; 3] =
                         std::array::from_fn(|r| m[r][0] * px[0] + m[r][1] * px[1] + m[r][2] * px[2]);
-                    let mut edit = read_edit(&app, &st.develop.edit, None);
-                    if edit.point_color.len() >= lumen_edit::point_color::MAX_POINTS {
+                    let target = st.develop.target;
+                    let mut edit = read_edit(&app, &st.develop.edit, target);
+                    if crate::panel::color::point_list(&edit, target).len()
+                        >= lumen_edit::point_color::MAX_POINTS
+                    {
                         app.set_status(
                             tr!("eight picked colors at most: take one away first").into(),
                         );
@@ -2198,17 +2203,19 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                         let stops = st.develop.drawn_kind.lifted(&edit).baseline(&edit.light)
                             + edit.light.effective().exposure;
                         let s = finish::sample(px, None, stops);
-                        edit.point_color.push(lumen_edit::PointColor::picked(
+                        let list = crate::panel::color::point_list_mut(&mut edit, target)
+                            .expect("no target looks in the picture's list");
+                        list.push(lumen_edit::PointColor::picked(
                             s.hue(),
                             s.chroma(),
                             s.lightness,
                         ));
-                        let selected = edit.point_color.len() - 1;
+                        let selected = list.len() - 1;
                         st.develop.edit = edit;
                         app.set_point_selected(selected as i32);
                         crate::panel::color::show_point(
                             &app,
-                            &st.develop.edit.point_color,
+                            crate::panel::color::point_list(&st.develop.edit, target),
                         );
                         app.set_status("".into());
                     }

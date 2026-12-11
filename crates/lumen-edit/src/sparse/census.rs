@@ -103,6 +103,7 @@ pub(crate) const LATER: &[(&str, u32, &str)] = &[
     ("halation", 20, "{}"),
     ("look.preserve_luminance", 21, "false"),
     ("point_color", 22, "[]"),
+    ("adjustments[].look.point_color", 23, "[]"),
 ];
 
 /// What a reader fills at 10, and the variants at 10: with their paths
@@ -783,6 +784,7 @@ fn look_tree(l: &Look) -> Value {
         white_balance => local_white_tree,
         detail => detail_tree,
         grain => local_grain_tree,
+        point_color => list_of(point_tree),
     })
 }
 
@@ -1046,6 +1048,7 @@ pub(crate) fn edits() -> Vec<(&'static str, Edit)> {
         output_sharpen_radius: Some(0.7),
         output_sharpen_threshold: Some(0.8),
     };
+    a.look.point_color = vec![crate::PointColor::picked(200.0, 0.08, 0.5)];
     for c in &mut a.mask.components {
         if let Shape::Part {
             person: Some(p), ..
@@ -1587,6 +1590,9 @@ fn an_edit_without_a_lift_keeps_its_floor_and_writes_none() {
         e.halation = crate::Halation::default();
         e.look_lut.preserve_luminance = false;
         e.point_color.clear();
+        for a in &mut e.adjustments {
+            a.look.point_color.clear();
+        }
         assert!(crate::levels::write_floor([&e]) < 13, "{name}");
         let json = serde_json::to_value(&e).unwrap();
         assert!(json.get("lift").is_none(), "{name}");

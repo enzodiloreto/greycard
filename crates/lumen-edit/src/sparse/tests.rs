@@ -662,7 +662,9 @@ fn a_state_written_again_is_made_again_only_when_it_changed() {
 /// shape of: each list or option of a struct, and each tagged or
 /// converted enum, in the files the edit is made from. Each is ruled in
 /// `sparse.rs` by its path ([`Defaults::element`], [`read_at`]) or is
-/// not an object written in a state.
+/// not an object written in a state. `Calibration` (§871) is the
+/// second kind: a measured grain wedge's report, in memory only, so
+/// its `rows` below is listed and never ruled.
 pub(super) const SHAPES: &str = "\
 brush.rs: done: Vec<Stroke>,
 brush.rs: pub points: Vec<Pos>,
@@ -684,6 +686,7 @@ geometry.rs: pub axis: Option<Guide>,
 geometry.rs: pub crop: Option<Crop>,
 geometry.rs: pub facing: Option<Facing>,
 geometry.rs: pub first: Option<GuideStroke>,
+grain.rs: pub rows: Vec<CalRow>,
 look.rs: enum Row: struct variant Heading
 look.rs: enum Row: struct variant Look
 look.rs: pub variant: Option<DisplayCurve>,

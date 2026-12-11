@@ -242,6 +242,18 @@ pub struct Tile<'a> {
     pub rect: (u32, u32, u32, u32),
 }
 
+/// What a `render_with_tile` drew: the size, the edit's view, the
+/// tile's view, rect and full size, and its texture.
+type RefDrawn = (
+    u32,
+    u32,
+    View,
+    View,
+    (u32, u32, u32, u32),
+    (u32, u32),
+    gpu::Texture,
+);
+
 impl View {
     /// A view of nothing at the identity everywhere: what a clear
     /// draws under, and what an encoded picture, which the look never
@@ -414,6 +426,9 @@ pub struct Renderer {
     /// Scratch target and cache for Before/After split-screen compare.
     split_target: Option<gpu::Texture>,
     split_drawn: Option<(u32, u32, View, View, u32)>,
+    /// What `render_with_tile` last drew, so the same composite is
+    /// not drawn again (§870).
+    ref_drawn: Option<RefDrawn>,
     /// The display table carries the proof's gamut marks.
     gamut_marks: bool,
     /// The most taps a side the view averages over a pixel below 1:1
@@ -780,6 +795,7 @@ impl Renderer {
             halation: None,
             split_target: None,
             split_drawn: None,
+            ref_drawn: None,
             gamut_marks: false,
             most_taps: minify::MOST_TAPS,
             osharp,

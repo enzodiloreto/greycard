@@ -211,8 +211,9 @@ impl Provider {
 
     /// The adapter this provider would run on, named well enough to
     /// tell it apart from another one, or `None` when there is
-    /// nothing to remember it by: CPU is not a piece of hardware that
-    /// changes under us the way a GPU and its driver do, and neither
+    /// nothing to remember it by: CPU takes the constant name `cpu`
+    /// (§869), which never goes stale the way a GPU and its driver
+    /// do, and which the race record needs for its side; neither
     /// `ort` nor ONNX Runtime's own execution providers say which
     /// adapter they picked, so this asks the graphics stack directly
     /// and only for that name, not to run anything on it.
@@ -230,7 +231,7 @@ impl Provider {
             Provider::WebGpu => webgpu_adapter_identity(),
             #[cfg(not(webgpu_ep))]
             Provider::WebGpu => None,
-            Provider::Cpu => None,
+            Provider::Cpu => Some("cpu".to_string()),
         }
     }
 }
@@ -1321,6 +1322,14 @@ pub struct Loaded {
 /// file at the same shape, on the same adapter and build, opens the
 /// winner first without a race, the other after it only if the winner
 /// fails ([`settled_race`]): one session a load, not two.
+///
+/// WebGPU races the CPU the same way where no Core ML is in the list
+/// and the load is remembered at a free shape, whose warm run is
+/// representative: a slow adapter — an integrated GPU whose warm run
+/// is seconds where the CPU's is one — would otherwise be kept for
+/// succeeding at all, the CPU never tried (§869). The CPU is warmed
+/// for the race though a CPU last in line is not, and the race runs
+/// once per file, shape, adapter and build: the record settles it.
 pub fn open(
     path: &Path,
     level: GraphOptimizationLevel,
@@ -1472,16 +1481,30 @@ pub fn open_fixed(
         }
         None => providers.to_vec(),
     };
-    // Core ML's session and its timed run, held while the provider
-    // after it is timed against it.
+    // WebGPU against the CPU races where the record can settle it:
+    // remembered, no Core ML in the list (whose race above is the
+    // Mac's, the CPU after it not tried), and a free shape — a load
+    // fixed at a shape warms up at a probe (`skip_warm`'s sibling
+    // case, the denoiser without Core ML), which no race may time by.
+    let cpu_race = remember.is_some()
+        && settled.is_none()
+        && fixed.is_empty()
+        && !order.contains(&Provider::CoreMl)
+        && order.contains(&Provider::WebGpu)
+        && order.contains(&Provider::Cpu);
+    // The leading racer's session and its timed run, held while the
+    // provider after it is timed against it.
     let mut held: Option<(Loaded, f64)> = None;
 
     for (i, &provider) in order.iter().enumerate() {
-        if held.is_some() && provider == Provider::Cpu {
+        if held.is_some() && provider == Provider::Cpu && !cpu_race {
             break;
         }
         let last = i + 1 == order.len();
-        let racing = settled.is_none() && held.is_none() && races(provider, &order[i + 1..]);
+        let racing = settled.is_none()
+            && held.is_none()
+            && (races(provider, &order[i + 1..])
+                || webgpu_races_cpu(provider, &order[i + 1..], cpu_race));
         let timed = racing || held.is_some();
         // Started before the adapter probe (cached after its first
         // call a process, but the first call still costs something),
@@ -1507,7 +1530,11 @@ pub fn open_fixed(
             tried.push(format!("{}: {reason} (remembered)", provider.name()));
             continue;
         }
-        let skip_warm = skip_warm(last, provider);
+        // A racing CPU is warmed, or there is nothing to time; a
+        // settled CPU winner, opened first, is not, as a CPU last in
+        // line is not.
+        let skip_warm = !timed
+            && (skip_warm(last, provider) || (settled.is_some() && provider == Provider::Cpu));
 
         let file = match core_ml {
             Some(file) if provider == Provider::CoreMl => file,
@@ -1676,22 +1703,34 @@ fn races(provider: Provider, rest: &[Provider]) -> bool {
     provider == Provider::CoreMl && rest.iter().any(|p| *p != Provider::Cpu)
 }
 
-/// Core ML and the provider it would be timed against, where
-/// `providers` races them.
+/// Whether `provider` is timed against a following CPU: WebGPU only,
+/// and only where the load runs that race, so an unremembered load
+/// never pays two warm runs for a race nothing can settle.
+fn webgpu_races_cpu(provider: Provider, rest: &[Provider], cpu_race: bool) -> bool {
+    cpu_race && provider == Provider::WebGpu && rest.contains(&Provider::Cpu)
+}
+
+/// The pair `providers` races, where it races any: Core ML against
+/// the next GPU provider, else WebGPU against the CPU.
 fn racer(providers: &[Provider]) -> Option<(Provider, Provider)> {
-    let i = providers.iter().position(|&p| p == Provider::CoreMl)?;
-    let rival = providers[i + 1..]
-        .iter()
-        .copied()
-        .find(|&p| p != Provider::Cpu)?;
-    Some((Provider::CoreMl, rival))
+    if let Some(i) = providers.iter().position(|&p| p == Provider::CoreMl) {
+        let rival = providers[i + 1..]
+            .iter()
+            .copied()
+            .find(|&p| p != Provider::Cpu)?;
+        return Some((Provider::CoreMl, rival));
+    }
+    let i = providers.iter().position(|&p| p == Provider::WebGpu)?;
+    providers[i + 1..]
+        .contains(&Provider::Cpu)
+        .then_some((Provider::WebGpu, Provider::Cpu))
 }
 
 /// The winner of the race `providers` would run, as the record has it
 /// for the file named by `hash` at `shape`: both sides' entries worked,
 /// were timed at that shape, and still apply to the adapter `adapter`
-/// names for each and to `build`. A tie goes to Core ML, as it does in
-/// the race. `None` when either side is missing, failed, untimed,
+/// names for each and to `build`. A tie goes to the race's first
+/// side, as it does in the race. `None` when either side is missing, failed, untimed,
 /// timed at another shape, or stale, and the race is run.
 fn settled_race(
     entries: &[record::Entry],
@@ -1701,7 +1740,7 @@ fn settled_race(
     shape: &str,
     adapter: impl Fn(Provider) -> Option<String>,
 ) -> Option<Provider> {
-    let (core_ml, rival) = racer(providers)?;
+    let (first, rival) = racer(providers)?;
     let run = |p: Provider| {
         let adapter = adapter(p)?;
         let e = record::find(entries, hash, p)?;
@@ -1711,8 +1750,8 @@ fn settled_race(
             && race.shape == shape)
             .then_some(race.run_us)
     };
-    let (first, second) = (run(core_ml)?, run(rival)?);
-    Some(if second < first { rival } else { core_ml })
+    let (earlier, later) = (run(first)?, run(rival)?);
+    Some(if later < earlier { rival } else { first })
 }
 
 /// The race to write with a provider's outcome: `run` is `None` when
@@ -1741,14 +1780,17 @@ fn race_to_record(
 }
 
 /// `providers` with `winner` moved to where the race's first side
-/// stood, the other side after it; unchanged when Core ML won.
+/// stood, the other side after it; unchanged when the first side won.
 fn winner_first(providers: &[Provider], winner: Provider) -> Vec<Provider> {
     let mut order: Vec<Provider> = providers.to_vec();
-    if winner == Provider::CoreMl {
+    let Some((first, _)) = racer(providers) else {
+        return order;
+    };
+    if winner == first {
         return order;
     }
     let (Some(at), Some(from)) = (
-        order.iter().position(|&p| p == Provider::CoreMl),
+        order.iter().position(|&p| p == first),
         order.iter().position(|&p| p == winner),
     ) else {
         return order;
@@ -2541,7 +2583,8 @@ mod tests {
         let mut stale = core_ml_faster.clone();
         stale[0].build = "CoreML,WebGPU,CPU lumen 0.9.0".to_string();
         assert_eq!(settled(&stale, at), None);
-        // No race in the list: nothing to settle.
+        // The CPU side of a WebGPU race absent from the record:
+        // nothing to settle.
         assert_eq!(
             settled_race(
                 &core_ml_faster,
@@ -2601,7 +2644,78 @@ mod tests {
         );
         assert_eq!(racer(&all), Some((Provider::CoreMl, Provider::WebGpu)));
         assert_eq!(racer(&[Provider::CoreMl, Provider::Cpu]), None);
-        assert_eq!(racer(&[Provider::WebGpu, Provider::Cpu]), None);
+        assert_eq!(
+            racer(&[Provider::WebGpu, Provider::Cpu]),
+            Some((Provider::WebGpu, Provider::Cpu))
+        );
+        assert_eq!(
+            winner_first(&[Provider::WebGpu, Provider::Cpu], Provider::Cpu),
+            vec![Provider::Cpu, Provider::WebGpu]
+        );
+        assert_eq!(
+            winner_first(&[Provider::WebGpu, Provider::Cpu], Provider::WebGpu),
+            vec![Provider::WebGpu, Provider::Cpu]
+        );
+        assert!(webgpu_races_cpu(Provider::WebGpu, &[Provider::Cpu], true));
+        assert!(!webgpu_races_cpu(Provider::WebGpu, &[Provider::Cpu], false));
+        assert!(!webgpu_races_cpu(Provider::Cpu, &[Provider::Cpu], true));
+        assert!(!webgpu_races_cpu(
+            Provider::WebGpu,
+            &[Provider::CoreMl],
+            true
+        ));
+    }
+
+    /// A WebGPU-against-CPU race on record settles the next load the
+    /// same way: the faster warm run wins, a tie to WebGPU, and only
+    /// while both sides worked, were timed at this shape, and still
+    /// apply (the CPU under its constant `cpu` adapter, §869).
+    #[test]
+    fn a_webgpu_cpu_race_on_record_settles_the_next_load() {
+        let at = "";
+        let build = "CoreML,WebGPU,CPU lumen 0.9.1";
+        let settled = |entries: &[record::Entry]| {
+            settled_race(
+                entries,
+                "file-hash",
+                &[Provider::WebGpu, Provider::Cpu],
+                build,
+                at,
+                |p| Some(format!("{} adapter", p.name())),
+            )
+        };
+        let worked = || record::Outcome::Worked;
+        let cpu_faster = [
+            raced(Provider::WebGpu, at, 5_000_000, worked()),
+            raced(Provider::Cpu, at, 1_200_000, worked()),
+        ];
+        assert_eq!(settled(&cpu_faster), Some(Provider::Cpu));
+        let webgpu_faster = [
+            raced(Provider::WebGpu, at, 900_000, worked()),
+            raced(Provider::Cpu, at, 1_200_000, worked()),
+        ];
+        assert_eq!(settled(&webgpu_faster), Some(Provider::WebGpu));
+        let tie = [
+            raced(Provider::WebGpu, at, 1_200_000, worked()),
+            raced(Provider::Cpu, at, 1_200_000, worked()),
+        ];
+        assert_eq!(settled(&tie), Some(Provider::WebGpu));
+        assert_eq!(settled(&cpu_faster), Some(Provider::Cpu));
+        let failed = [
+            raced(Provider::WebGpu, at, 5_000_000, worked()),
+            raced(
+                Provider::Cpu,
+                at,
+                1_200_000,
+                record::Outcome::Failed {
+                    reason: "oom".to_string(),
+                },
+            ),
+        ];
+        assert_eq!(settled(&failed), None);
+        let mut untimed = cpu_faster.clone();
+        untimed[1].race = None;
+        assert_eq!(settled(&untimed), None);
     }
 
     #[test]

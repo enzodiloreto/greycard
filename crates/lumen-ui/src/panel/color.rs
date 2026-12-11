@@ -125,6 +125,28 @@ pub(crate) fn show_point(app: &App, points: &[lumen_edit::PointColor]) {
     app.set_point_luma_range(p.luma_range);
 }
 
+/// The picked colors the section is showing: the target mask's
+/// while a mask is up, the picture's otherwise (§868).
+pub(crate) fn point_list(
+    edit: &lumen_edit::Edit,
+    target: Option<usize>,
+) -> &[lumen_edit::PointColor] {
+    match target.and_then(|t| edit.adjustments.get(t)) {
+        Some(a) => &a.look.point_color,
+        None => &edit.point_color,
+    }
+}
+
+pub(crate) fn point_list_mut(
+    edit: &mut lumen_edit::Edit,
+    target: Option<usize>,
+) -> Option<&mut Vec<lumen_edit::PointColor>> {
+    match target {
+        Some(t) => edit.adjustments.get_mut(t).map(|a| &mut a.look.point_color),
+        None => Some(&mut edit.point_color),
+    }
+}
+
 /// The point whose reach the picture shows in red: the selected
 /// one while **Show reach** is on, and while the dropper is out
 /// for a point color, so a pick is seen as it is made (§862).
@@ -1306,11 +1328,12 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, _worker: &Rc<Worker>) {
             };
             let points = {
                 let mut st = state.borrow_mut();
-                st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, None);
-                let len = st.develop.edit.point_color.len();
+                let target = st.develop.target;
+                st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, target);
+                let len = point_list(&st.develop.edit, target).len();
                 let clamped = (new_idx.max(0) as usize).min(len.saturating_sub(1));
                 app.set_point_selected(clamped as i32);
-                st.develop.edit.point_color.clone()
+                point_list(&st.develop.edit, target).to_vec()
             };
             show_point(&app, &points);
         });
@@ -1323,7 +1346,8 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, _worker: &Rc<Worker>) {
                 return;
             };
             let mut st = state.borrow_mut();
-            st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, None);
+            let target = st.develop.target;
+            st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, target);
             drop(st);
             app.invoke_view_changed();
         });
@@ -1337,12 +1361,15 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, _worker: &Rc<Worker>) {
             };
             let points = {
                 let mut st = state.borrow_mut();
-                st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, None);
+                let target = st.develop.target;
+                st.develop.edit = crate::panel::edit::read_edit(&app, &st.develop.edit, target);
                 let selected = app.get_point_selected().max(0) as usize;
-                if selected < st.develop.edit.point_color.len() {
-                    st.develop.edit.point_color.remove(selected);
+                if let Some(list) = point_list_mut(&mut st.develop.edit, target)
+                    && selected < list.len()
+                {
+                    list.remove(selected);
                 }
-                st.develop.edit.point_color.clone()
+                point_list(&st.develop.edit, target).to_vec()
             };
             show_point(&app, &points);
             app.invoke_view_changed();

@@ -51,6 +51,16 @@ struct Params {
 // the bottom three, then each row between them its three pixels at
 // the left and its three at the right, interleaved.
 @group(0) @binding(8) var<storage, read> ring: array<f32>;
+// The same buffers as `s1`/`s3`, viewed atomically for the two
+// row-walking passes (6 and 9): their threads read the row above's
+// just-rewritten weights across waves, and a storage barrier's fence
+// does not always retire a stale cache line on every driver — an
+// atomic load bypasses it (§865).
+// One atomic view, bound per pass: pass 6 reads and writes `s1`
+// through it and pass 9 `s3` (the bind groups differ only here), so
+// cross-thread reads in a row see the values the row above wrote
+// rather than a stale cached line (§865).
+@group(0) @binding(9) var<storage, read_write> sA: array<atomic<u32>>;
 
 const TS: i32 = 160;
 const MARGIN: i32 = 16;
@@ -704,12 +714,13 @@ fn green_at_chroma(
     for (var r = 8; r < rows - 8; r++) {
         set_cell(r, c);
         if c >= 8 && c < cc1 - 8 && !is_green() {
-            let alt = 0.25 * (b(HVWT, -M1) + b(HVWT, P1) + b(HVWT, -P1) + b(HVWT, M1));
-            var hvwt = b(HVWT, 0);
+            let alt = 0.25 * (bitcast<f32>(atomicLoad(&sA[slot(HVWT, i - M1)])) + bitcast<f32>(atomicLoad(&sA[slot(HVWT, i + P1)]))
+                + bitcast<f32>(atomicLoad(&sA[slot(HVWT, i - P1)])) + bitcast<f32>(atomicLoad(&sA[slot(HVWT, i + M1)])));
+            var hvwt = bitcast<f32>(atomicLoad(&sA[slot(HVWT, i)]));
             if abs(0.5 - hvwt) < abs(0.5 - alt) {
                 hvwt = alt;
             }
-            st(HVWT, i, hvwt);
+            atomicStore(&sA[slot(HVWT, i)], bitcast<u32>(hvwt));
             let dgrb0 = hvwt * ld(VCD, i) + (1.0 - hvwt) * ld(HCD, i);
             st(DGRB0, i, dgrb0);
             st(GREEN, i, ld(CFA, i) + dgrb0);
@@ -872,11 +883,12 @@ fn diagonal_weight(
     for (var r = 10; r < rows - 10; r++) {
         set_cell(r, c);
         if c >= 10 && c < cc1 - 10 && !is_green() {
-            let alt = 0.25 * (b(PMWT, -M1) + b(PMWT, P1) + b(PMWT, -P1) + b(PMWT, M1));
-            var pmwt = b(PMWT, 0);
+            let alt = 0.25 * (bitcast<f32>(atomicLoad(&sA[slot(PMWT, i - M1)])) + bitcast<f32>(atomicLoad(&sA[slot(PMWT, i + P1)]))
+                + bitcast<f32>(atomicLoad(&sA[slot(PMWT, i - P1)])) + bitcast<f32>(atomicLoad(&sA[slot(PMWT, i + M1)])));
+            var pmwt = bitcast<f32>(atomicLoad(&sA[slot(PMWT, i)]));
             if abs(0.5 - pmwt) < abs(0.5 - alt) {
                 pmwt = alt;
-                st(PMWT, i, pmwt);
+                atomicStore(&sA[slot(PMWT, i)], bitcast<u32>(pmwt));
             }
             st(RBINT, i, 0.5 * (ld(CFA, i) + ld(RBM, i) * (1.0 - pmwt) + ld(RBP, i) * pmwt));
         }

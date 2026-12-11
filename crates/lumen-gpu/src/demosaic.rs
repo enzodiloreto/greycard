@@ -74,8 +74,11 @@ use lumen_core::develop::{rcd, vng4};
 use lumen_core::raw::CfaPattern;
 use rayon::prelude::*;
 
-use crate::plumbing::{STORAGE_BUFFER, STORAGE_BUFFER_READ, groups, layout_at, pipeline, uniform};
-use crate::{Context, Error, Result};
+use crate::plumbing::{
+    PICTURE_OUT, STORAGE_BUFFER, STORAGE_BUFFER_READ, groups, layout_at, picture_texture,
+    picture_view, pipeline, uniform,
+};
+use crate::{Context, Error, Image, Result};
 
 /// Rows computed above and below each band's own and thrown away:
 /// past the 23 a band's edges reach (see the module doc), and even.
@@ -104,6 +107,18 @@ struct Params {
 
 const _: () = assert!(std::mem::size_of::<Params>() == 48);
 
+/// The split kernel's uniform (`split.wgsl`), laid out as WGSL lays
+/// it out.
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct SplitParams {
+    size: [u32; 2],
+    src_row: u32,
+    dst_y0: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<SplitParams>() == 16);
+
 /// Taps of the mask's blur, the center first.
 const KERNEL_TAPS: usize = 7;
 
@@ -128,6 +143,8 @@ impl Mode {
 /// The op's pipelines, built once per device.
 pub(crate) struct Pipelines {
     layout: wgpu::BindGroupLayout,
+    split_layout: wgpu::BindGroupLayout,
+    split: wgpu::ComputePipeline,
     rcd: [wgpu::ComputePipeline; 6],
     mask: [wgpu::ComputePipeline; 4],
     vng4: [wgpu::ComputePipeline; 2],
@@ -212,6 +229,25 @@ impl Pipelines {
             ..Default::default()
         });
         let make = |entry: &str| pipeline(device, &module, &pl, entry);
+        let split_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("demosaic split"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("split.wgsl").into()),
+        });
+        let split_layout = layout_at(
+            device,
+            "demosaic split",
+            &[
+                (0, uniform(false)),
+                (1, STORAGE_BUFFER_READ),
+                (2, PICTURE_OUT),
+            ],
+        );
+        let split_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("demosaic split"),
+            bind_group_layouts: &[Some(&split_layout)],
+            ..Default::default()
+        });
+        let split = pipeline(device, &split_module, &split_pl, "split_planes");
         Self {
             rcd: [
                 "rcd_vh",
@@ -231,6 +267,8 @@ impl Pipelines {
             .map(make),
             vng4: ["vng_green", "vng_rgb"].map(make),
             layout,
+            split_layout,
+            split,
         }
     }
 }
@@ -268,6 +306,26 @@ impl Context {
         Frame::new(&self.device, width, height, most)
     }
 
+    /// A picture texture for a demosaic result kept on the device
+    /// (§866): written by the split kernel, read by what follows it
+    /// there (the profiled denoise).
+    fn picture_image(&self, width: u32, height: u32) -> Image {
+        Image {
+            texture: picture_texture(
+                &self.device,
+                "demosaic picture",
+                (width, height),
+                wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
+            ),
+            width,
+            height,
+            threshold: std::sync::OnceLock::new(),
+        }
+    }
+
     /// [`lumen_core::develop::rcd::demosaic_rcd`] on the GPU: the
     /// same contract, interleaved RGB back. A frame under 16 a side,
     /// or one whose bands the device cannot hold, is
@@ -279,7 +337,7 @@ impl Context {
         height: usize,
         pattern: &CfaPattern,
     ) -> Result<Vec<f32>> {
-        self.demosaic_bands(samples, width, height, pattern, Mode::Rcd, None)
+        self.demosaic_bands(samples, width, height, pattern, Mode::Rcd, None, None)
     }
 
     /// [`lumen_core::develop::vng4::demosaic_vng4`] on the GPU, as
@@ -291,7 +349,56 @@ impl Context {
         height: usize,
         pattern: &CfaPattern,
     ) -> Result<Vec<f32>> {
-        self.demosaic_bands(samples, width, height, pattern, Mode::Vng4, None)
+        self.demosaic_bands(samples, width, height, pattern, Mode::Vng4, None, None)
+    }
+
+    /// [`Context::demosaic_rcd`] kept on the device as a picture
+    /// (§866): the same run, its bands split into the planes instead
+    /// of coming back — for the profiled denoise that follows it
+    /// there. A frame the device cannot texture whole is
+    /// [`Error::Unsupported`], as the denoise's is.
+    pub fn demosaic_rcd_image(
+        &self,
+        samples: &[f32],
+        width: usize,
+        height: usize,
+        pattern: &CfaPattern,
+    ) -> Result<Image> {
+        let (w, h) = self.fits(width, height)?;
+        let image = self.picture_image(w, h);
+        self.demosaic_bands(
+            samples,
+            width,
+            height,
+            pattern,
+            Mode::Rcd,
+            None,
+            Some(&image),
+        )?;
+        Ok(image)
+    }
+
+    /// [`Context::demosaic_vng4`] as [`Context::demosaic_rcd_image`]
+    /// is RCD.
+    pub fn demosaic_vng4_image(
+        &self,
+        samples: &[f32],
+        width: usize,
+        height: usize,
+        pattern: &CfaPattern,
+    ) -> Result<Image> {
+        let (w, h) = self.fits(width, height)?;
+        let image = self.picture_image(w, h);
+        self.demosaic_bands(
+            samples,
+            width,
+            height,
+            pattern,
+            Mode::Vng4,
+            None,
+            Some(&image),
+        )?;
+        Ok(image)
     }
 
     /// [`lumen_core::develop::dual::demosaic_dual`] with RCD as its
@@ -319,6 +426,7 @@ impl Context {
                 pattern,
                 Mode::Dual,
                 Some(&threshold),
+                None,
             );
         }
         // The search reads RCD's result on the host; the blend starts
@@ -336,6 +444,7 @@ impl Context {
                     threshold: None,
                     start: None,
                     sink: Some(&frame),
+                    image: None,
                     rows,
                 },
                 None,
@@ -354,6 +463,7 @@ impl Context {
                     threshold: Some(&threshold),
                     start: Some(&frame),
                     sink: None,
+                    image: None,
                     rows,
                 },
                 Some(detail),
@@ -404,10 +514,149 @@ impl Context {
                     threshold: Some(&threshold),
                     start: Some(&frame),
                     sink: None,
+                    image: None,
                     rows,
                 },
                 detail,
             )
+        })
+    }
+
+    /// [`Context::demosaic_rcd_dual`] kept on the device as a picture
+    /// (§866): the blend's band splits into the planes; where the
+    /// threshold settles on RCD alone, RCD's result is uploaded as
+    /// the picture instead.
+    pub fn demosaic_rcd_dual_image(
+        &self,
+        samples: &[f32],
+        width: usize,
+        height: usize,
+        pattern: &CfaPattern,
+        contrast: DualContrast,
+    ) -> Result<Image> {
+        if !threshold_reads_detail(contrast) {
+            let (threshold, _) = threshold_for(contrast, &[], width, height);
+            if threshold.is_zero() {
+                return self.demosaic_rcd_image(samples, width, height, pattern);
+            }
+            let (w, h) = self.fits(width, height)?;
+            let image = self.picture_image(w, h);
+            self.demosaic_bands(
+                samples,
+                width,
+                height,
+                pattern,
+                Mode::Dual,
+                Some(&threshold),
+                Some(&image),
+            )?;
+            return Ok(image);
+        }
+        let rows = self.checked_rows(samples, width, height, pattern)?;
+        self.scoped("demosaicing", || {
+            let (w, h) = self.fits(width, height)?;
+            let image = self.picture_image(w, h);
+            let frame = self.frame(width, height);
+            let detail = self.demosaic_bands_unscoped(
+                &Bands {
+                    samples,
+                    width,
+                    height,
+                    pattern,
+                    mode: Mode::Rcd,
+                    threshold: None,
+                    start: None,
+                    sink: Some(&frame),
+                    image: None,
+                    rows,
+                },
+                None,
+            )?;
+            let (threshold, _) = threshold_for(contrast, &detail, width, height);
+            if threshold.is_zero() {
+                return self.upload_data(
+                    &detail,
+                    w,
+                    h,
+                    wgpu::TextureUsages::STORAGE_BINDING
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::COPY_SRC,
+                );
+            }
+            self.demosaic_bands_unscoped(
+                &Bands {
+                    samples,
+                    width,
+                    height,
+                    pattern,
+                    mode: Mode::Dual,
+                    threshold: Some(&threshold),
+                    start: Some(&frame),
+                    sink: None,
+                    image: Some(&image),
+                    rows,
+                },
+                None,
+            )?;
+            Ok(image)
+        })
+    }
+
+    /// [`Context::demosaic_amaze_dual`] kept on the device as a
+    /// picture (§866): the blend's band splits into the planes.
+    /// Where the threshold settles on AMaZE alone there is no image
+    /// form yet — AMaZE's own split is a later slice — and the run
+    /// declines, for the CPU's demosaic and denoise.
+    pub fn demosaic_amaze_dual_image(
+        &self,
+        samples: &[f32],
+        width: usize,
+        height: usize,
+        pattern: &CfaPattern,
+        contrast: DualContrast,
+    ) -> Result<Image> {
+        let reads = threshold_reads_detail(contrast);
+        let fixed = (!reads).then(|| threshold_for(contrast, &[], width, height).0);
+        if fixed.as_ref().is_some_and(Threshold::is_zero) {
+            return Err(Error::Unsupported(
+                "AMaZE alone has no image form yet".into(),
+            ));
+        }
+        let rows = self.checked_rows(samples, width, height, pattern)?;
+        self.scoped("demosaicing", || {
+            let (w, h) = self.fits(width, height)?;
+            let image = self.picture_image(w, h);
+            let frame = self.frame(width, height);
+            let detail = self.amaze_into_frame(samples, width, height, pattern, &frame, reads)?;
+            let threshold = match fixed {
+                Some(t) => t,
+                None => {
+                    let detail = detail.as_deref().expect("read back for the search");
+                    threshold_for(contrast, detail, width, height).0
+                }
+            };
+            if threshold.is_zero() {
+                return Err(Error::Unsupported(
+                    "AMaZE alone has no image form yet".into(),
+                ));
+            }
+            self.demosaic_bands_unscoped(
+                &Bands {
+                    samples,
+                    width,
+                    height,
+                    pattern,
+                    mode: Mode::Dual,
+                    threshold: Some(&threshold),
+                    start: Some(&frame),
+                    sink: None,
+                    image: Some(&image),
+                    rows,
+                },
+                None,
+            )?;
+            Ok(image)
         })
     }
 
@@ -476,6 +725,7 @@ impl Context {
         pattern: &CfaPattern,
         mode: Mode,
         threshold: Option<&Threshold>,
+        image: Option<&Image>,
     ) -> Result<Vec<f32>> {
         let rows = self.checked_rows(samples, width, height, pattern)?;
         self.scoped("demosaicing", || {
@@ -489,6 +739,7 @@ impl Context {
                     threshold,
                     start: None,
                     sink: None,
+                    image,
                     rows,
                 },
                 None,
@@ -510,6 +761,7 @@ impl Context {
             threshold,
             start,
             sink,
+            image,
             rows,
         } = run;
         let p = self.demosaic_pipelines()?;
@@ -590,6 +842,31 @@ impl Context {
             ],
         });
 
+        // The split to a picture image (§866), where the run's result
+        // stays on the device: a uniform a band, and a bind group over
+        // the band's rgb buffer and the image's planes.
+        let split: Option<(wgpu::Buffer, wgpu::BindGroup)> = image.map(|image| {
+            let split_params = buffer(
+                "demosaic split params",
+                std::mem::size_of::<SplitParams>() as u64,
+                U::UNIFORM | U::COPY_DST,
+            );
+            let view = picture_view(&image.texture);
+            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("demosaic split"),
+                layout: &p.split_layout,
+                entries: &[
+                    whole(0, &split_params),
+                    whole(1, &rgb),
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                ],
+            });
+            (split_params, bind)
+        });
+
         let row = width * 3;
         let row_bytes = (row * 4) as u64;
         let step = if rows == height {
@@ -603,13 +880,17 @@ impl Context {
             .collect();
         // Two staging buffers for a band's interior, made once for the
         // run, so a band runs while the one before it is unpacked.
-        let staging: [wgpu::Buffer; 2] = std::array::from_fn(|_| {
-            self.staging_buffer(
-                "demosaic read back",
-                step as u64 * row_bytes,
-                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            )
-        });
+        let staging: Option<[wgpu::Buffer; 2]> = if image.is_none() {
+            Some(std::array::from_fn(|_| {
+                self.staging_buffer(
+                    "demosaic read back",
+                    step as u64 * row_bytes,
+                    wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                )
+            }))
+        } else {
+            None
+        };
         let mut up = 0u64;
         let mut submit = |k: usize| {
             let (y0, y1) = bands[k];
@@ -645,11 +926,14 @@ impl Context {
                 start.copy_out(&mut encoder, top, bottom, &rgb, 0);
             }
             {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_bind_group(0, &bind, &[]);
+                // One pass a kernel: dispatches within a pass are not
+                // ordered against each other, and the mask reads what
+                // RCD wrote (§865).
                 let (gx, gy) = (groups(width as u32, 16), groups(band as u32, 16));
                 let mut run = |kernels: &[wgpu::ComputePipeline]| {
                     for k in kernels {
+                        let mut pass = encoder.begin_compute_pass(&Default::default());
+                        pass.set_bind_group(0, &bind, &[]);
                         pass.set_pipeline(k);
                         pass.dispatch_workgroups(gx, gy, 1);
                     }
@@ -668,19 +952,46 @@ impl Context {
             if let Some(sink) = sink {
                 sink.copy_in(&mut encoder, &rgb, offset, y0, y1);
             }
-            encoder.copy_buffer_to_buffer(&rgb, offset, &staging[k % 2], 0, bytes);
+            if let Some((split_params, split_bind)) = &split {
+                self.queue.write_buffer(
+                    split_params,
+                    0,
+                    bytemuck::bytes_of(&SplitParams {
+                        size: [width as u32, (y1 - y0) as u32],
+                        src_row: (y0 - top) as u32,
+                        dst_y0: y0 as u32,
+                    }),
+                );
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_bind_group(0, split_bind, &[]);
+                pass.set_pipeline(&p.split);
+                pass.dispatch_workgroups(groups(width as u32, 16), groups((y1 - y0) as u32, 16), 1);
+                drop(pass);
+                let submitted = self.queue.submit(Some(encoder.finish()));
+                return (submitted, None);
+            }
+            let staged = &staging
+                .as_ref()
+                .expect("staging where the result comes back")[k % 2];
+            encoder.copy_buffer_to_buffer(&rgb, offset, staged, 0, bytes);
             let submitted = self.queue.submit(Some(encoder.finish()));
             let (tx, rx) = std::sync::mpsc::channel();
-            staging[k % 2]
+            staged
                 .slice(..bytes)
                 .map_async(wgpu::MapMode::Read, move |r| {
                     let _ = tx.send(r);
                 });
-            (submitted, rx)
+            (submitted, Some(rx))
         };
 
-        let mut out = out.unwrap_or_else(|| vec![0.0f32; width * height * 3]);
-        assert_eq!(out.len(), width * height * 3);
+        let mut out = match (out, image) {
+            (Some(out), _) => out,
+            (None, Some(_)) => Vec::new(),
+            (None, None) => vec![0.0f32; width * height * 3],
+        };
+        if image.is_none() {
+            assert_eq!(out.len(), width * height * 3);
+        }
         // Keep two bands in flight so the next band's mosaic upload and command
         // encoding overlap with the GPU executing the current band. Band `k + 2`
         // reuses `staging[k % 2]`, so it is submitted right after unmapping `k`.
@@ -691,41 +1002,54 @@ impl Context {
         for k in 0..bands.len() {
             let (submitted, landed) = pending.pop_front().expect("band in flight");
             self.wait_for(submitted)?;
-            let mapped = match landed.try_recv() {
-                Ok(mapped) => mapped,
-                // The submission completed, but its map callback has not been
-                // dispatched yet; one full drain poll delivers it.
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    self.wait()?;
-                    landed
-                        .try_recv()
-                        .map_err(|_| Error::ReadBack("the map callback never came".into()))?
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    return Err(Error::ReadBack("the map callback never came".into()));
-                }
-            };
-            mapped.map_err(|e| Error::ReadBack(e.to_string()))?;
-            let (y0, y1) = bands[k];
-            let staged = &staging[k % 2];
-            let bytes = (y1 - y0) as u64 * row_bytes;
-            let data = staged
-                .slice(..bytes)
-                .get_mapped_range()
-                .map_err(|e| Error::ReadBack(e.to_string()))?;
-            copy_back(&mut out[y0 * row..y1 * row], bytemuck::cast_slice(&data));
-            drop(data);
-            staged.unmap();
+            if let Some(landed) = landed {
+                let mapped = match landed.try_recv() {
+                    Ok(mapped) => mapped,
+                    // The submission completed, but its map callback has not been
+                    // dispatched yet; one full drain poll delivers it.
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        self.wait()?;
+                        landed
+                            .try_recv()
+                            .map_err(|_| Error::ReadBack("the map callback never came".into()))?
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return Err(Error::ReadBack("the map callback never came".into()));
+                    }
+                };
+                mapped.map_err(|e| Error::ReadBack(e.to_string()))?;
+                let (y0, y1) = bands[k];
+                let staged = &staging
+                    .as_ref()
+                    .expect("staging where the result comes back")[k % 2];
+                let bytes = (y1 - y0) as u64 * row_bytes;
+                let data = staged
+                    .slice(..bytes)
+                    .get_mapped_range()
+                    .map_err(|e| Error::ReadBack(e.to_string()))?;
+                copy_back(&mut out[y0 * row..y1 * row], bytemuck::cast_slice(&data));
+                drop(data);
+                staged.unmap();
+            }
             if k + 2 < bands.len() {
                 pending.push_back(submit(k + 2));
             }
         }
         drop(submit);
-        for buffer in staging {
-            self.staging_return(buffer);
+        if let Some(staging) = staging {
+            for buffer in staging {
+                self.staging_return(buffer);
+            }
         }
         self.count_demosaic_traffic(false, up);
-        self.count_demosaic_traffic(true, (out.len() * 4) as u64);
+        self.count_demosaic_traffic(
+            true,
+            if image.is_some() {
+                0
+            } else {
+                (out.len() * 4) as u64
+            },
+        );
         Ok(out)
     }
 }
@@ -759,6 +1083,9 @@ struct Bands<'a> {
     /// Where the bands' results go on the device as well, for a run
     /// after this one to start from.
     sink: Option<&'a Frame>,
+    /// The picture the bands' results split into instead of coming
+    /// back (§866); none read back as before.
+    image: Option<&'a Image>,
     rows: usize,
 }
 

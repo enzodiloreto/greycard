@@ -593,6 +593,10 @@ pub(crate) fn read_look(app: &App) -> Look {
             enabled: app.get_local_grain_enabled(),
             amount: app.get_local_grain_amount(),
         },
+        // Never read here: the lists stand as the base had them
+        // until the section's writes land on them (`read_edit`,
+        // §868).
+        point_color: Vec::new(),
     }
 }
 
@@ -765,13 +769,26 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
             .get_bw_strength()
             .clamp(0.0, lumen_edit::bw::STRENGTH_MAX),
     };
-    // Global only, like the bw above (§857): the selected picked
-    // color's shifts from the sliders, its center kept as it was
-    // picked. With no points the list stands as the base had it.
-    if target.is_none() && !edit.point_color.is_empty() {
-        let selected = (app.get_point_selected().max(0) as usize)
-            .min(edit.point_color.len().saturating_sub(1));
-        if let Some(p) = edit.point_color.get_mut(selected) {
+    // The selected picked color's shifts from the sliders, its
+    // center kept as it was picked (§857; §868 in a target mask).
+    // A target's look was just replaced above and carries no
+    // points, so its list stands as the base had it until these
+    // writes land; with no points the list stands either way.
+    if let Some(t) = target
+        && let Some(saved) = base.adjustments.get(t).map(|a| a.look.point_color.clone())
+        && let Some(a) = edit.adjustments.get_mut(t)
+    {
+        a.look.point_color = saved;
+    }
+    let list = match target {
+        Some(t) => edit.adjustments.get_mut(t).map(|a| &mut a.look.point_color),
+        None => Some(&mut edit.point_color),
+    };
+    if let Some(list) = list
+        && !list.is_empty()
+    {
+        let selected = (app.get_point_selected().max(0) as usize).min(list.len().saturating_sub(1));
+        if let Some(p) = list.get_mut(selected) {
             p.hue_shift = app.get_point_hue_shift().clamp(-180.0, 180.0);
             p.saturation = app.get_point_saturation().clamp(-1.0, 1.0);
             p.luminance = app.get_point_luminance().clamp(-1.0, 1.0);
@@ -1158,7 +1175,7 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     app.set_mixer_saturations(band_model(&look.mixer.saturation));
     app.set_mixer_luminances(band_model(&look.mixer.luminance));
     show_mixer_band(app);
-    crate::panel::color::show_point(app, &edit.point_color);
+    crate::panel::color::show_point(app, &look.point_color);
     app.set_color_enabled(look.color.enabled);
     app.set_saturation(look.color.saturation);
     app.set_vibrance(look.color.vibrance);

@@ -635,8 +635,16 @@ fn develop_and_masks_share_one_order_and_their_six_sections() {
         .collect();
     assert_eq!(
         kept,
-        ["light", "color", "curves", "mixer", "grading", "tint"],
-        "the six shared sections are the same ones"
+        [
+            "light",
+            "color",
+            "curves",
+            "mixer",
+            "point-color",
+            "grading",
+            "tint"
+        ],
+        "the seven shared sections are the same ones"
     );
 
     // A move on one tab is the other's too.
@@ -654,6 +662,7 @@ fn develop_and_masks_share_one_order_and_their_six_sections() {
             "color",
             "curves",
             "mixer",
+            "point-color",
             "grading",
             "detail",
             "grain"
@@ -680,7 +689,7 @@ fn every_name_in_every_order_is_a_section() {
             .collect();
         assert_eq!(held, names_of(want), "{view} in {id}");
     };
-    // Develop shows all but MASK; the Masks tab its own ten.
+    // Develop shows all but MASK; the Masks tab its own eleven.
     let develop: Vec<&str> = first_of("develop")
         .iter()
         .copied()
@@ -701,6 +710,7 @@ fn every_name_in_every_order_is_a_section() {
             "color",
             "curves",
             "mixer",
+            "point-color",
             "grading",
             "tint",
             "detail",
