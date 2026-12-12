@@ -7,6 +7,7 @@ use clap::Parser;
 use lumen_edit::mask::Shape;
 use lumen_edit::{Demosaic, Edit, Learned, meta, preset};
 use slint::wgpu_30::{WGPUConfiguration, WGPUSettings, wgpu};
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::capture::{schedule_snapshot, write_screenshot};
@@ -642,6 +643,46 @@ pub(crate) fn main() -> Result<std::process::ExitCode> {
     crate::panel::crop::overlay::show(&app, &remembered);
     crate::panel::crop::show_aspects(&app, &remembered.crop_saved_aspects);
     app.set_one_section(remembered.one_section);
+    app.global::<crate::Theme>()
+        .set_glass_blur_enabled(!software_start);
+    {
+        let weak = app.as_weak();
+        app.on_window_drag(move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
+            }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        app.on_window_minimize(move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().with_winit_window(|w| {
+                    w.set_minimized(true);
+                });
+            }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        app.on_window_maximize(move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().with_winit_window(|w| {
+                    w.set_maximized(!w.is_maximized());
+                });
+            }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        app.on_window_close(move || {
+            if let Some(app) = weak.upgrade() {
+                app.invoke_quit_asked();
+            }
+        });
+    }
     app.set_filter_bar(remembered.filter_bar);
     app.set_actual_pixels(remembered.actual_pixels);
     app.set_camera_profiles_all(remembered.profiles_all_cameras);

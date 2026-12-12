@@ -211,6 +211,8 @@ export component Section inherits VerticalLayout {
     in property <length> body-spacing: 0px;
     // Nothing in the body for now (NAVIGATOR with no frame): the
     // header over the 1 px line, as folded, with no empty box.
+    /// Hide the section's own header (used when embedded inside a titled panel).
+    in property <bool> hide-header: false;
     in property <bool> empty: false;
     // The width the body gives its rows, inside its padding.
     out property <length> body-width: body.width - body.padding-left - body.padding-right;
@@ -245,6 +247,9 @@ export component Section inherits VerticalLayout {
     // raised box round the body and stays above it as it folds away,
     // and the whole row takes the press.
     Rectangle {
+        visible: !root.hide-header;
+        height: root.hide-header ? 0px : Theme.section-header-h;
+        clip: true;
         border-radius: Theme.radius-sm;
         background: root.lit ? Theme.hover : transparent;
         animate background { duration: Theme.quick; }
@@ -265,29 +270,30 @@ export component Section inherits VerticalLayout {
             clicked => { root.header-clicked(); }
         }
         HorizontalLayout {
-            spacing: Theme.space-3;
-            padding-top: Theme.space-2;
-            padding-bottom: Theme.space-2;
+            height: Theme.section-header-h;
+            spacing: Theme.space-2;
+            padding-top: 0px;
+            padding-bottom: 0px;
             padding-right: Theme.space-1;
             Rectangle {
                 horizontal-stretch: 1;
                 HorizontalLayout {
-                    spacing: Theme.space-2;
+                    spacing: 6px;
                     alignment: start;
                     Image {
-                        source: @image-url("../icons/chevron-down.svg");
-                        colorize: root.bright-head ? Theme.text : Theme.text-secondary;
-                        width: Theme.icon;
-                        height: Theme.icon;
+                        source: @image-url("../icons/glass/chevron-right.svg");
+                        colorize: root.bright-head ? Theme.text : Theme.text-helper;
+                        width: 14px;
+                        height: 14px;
                         y: (parent.height - self.height) / 2;
-                        transform-rotation: root.collapsed ? -90deg : 0deg;
+                        transform-rotation: root.collapsed ? 0deg : 90deg;
                         animate transform-rotation { duration: root.fold-time; easing: ease-out; }
                     }
                     if root.icon.width > 0: Image {
                         source: root.icon;
-                        colorize: root.bright-head ? Theme.text : Theme.text-secondary;
-                        width: Theme.icon;
-                        height: Theme.icon;
+                        colorize: root.bright-head ? Theme.text : Theme.text-helper;
+                        width: 14px;
+                        height: 14px;
                         y: (parent.height - self.height) / 2;
                     }
                     if root.owner != "": owner-text := Text {
@@ -316,12 +322,12 @@ export component Section inherits VerticalLayout {
                         // still names its section.
                         min-width: root.owner == "" ? 0px : min(self.preferred-width, 56px);
                     }
-                    // Quiet 5px accent dot when this section has active edits.
+                    // Quiet 6px amber accent dot when this section has active edits.
                     if root.modified: Rectangle {
-                        width: 5px;
-                        height: 5px;
+                        width: 6px;
+                        height: 6px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 2.5px;
+                        border-radius: 3px;
                         background: Theme.accent;
                     }
                     // Cut first, so a long one (a version's name) never
@@ -338,6 +344,7 @@ export component Section inherits VerticalLayout {
                     if root.note != "": note-text := Text {
                         text: root.note;
                         color: Theme.text-helper;
+                        font-family: Theme.font-mono;
                         font-size: Theme.font-xs;
                         vertical-alignment: center;
                     }
@@ -390,13 +397,13 @@ export component Section inherits VerticalLayout {
                     accessible-description: root.title;
                     accessible-action-default => { root.reset-clicked(); }
                     Image {
-                        source: @image-url("../icons/rotate-ccw.svg");
+                        source: @image-url("../icons/glass/reset.svg");
                         colorize: reset-area.has-hover ? Theme.text : Theme.text-secondary;
-                        width: Theme.icon;
-                        height: Theme.icon;
+                        width: 14px;
+                        height: 14px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        opacity: root.lit || reset-area.has-hover ? 1 : 0.45;
+                        opacity: root.lit || reset-area.has-hover ? 1 : 0.65;
                         animate opacity { duration: Theme.quick; }
                     }
                 }
@@ -432,9 +439,14 @@ export component Section inherits VerticalLayout {
         clip: true;
         property <bool> shut-or-empty: root.collapsed || root.empty;
         property <bool> line-only: self.shut-or-empty && self.height <= 1px;
-        background: self.line-only ? Theme.border : Theme.raised;
-        border-color: Theme.border;
-        border-width: self.line-only ? 0px : 1px;
+        background: self.line-only ? Theme.border : transparent;
+        border-width: 0px;
+        if !self.line-only && !root.hide-header: Rectangle {
+            y: parent.height - 1px;
+            width: 100%;
+            height: 1px;
+            background: Theme.border;
+        }
         // Never under the line it folds to.
         property <length> least: 1px;
         property <length> full: self.shut-or-empty ? 0px : body.preferred-height;

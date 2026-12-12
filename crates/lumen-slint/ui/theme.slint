@@ -1,3 +1,9 @@
+import "fonts/IBMPlexSans-Regular.ttf";
+import "fonts/IBMPlexSans-Medium.ttf";
+import "fonts/IBMPlexSans-SemiBold.ttf";
+import "fonts/IBMPlexMono-Regular.ttf";
+import "fonts/IBMPlexMono-Medium.ttf";
+
 // Design tokens: the palette, the type and spacing scales, the radii.
 // Everything in the panels reads from here and nowhere else.
 //
@@ -129,19 +135,19 @@ export global Theme {
     out property <bool> light: name == "Light";
 
     property <Tones> charcoal: {
-        canvas: #0f0f0f, base: #171717, surface: #1e1e1e, raised: #262626,
-        hover: #2e2e2e, hover-veil: #ffffff0d, pressed: #353535,
-        border: #303030, border-strong: #3d3d3d, sheet: #232323,
-        text: #ececec, text-secondary: #a9a9a9, text-helper: #949494, text-muted: #737373,
-        text-strong: #ffffff,
-        accent: #6ea8ff, accent-hover: #8dbbff, accent-pressed: #5b95ec,
-        accent-muted: #6ea8ff40, accent-dark: #174a96,
-        accent-dark-muted: #174a9666, selection-ring: #6ea8ff99,
-        fill: #8f96a3, accent-text: #6ea8ff,
-        selection: #6ea8ff26, focus-ring: #6ea8ff99,
-        warn-red: #e0645c, warn-yellow: #dcb63c, ok-green: #55b46e,
-        scrollbar-thumb: #a0a0a0, scrollbar-thumb-hover: #c4c4c4,
-        scrollbar-track: #2c2c2c, scrollbar-track-rest: #2c2c2c,
+        canvas: #0B0C0E, base: #00000047, surface: #1B1C1F, raised: #FFFFFF16,
+        hover: #FFFFFF21, hover-veil: #FFFFFF0F, pressed: #FFFFFF2B,
+        border: #FFFFFF13, border-strong: #FFFFFF26, sheet: #0B0C0E,
+        text: #F1F2F4, text-secondary: #B4B8C0, text-helper: #858A95, text-muted: #858A95,
+        text-strong: #FFFFFF,
+        accent: #F2A33A, accent-hover: #F7B55A, accent-pressed: #D98E26,
+        accent-muted: #F2A33A2E, accent-dark: #853800,
+        accent-dark-muted: #85380066, selection-ring: #F2A33A99,
+        fill: #F2A33A, accent-text: #F2A33A,
+        selection: #F2A33A2E, focus-ring: #F7C27A,
+        warn-red: #F0616D, warn-yellow: #F2C14E, ok-green: #46A758,
+        scrollbar-thumb: #FFFFFF38, scrollbar-thumb-hover: #FFFFFF5C,
+        scrollbar-track: #00000028, scrollbar-track-rest: #00000018,
     };
     property <Tones> grey: {
         canvas: #2a2a2a, base: #333333, surface: #3b3b3b, raised: #444444,
@@ -280,7 +286,7 @@ export global Theme {
     out property <color> accent-text: now.accent-text;
     // Ink over an accent fill (a primary button's words, a tick),
     // and a switch's knob: the same in every theme.
-    out property <color> on-accent: #101010;
+    out property <color> on-accent: #1C1204;
     out property <color> knob: #ffffff;
     // Marks drawn on the picture (the compare view's frame, a face
     // guessed, a mask's center, the level and guide lines): the blue in
@@ -332,7 +338,9 @@ export global Theme {
         return label == 0 ? base : base.mix(self.label-color(label), 1.0 - self.plate-tint-mix);
     }
 
-    // Type scale.
+    // Type scale (IBM Plex Sans / IBM Plex Mono, bundled in ui/fonts/).
+    out property <string> font-ui: "IBM Plex Sans";
+    out property <string> font-mono: "IBM Plex Mono";
     out property <length> font-xs: 11px;
     out property <length> font-sm: 12px;
     out property <length> font-md: 13px;
@@ -342,19 +350,40 @@ export global Theme {
     out property <int> weight-medium: 500;
     out property <int> weight-semibold: 600;
 
-    // Spacing scale.
+    // Spacing scale (4 px ramp).
     out property <length> space-1: 4px;
     out property <length> space-2: 8px;
     out property <length> space-3: 12px;
     out property <length> space-4: 16px;
-    out property <length> space-5: 24px;
-    out property <length> space-6: 32px;
+    out property <length> space-5: 20px;
+    out property <length> space-6: 24px;
 
-    // Radii and control sizes.
-    out property <length> radius-sm: 4px;
-    out property <length> radius-md: 6px;
-    out property <length> radius-lg: 10px;
-    out property <length> control-height: 28px;
+    // Radii and control sizes (Iteration 3 — Canvas / 03-glass).
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 14px;
+    out property <length> radius-xl: 20px;
+    out property <length> control-height: 30px;
+    out property <length> section-header-h: 38px;
+    out property <length> slider-track: 6px;
+    out property <length> slider-thumb: 16px;
+    out property <color> track: #FFFFFF29;
+    out property <color> star-filled: #F2C14E;
+
+    // Floating glass geometry & tokens (Iteration 3 — 03-glass).
+    in-out property <bool> glass-blur-enabled: true;
+    out property <brush> glass-bg: @linear-gradient(180deg, #2E3036A3 0%, #1B1C2099 100%);
+    out property <color> glass-fallback: #1B1C20ED;
+    out property <length> glass-blur: 26px;
+    out property <color> glass-border: #FFFFFF17;
+    out property <color> glass-highlight: #FFFFFF12;
+    out property <color> glass-shadow: #00000080;
+    out property <length> gap: 12px;
+    out property <length> bar-h: 44px;
+    out property <length> w-stack: 216px;
+    out property <length> w-inspector: 320px;
+    out property <length> h-dock: 84px;
+
     out property <length> icon: 16px;
     out property <duration> quick: 80ms;
     // The scroll bar's band over a list's right edge, whether or not

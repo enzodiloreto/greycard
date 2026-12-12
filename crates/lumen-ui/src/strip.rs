@@ -13,7 +13,7 @@ use crate::grid::UNKNOWN_ASPECT;
 
 /// The padding at the strip's ends and above its cells, logical
 /// pixels: the theme's `space-3`.
-pub const PAD: f32 = 12.0;
+pub const PAD: f32 = 8.0;
 /// The gap between two cells: the theme's `space-2`, room to breathe
 /// between pictures that have no padding of their own.
 pub const GAP: f32 = 8.0;
@@ -21,25 +21,19 @@ pub const GAP: f32 = 8.0;
 /// ring's width, so the ring and the hover's ground hug the picture.
 pub const RING: f32 = 2.0;
 /// The pictures' height, the row's, until a drag on the strip's top
-/// edge sets another: the default the window starts at and a
-/// double-click on the edge goes back to.
-pub const PHOTO: f32 = 91.0;
+/// edge sets another: 03-glass `.lm-dock .lm-thumb__img` (78×52).
+pub const PHOTO: f32 = 52.0;
 /// The least the pictures' height is dragged to, so the names under
 /// them stay readable.
-pub const LEAST_PHOTO: f32 = 60.0;
+pub const LEAST_PHOTO: f32 = 44.0;
 /// The narrowest and the widest a picture is drawn, width over height:
 /// a frame past either is fitted inside a cell of that shape, so a
 /// sliver keeps a cell that can be clicked and a panorama does not
 /// take the strip.
 pub const NARROWEST: f32 = 0.5;
 pub const WIDEST: f32 = 3.0;
-/// The narrowest a cell is, so a camera's twelve-character name shows
-/// whole under a portrait: "4Z4A2978.CR3" and "DSCF0438.RAF" are 74 px
-/// wide in the theme's 11 px Noto Sans, "_DSC0001.ARW" 78; 80 leaves
-/// room for a wider system face, and the floor leaves the theme's
-/// `space-2` of slack either side of that (the name has no padding of
-/// its own). A picture narrower sits centered in its cell.
-pub const FLOOR: f32 = 96.0;
+/// The narrowest a cell is (78 px matching 03-glass `.lm-dock .lm-thumb__img`).
+pub const FLOOR: f32 = 78.0;
 
 /// A picture's width for `aspect`, height over width as the grid's
 /// shapes are (zero or less for not known, which is laid out as most

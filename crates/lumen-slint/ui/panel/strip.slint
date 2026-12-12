@@ -98,8 +98,7 @@ export component Filmstrip inherits Rectangle {
     // window holds the scroll still under those.
     property <int> count: root.thumbs.length;
     changed count => { root.strip-renew(); }
-    background: Theme.surface;
-    Rectangle { y: 0; height: 1px; width: 100%; background: Theme.border; }
+    background: transparent;
     // A wheel over the strip scrolls it sideways. Slint's
     // Flickable only takes a wheel along an axis it can
     // move, and this one moves in x alone, so the vertical
@@ -317,6 +316,7 @@ export component Filmstrip inherits Rectangle {
                 name-text := Text {
                     // Said by the cell, which it names.
                     accessible-role: none;
+                    visible: in-set || tt.has-hover;
                     x: 0;
                     y: frame.height + 2px;
                     width: parent.width;
@@ -324,6 +324,7 @@ export component Filmstrip inherits Rectangle {
                     height: parent.height - self.y;
                     text: t.name;
                     color: in-set ? Theme.text : Theme.text-secondary;
+                    font-family: Theme.font-mono;
                     font-size: Theme.font-xs;
                     horizontal-alignment: center;
                     vertical-alignment: top;

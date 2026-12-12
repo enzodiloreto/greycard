@@ -10,9 +10,9 @@ use crate::settings::Settings;
 
 /// The left pane's width the window starts at, and a double-click on
 /// its edge goes back to.
-pub(crate) const LEFT: f32 = 240.0;
-/// The develop panel's: the narrowest at which no English label is cut.
-pub(crate) const RIGHT: f32 = 334.0;
+pub(crate) const LEFT: f32 = 216.0;
+/// The develop panel's: 03-glass `--lm-w-inspector` (320 px).
+pub(crate) const RIGHT: f32 = 320.0;
 
 /// The sizes the last run left; one not kept is the default.
 pub(crate) fn show(app: &App, kept: &Settings) {

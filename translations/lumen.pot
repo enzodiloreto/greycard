@@ -109,11 +109,6 @@ msgstr ""
 msgid "Cull mode"
 msgstr ""
 
-#. Develop, Crop, Masks, and Retouch
-#: crates/lumen-slint/ui/app.slint
-msgid "Panel tabs"
-msgstr ""
-
 #. The Loupe's mode buttons at the top of the develop panel
 #: crates/lumen-slint/ui/app.slint
 msgid "Crop"
@@ -245,21 +240,12 @@ msgstr ""
 msgid "{} is available"
 msgstr ""
 
-#. Help menu: under the version note
-#: crates/lumen-slint/ui/app.slint
-msgid "Not now: do not offer {} again"
-msgstr ""
-
 #: crates/lumen-slint/ui/app.slint
 msgid "Settings..."
 msgstr ""
 
 #: crates/lumen-slint/ui/app.slint
 msgid "Help"
-msgstr ""
-
-#: crates/lumen-slint/ui/app.slint
-msgid "Help menu"
 msgstr ""
 
 #. Help menu: the keys sheet, with the key that opens it
@@ -9204,24 +9190,12 @@ msgstr ""
 msgid "Previous"
 msgstr ""
 
-#: crates/lumen-slint/ui/app.slint:4901
-msgid "Match previous photo (Shift+P)"
-msgstr ""
-
 #: crates/lumen-slint/ui/app.slint:4907
 msgid "Split"
 msgstr ""
 
-#: crates/lumen-slint/ui/app.slint:4908
-msgid "Before / After split view (Shift+\\)"
-msgstr ""
-
 #: crates/lumen-slint/ui/app.slint:4918
 msgid "Solo"
-msgstr ""
-
-#: crates/lumen-slint/ui/app.slint:4919
-msgid "Keep one section open at a time"
 msgstr ""
 
 #: crates/lumen-slint/ui/panel/assets.slint:259
@@ -9288,10 +9262,6 @@ msgstr ""
 msgid "Favorites only"
 msgstr ""
 
-#: crates/lumen-slint/ui/panel/scopes.slint:141
-msgid "Before: show the Original, as the Backslash key does"
-msgstr ""
-
 #: crates/lumen-ui/src/carry.rs:447
 msgid "Point color"
 msgstr ""
@@ -9322,4 +9292,65 @@ msgstr ""
 
 #: crates/lumen-ui/src/panel/viewport.rs:2193
 msgid "eight picked colors at most: take one away first"
+msgstr ""
+
+
+#: crates/lumen-slint/ui/app.slint:4788
+msgid "Search adjustments"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:4824
+msgid "Modified"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6529
+msgid "Navigator"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6535
+msgid "Snapshots"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6541
+msgid "History"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6547
+msgid "Roots"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6553
+msgid "Collections"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6559
+msgid "Export Queue"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:6581
+msgid "EXPORT QUEUE"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:7183
+msgid "Zoom out"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:7249
+msgid "Zoom in"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:7387
+msgid "Minimize"
+msgstr ""
+
+#: crates/lumen-slint/ui/app.slint:7393
+msgid "Maximize"
+msgstr ""
+
+#: crates/lumen-slint/ui/panel/color.slint:501
+msgid "Show reach"
+msgstr ""
+
+#: crates/lumen-ui/src/keys.rs:272
+msgid "Pin the frame as a reference beside the edit, and back"
 msgstr ""

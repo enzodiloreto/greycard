@@ -10,7 +10,7 @@ import { Theme, ScrollBars, LabelColumn, MenuFit } from "theme.slint";
 // The theme's name, the label column, and the menus' fit are read on
 // the Rust side's tests.
 export { Theme, ScrollBars, LabelColumn, MenuFit } from "theme.slint";
-import { Tips, EdgeArrow, PanelButton, Segmented, Typing, SliderKeys, ButtonKeys, Folds, ScrollPane, DragEdge, HeldKeys, SectionStack, SectionSlot, SectionDrag } from "controls.slint";
+import { Tips, EdgeArrow, GlassPanel, IconButton, PanelButton, Segmented, Typing, SliderKeys, ButtonKeys, Folds, ScrollPane, DragEdge, HeldKeys, SectionStack, SectionSlot, SectionDrag } from "controls.slint";
 // The typed numbers are read on the Rust side (`entry.rs`).
 export { Typing, TypedNumber, SliderKeys, ButtonKeys } from "controls.slint";
 import { CacheLine, GridHead, GridPlace, StripPlace, StripSpan, LightroomRoot, ReportLine, Pt, ScopeMark, WheelPoint, WheelGuide, Thumb, ThumbCell, MaskBox, MaskPick, PersonBox, CompareTile, FilterChip, FacetRow, FacetRange, FacetChip, RootChip, CollectionChip, CollectionChoice, CollectionHeld, SortMenu, RecentFolder, FolderRow, FolderTile, HistoryRow, SectionResets, LookRow, ProfileRow, MatchGroup, CarryRow, PresetRow, KeyRow, BindRow, ModelLine, KeywordChip, FrameTexts, FrameMarks, QueueRow, Panes, TabPanes } from "structs.slint";
@@ -69,12 +69,15 @@ import { KeysSheet } from "panel/keys-sheet.slint";
 
 export component App inherits Window {
     title: "Lumen";
+    no-frame: true;
     icon: @image-url("../../../assets/icon/lumen.svg");
     // 800 high fits under the menu bar and above the Dock of a 13 or
     // 14 inch laptop, title bar and all; a screen with less has it cut
     // to what the screen has (`window_fit`).
     preferred-width: 1500px;
-    preferred-height: 800px;
+    preferred-height: 840px;
+    min-width: 1180px;
+    min-height: 720px;
     // The size asked for and the least the layout takes, for the
     // opening size's fit to the screen (`window_fit`), which runs
     // before the window exists and holds a size of its own; a window
@@ -84,7 +87,19 @@ export component App inherits Window {
     out property <length> least-width: self.min-width;
     out property <length> least-height: self.min-height;
     background: Theme.canvas;
+    default-font-family: Theme.font-ui;
     default-font-size: Theme.font-md;
+
+    // Frameless window controls (wired to winit in startup.rs).
+    callback window-drag();
+    callback window-minimize();
+    callback window-maximize();
+    callback window-close();
+
+    // Iteration 3 ("Canvas") UI state: active left-stack tab and inspector search/filter.
+    in-out property <string> left-stack-tab: "navigator";
+    in-out property <string> section-search: "";
+    in-out property <bool> section-modified-only: false;
 
     // The viewport: the texture the engine renders, at the size of the
     // element in physical pixels, and the interaction on it.
@@ -345,9 +360,9 @@ export component App inherits Window {
     // the strip's top edge asked for, `strip-size`, held to its floor
     // and to the strip's ceiling of a third of the window's height
     // (never under the default's), and read back by the arithmetic.
-    in-out property <length> strip-size: 91px;
-    in property <length> strip-photo-default: 91px;
-    in property <length> strip-photo-least: 60px;
+    in-out property <length> strip-size: 52px;
+    in property <length> strip-photo-default: 52px;
+    in property <length> strip-photo-least: 44px;
     // The ceilings follow the window by its `changed` handlers, not by
     // binding: the window's own least size is laid out from the panes',
     // and a binding on its size would loop through it.
@@ -534,6 +549,8 @@ export component App inherits Window {
     /// the same queue ordering the strip's range drives.
     callback grid-range(length, length, int, length);
     changed grid-open => {
+        root.left-stack-tab = root.grid-open ? "roots" : "navigator";
+        if (root.grid-open) { root.collapsed-roots = false; }
         // A field or a slider in the panel lets go of the keys: the
         // grid takes the window.
         Typing.close-all();
@@ -3486,17 +3503,17 @@ export component App inherits Window {
     // The widths a drag on the panes' inner edges asked for, kept in
     // the settings beside the hidden flags; a double-click on an edge
     // goes back to the default.
-    in-out property <length> left-size: 240px;
-    in-out property <length> right-size: 334px;
+    in-out property <length> left-size: Theme.w-stack;
+    in-out property <length> right-size: Theme.w-inspector;
     // The three widths, read by the layout and by the arrows on the
     // viewport's edges: each pane's size held to its floor and to a
     // third of the window's width, never under its default, so a
     // narrow window lays out as it did before the panes took a size.
-    property <length> left-most: 240px;
-    property <length> right-most: 334px;
+    property <length> left-most: Theme.w-stack;
+    property <length> right-most: Theme.w-inspector;
     function ceilings() {
-        root.left-most = max(240px, root.width / 3);
-        root.right-most = max(334px, root.width / 3);
+        root.left-most = max(Theme.w-stack, root.width / 3);
+        root.right-most = max(Theme.w-inspector, root.width / 3);
         root.strip-photo-most = max(root.strip-photo-default,
             root.height / 3 - root.strip-pad - root.strip-cell-rest - root.strip-foot);
         // And the rows a menu fed from a list shows.
@@ -3506,6 +3523,8 @@ export component App inherits Window {
         root.ceilings();
         LabelColumn.panel-width = root.right-w;
         LabelColumn.masks = root.shown-tab == "Masks";
+        root.left-stack-tab = root.grid-open ? "roots" : "navigator";
+        if (root.grid-open) { root.collapsed-roots = false; }
     }
     changed width => { root.ceilings(); }
     changed height => { root.ceilings(); }
@@ -4404,21 +4423,23 @@ export component App inherits Window {
         }
     }
 
-    VerticalLayout {
-        HorizontalLayout {
-            // The left pane's room: the pane itself is drawn over it,
-            // after the grid (below), so that the grid, which covers
-            // the rest of the window, leaves it showing.
-            if !root.left-hidden: Rectangle { width: root.left-w; }
-            // Viewport. Everything drawn over the picture — a mask's
-            // outline and handles, the brush under the pointer, the
-            // crop's shade — is placed in view pixels off a geometry
-            // that is free to run past the edge: a gradient's line is
-            // deliberately longer than any window, and a handle sits
-            // wherever the shape does, zoomed and panned. So the
-            // viewport clips, or that work is drawn over the left bar
-            // and the filmstrip and takes their clicks besides.
-            view := Viewport {
+    // Library subtle radial dark backdrop (03-glass `.lm-app[data-mode="library"] .lm-backdrop`).
+    if root.grid-open && !root.lightbox: Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: @radial-gradient(circle, #17191D 0%, #0B0C0E 70%);
+    }
+
+    // Full-window Viewport: the photo fills the entire window; floating
+    // glass panels sit above it.
+    view := Viewport {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        visible: !root.grid-open;
                 typing: root.snapshot-editing >= 0 || SliderKeys.holder != 0 || Typing.editing
                     || Typing.boxes > 0;
                 zoom(a, b, c) => { root.zoom(a, b, c); }
@@ -4543,15 +4564,18 @@ export component App inherits Window {
                 menu-shown => { return root.menu-shown(); }
             }
 
-            // Panel.
-            // Put away by F8 or Tab, as the left pane is.
-            if !root.right-hidden: Rectangle {
-                width: root.right-w;
-                background: Theme.surface;
-                Rectangle { x: 0; width: 1px; height: 100%; background: Theme.border; }
-                // The sections scroll; the view and export buttons stay
-                // put under them, so a long tab never hides them.
-                VerticalLayout {
+    // Floating glass Right Inspector (03-glass `.lm-insp.lm-glass`).
+    if !root.right-hidden && !root.grid-open: GlassPanel {
+        x: root.width - Theme.gap - root.right-w;
+        y: 2 * Theme.gap + Theme.bar-h;
+        width: root.right-w;
+        height: max(200px, root.height - 3 * Theme.gap - Theme.bar-h);
+        radius: Theme.radius-xl;
+        // Stop scroll/click fall-through to the full-window viewport.
+        TouchArea {
+            scroll-event(e) => { return accept; }
+        }
+        VerticalLayout {
                 // The file, what it was shot at and the scopes stay
                 // at the top while the sections scroll under them, so
                 // the histogram is in sight of whatever slider moves it.
@@ -4612,59 +4636,251 @@ export component App inherits Window {
                 // and labels are on their keys and the strip, so a
                 // lone Cull tab would be a mode switch posing as a bar.
                 // In its place, over a frame, a line saying why.
-                tabs := HorizontalLayout {
-                    padding-left: Theme.space-1;
-                    padding-right: Theme.space-1;
-                    padding-top: root.frozen && root.selected < 0 ? 0 : Theme.space-2;
-                    spacing: Theme.space-2;
-                    if root.frozen && root.selected >= 0: frozen-note := Text {
-                        text: @tr("Queued for export, shown as it will export. Edit it from its folder.");
-                        color: Theme.text-muted;
-                        font-size: Theme.font-xs;
-                        wrap: word-wrap;
-                    }
-                    if !root.frozen: cull-mode-button := Segmented {
-                        // The panel's Tab is the window's: no stop here.
-                        tab-stop: false;
-                        width: 40px;
-                        options: ["Cull"];
-                        // The Loupe's mode button at the top of the develop panel
-                        labels: [@tr("Cull")];
-                        // Rust enters Cull, or says why not.
-                        picks: false;
-                        current: root.cull-mode ? "Cull" : "";
-                        accessible-role: button;
-                        accessible-label: @tr("Cull mode");
-                        accessible-checked: root.cull-mode;
-                        rounded: false;
-                        padded: false;
-                        bordered: false;
-                        accessible-action-default => {
-                            keys.focus();
-                            root.cull-asked();
+                // Inspector tab row: Develop | Cull underlined tabs on the left,
+                // Crop / Masks / Retouch canvas tool icon buttons on the right.
+                tabs := Rectangle {
+                    height: root.frozen && root.selected < 0 ? 0px : 38px;
+                    Rectangle { y: parent.height - 1px; height: 1px; width: 100%; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: Theme.space-3;
+                        padding-right: Theme.space-3;
+                        spacing: Theme.space-2;
+                        if root.frozen && root.selected >= 0: frozen-note := Text {
+                            text: @tr("Queued for export, shown as it will export. Edit it from its folder.");
+                            color: Theme.text-muted;
+                            font-size: Theme.font-xs;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
                         }
-                        selected(t) => {
-                            keys.focus();
-                            root.cull-asked();
+                        if !root.frozen: HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 0px;
+                            // Develop tab
+                            panel-tabs := Rectangle {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                property <bool> active: !root.cull-mode && root.panel-tab == "Develop";
+                                Text {
+                                    text: @tr("Develop");
+                                    color: parent.active ? Theme.text : (dev-tab-ta.has-hover ? Theme.text : Theme.text-secondary);
+                                    font-size: Theme.font-sm;
+                                    font-weight: parent.active ? Theme.weight-semibold : Theme.weight-medium;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                if panel-tabs.active: Rectangle {
+                                    x: Theme.space-2;
+                                    y: parent.height - 2px;
+                                    width: parent.width - 2 * Theme.space-2;
+                                    height: 2px;
+                                    border-radius: 1px;
+                                    background: Theme.accent;
+                                }
+                                dev-tab-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: tab;
+                                    accessible-label: @tr("Develop");
+                                    clicked => {
+                                        keys.focus();
+                                        root.tab-chosen("Develop");
+                                    }
+                                }
+                            }
+                            // Cull tab
+                            cull-mode-button := Rectangle {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                property <bool> active: root.cull-mode;
+                                Text {
+                                    text: @tr("Cull");
+                                    color: parent.active ? Theme.text : (cull-tab-ta.has-hover ? Theme.text : Theme.text-secondary);
+                                    font-size: Theme.font-sm;
+                                    font-weight: parent.active ? Theme.weight-semibold : Theme.weight-medium;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                if cull-mode-button.active: Rectangle {
+                                    x: Theme.space-2;
+                                    y: parent.height - 2px;
+                                    width: parent.width - 2 * Theme.space-2;
+                                    height: 2px;
+                                    border-radius: 1px;
+                                    background: Theme.accent;
+                                }
+                                cull-tab-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Cull mode");
+                                    accessible-checked: root.cull-mode;
+                                    accessible-action-default => {
+                                        keys.focus();
+                                        root.cull-asked();
+                                    }
+                                    clicked => {
+                                        keys.focus();
+                                        root.cull-asked();
+                                    }
+                                }
+                            }
+                        }
+                        if !root.frozen: HorizontalLayout {
+                            horizontal-stretch: 0;
+                            spacing: 2px;
+                            alignment: center;
+                            IconButton {
+                                icon: @image-url("icons/glass/crop.svg");
+                                words: @tr("Crop");
+                                active: !root.cull-mode && root.panel-tab == "Crop";
+                                clicked => {
+                                    keys.focus();
+                                    root.tab-chosen(!root.cull-mode && root.panel-tab == "Crop" ? "Develop" : "Crop");
+                                }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/glass/mask.svg");
+                                words: @tr("Masks");
+                                active: !root.cull-mode && root.panel-tab == "Masks";
+                                clicked => {
+                                    keys.focus();
+                                    root.tab-chosen(!root.cull-mode && root.panel-tab == "Masks" ? "Develop" : "Masks");
+                                }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/glass/retouch.svg");
+                                words: @tr("Retouch");
+                                active: !root.cull-mode && root.panel-tab == "Retouch";
+                                clicked => {
+                                    keys.focus();
+                                    root.tab-chosen(!root.cull-mode && root.panel-tab == "Retouch" ? "Develop" : "Retouch");
+                                }
+                            }
                         }
                     }
-                    if !root.frozen: panel-tabs := Segmented {
-                        // The panel's Tab is the window's: no stop here.
-                        tab-stop: false;
-                        // Spoken by a screen reader: the Loupe's row of
-                        // Develop, Crop, Masks, and Retouch
-                        name: @tr("Panel tabs");
-                        options: ["Develop", "Crop", "Masks", "Retouch"];
-                        // The Loupe's mode buttons at the top of the develop panel
-                        labels: [@tr("Develop"), @tr("Crop"), @tr("Masks"), @tr("Retouch")];
-                        // Apart in French too, where the four only
-                        // just fit beside Cull.
-                        label-margin: 2px;
-                        rounded: false;
-                        padded: false;
-                        bordered: false;
-                        current <=> root.panel-tab;
-                        selected(t) => { root.tab-chosen(t); }
+                }
+                // Search adjustments + Modified chip (hidden on Crop/Masks/Retouch tools).
+                if !root.frozen && root.shown-tab == "Develop": Rectangle {
+                    height: 44px;
+                    Rectangle { y: parent.height - 1px; height: 1px; width: 100%; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: Theme.space-3;
+                        padding-right: Theme.space-3;
+                        padding-top: Theme.space-2;
+                        padding-bottom: Theme.space-2;
+                        spacing: 6px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            border-radius: Theme.radius-sm;
+                            background: Theme.base;
+                            border-width: 1px;
+                            border-color: search-input.has-focus ? Theme.focus-ring : Theme.border;
+                            HorizontalLayout {
+                                padding-left: Theme.space-2;
+                                padding-right: Theme.space-2;
+                                spacing: 6px;
+                                Image {
+                                    source: @image-url("icons/glass/search.svg");
+                                    colorize: Theme.text-helper;
+                                    width: 14px;
+                                    height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    clip: true;
+                                    if root.section-search == "": Text {
+                                        x: 0;
+                                        width: 100%;
+                                        text: @tr("Search adjustments");
+                                        color: Theme.text-helper;
+                                        font-size: Theme.font-sm;
+                                        horizontal-alignment: left;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    search-input := TextInput {
+                                        text <=> root.section-search;
+                                        color: Theme.text;
+                                        font-size: Theme.font-sm;
+                                        vertical-alignment: center;
+                                        single-line: true;
+                                        accepted => { keys.focus(); }
+                                    }
+                                }
+                                if root.section-search != "": IconButton {
+                                    icon: @image-url("icons/glass/x.svg");
+                                    words: @tr("Clear");
+                                    small: true;
+                                    y: (parent.height - self.height) / 2;
+                                    clicked => { root.section-search = ""; keys.focus(); }
+                                }
+                            }
+                        }
+                        // Modified filter chip
+                        Rectangle {
+                            horizontal-stretch: 0;
+                            width: mod-label.preferred-width + Theme.space-4;
+                            height: 28px;
+                            border-radius: Theme.radius-sm;
+                            background: root.section-modified-only ? Theme.accent-muted
+                                : (mod-ta.has-hover ? Theme.hover : Theme.raised);
+                            border-width: 1px;
+                            border-color: root.section-modified-only ? Theme.accent : Theme.border-strong;
+                            animate background { duration: Theme.quick; }
+                            mod-label := Text {
+                                text: @tr("Modified");
+                                color: root.section-modified-only ? Theme.text : Theme.text-secondary;
+                                font-size: Theme.font-xs;
+                                font-weight: Theme.weight-medium;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            mod-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                accessible-role: button;
+                                accessible-label: @tr("Modified");
+                                accessible-checked: root.section-modified-only;
+                                clicked => {
+                                    root.section-modified-only = !root.section-modified-only;
+                                    keys.focus();
+                                }
+                            }
+                        }
+                    }
+                }
+                // Tool header bar for Crop / Masks / Retouch with Done button.
+                if !root.frozen && (root.shown-tab == "Crop" || root.shown-tab == "Masks" || root.shown-tab == "Retouch"): Rectangle {
+                    height: 38px;
+                    Rectangle { y: parent.height - 1px; height: 1px; width: 100%; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: Theme.space-3;
+                        padding-right: Theme.space-3;
+                        spacing: 6px;
+                        Image {
+                            source: root.shown-tab == "Crop" ? @image-url("icons/glass/crop.svg")
+                                : root.shown-tab == "Masks" ? @image-url("icons/glass/mask.svg")
+                                : @image-url("icons/glass/retouch.svg");
+                            colorize: Theme.accent;
+                            width: 15px;
+                            height: 15px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: root.shown-tab == "Crop" ? @tr("Crop")
+                                : root.shown-tab == "Masks" ? @tr("Masks")
+                                : @tr("Retouch");
+                            color: Theme.text;
+                            font-size: Theme.font-sm;
+                            font-weight: Theme.weight-semibold;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        PanelButton {
+                            text: @tr("Done");
+                            height: 24px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { keys.focus(); root.tab-chosen("Develop"); }
+                        }
                     }
                 }
                 // The Masks tab's list of what the panel edits, pinned
@@ -4682,7 +4898,7 @@ export component App inherits Window {
                         // scope, whose height is the scope's), the tab
                         // bar and over the footer, none of which reads
                         // the list.
-                        room: root.height - root.strip-h - head.preferred-height - tabs.preferred-height - panel-foot.height;
+                        room: root.height - 3 * Theme.gap - Theme.bar-h - head.preferred-height - tabs.height - 38px;
                         adjustment-names <=> root.adjustment-names;
                         target <=> root.target;
                         adjustment-on <=> root.adjustment-on;
@@ -4923,49 +5139,6 @@ export component App inherits Window {
                         // both tabs and keep their place, their folds, and their fields'
                         // state across a switch between them. A section of one tab only
                         // holds nothing on the other and takes no room there.
-                        // Quick workflow actions on Develop: Match Previous (Shift+P),
-                        // Before/After Split-Screen (Shift+\), the pinned Reference
-                        // (Shift+R), and Solo Mode (accordion).
-                        if root.shown-tab == "Develop": HorizontalLayout {
-                            spacing: Theme.space-1;
-                            padding-bottom: Theme.space-2;
-                            PanelButton {
-                                horizontal-stretch: 1;
-                                text: @tr("Previous");
-                                words: @tr("Match previous photo (Shift+P)");
-                                enabled: root.selected >= 0 && root.has-previous && !root.frozen;
-                                clicked => { root.match-previous(); }
-                            }
-                            PanelButton {
-                                horizontal-stretch: 1;
-                                text: @tr("Split");
-                                words: @tr("Before / After split view (Shift+\\)");
-                                primary: root.split-compare;
-                                enabled: root.selected >= 0;
-                                clicked => {
-                                    root.split-compare = !root.split-compare;
-                                    root.split-compare-changed();
-                                }
-                            }
-                            PanelButton {
-                                horizontal-stretch: 1;
-                                text: @tr("Reference");
-                                words: @tr("Pinned reference beside the edit (Shift+R)");
-                                primary: root.reference-pinned;
-                                enabled: root.selected >= 0;
-                                clicked => { root.reference-key(); }
-                            }
-                            PanelButton {
-                                horizontal-stretch: 1;
-                                text: @tr("Solo");
-                                words: @tr("Keep one section open at a time");
-                                primary: root.one-section;
-                                clicked => {
-                                    root.one-section = !root.one-section;
-                                    root.one-section-changed();
-                                }
-                            }
-                        }
                         if root.shown-tab == "Develop" || root.shown-tab == "Masks": develop-stack := SectionStack {
                             view: "develop";
                             count: root.develop-order.length;
@@ -5979,87 +6152,28 @@ export component App inherits Window {
                         }
                     }
                 }
-                panel-foot := Rectangle {
-                    height: Theme.control-height + 2 * Theme.space-3 + 1px;
-                    background: Theme.surface;
-                    Rectangle { y: 0; height: 1px; width: 100%; background: Theme.border; }
-                    HorizontalLayout {
-                        padding: Theme.space-3;
-                        padding-left: Theme.space-2;
-                        padding-right: Theme.space-2;
-                        spacing: Theme.space-2;
-                        // A click fits; the chevron or a right-click
-                        // offers the zooms, each about the view's
-                        // center, as the keys' are.
-                        fit-button := PanelButton {
-                            text: @tr("zoom" => "Fit");
-                            icon: @image-url("icons/maximize.svg");
-                            has-menu: true;
-                            clicked => { root.reset-view(); }
-                            // The keys first, as the other menus do, so the
-                            // window's keys have the focus back when it
-                            // closes.
-                            menu(x, y) => {
-                                keys.focus();
-                                zoom-menu.show({ x: x, y: y });
-                            }
-                            property <bool> asked: root.zoom-menu-shown;
-                            changed asked => {
-                                if (self.asked) {
-                                    root.zoom-menu-shown = false;
-                                    keys.focus();
-                                    zoom-menu.show({ x: self.width - self.chevron-w, y: self.height });
-                                }
-                            }
-                            zoom-menu := ContextMenuArea {
-                                width: 0px;
-                                height: 0px;
-                                enabled: false;
-                                Menu {
-                                    MenuItem {
-                                        title: @tr("zoom" => "Fit");
-                                        activated => { root.reset-view(); root.menu-done(); }
-                                    }
-                                    for z in [{ level: 0.25, title: "25%" }, { level: 1.0 / 3, title: "33%" },
-                                              { level: 0.5, title: "50%" }, { level: 1, title: "100%" },
-                                              { level: 2, title: "200%" }, { level: 4, title: "400%" }]: MenuItem {
-                                        title: z.title;
-                                        activated => {
-                                            root.zoom-to(z.level, root.view-width * 1phx / 2, root.view-height * 1phx / 2);
-                                            root.menu-done();
-                                        }
-                                    }
-                                    MenuSeparator { }
-                                    // The key beside it where there is one:
-                                    // a Mac's is the green button.
-                                    MenuItem {
-                                        // View menu
-                                        title: Platform.os == OperatingSystemType.macos ? @tr("Full screen") : @tr("Full screen (F11)");
-                                        activated => { root.full-screen-toggled(); root.menu-done(); }
-                                    }
-                                }
-                            }
-                        }
-                        PanelButton {
-                            // File menu
-                            text: root.export-under-way ? @tr("Stop export") : @tr("Export...");
-                            icon: @image-url("icons/image-down.svg");
-                            primary: !root.export-under-way;
-                            enabled: root.export-under-way || (!root.busy && root.selected >= 0 && !root.culling);
-                            clicked => {
-                                if (root.export-under-way) { root.export-stop(); } else { root.export-open = true; }
-                            }
-                        }
-                    }
-                }
-                }
-            }
         }
+    }
 
-        // Filmstrip.
+    // Floating glass Filmstrip Dock (03-glass `.lm-dock.lm-glass`).
+    // Unconditional (visibility-toggled) so `strip` id stays accessible to scroll helpers.
+    GlassPanel {
+        visible: !root.strip-hidden && !root.grid-open;
+        x: root.left-hidden ? Theme.gap : 2 * Theme.gap + root.left-w;
+        y: root.height - Theme.gap - Theme.h-dock;
+        width: max(120px, root.width
+            - (root.left-hidden ? Theme.gap : 2 * Theme.gap + root.left-w)
+            - (root.right-hidden ? Theme.gap : 2 * Theme.gap + root.right-w));
+        height: Theme.h-dock;
+        radius: Theme.radius-lg;
+        TouchArea {
+            scroll-event(e) => { return accept; }
+        }
         strip := Filmstrip {
-            height: root.strip-h;
-            visible: !root.strip-hidden;
+            x: Theme.space-2;
+            y: 0;
+            width: parent.width - 2 * Theme.space-2;
+            height: parent.height;
             thumbs: root.thumbs;
             cells: root.strip-cells;
             selected <=> root.selected;
@@ -6166,8 +6280,8 @@ export component App inherits Window {
         if (root.arrow-clears(root.arrow-crop-top - 52px)) { return root.arrow-crop-top - 52px; }
         return rest;
     }
-    right-arrow := EdgeArrow {
-        x: root.width - root.right-w - self.width;
+    if !root.grid-open: right-arrow := EdgeArrow {
+        x: root.right-hidden ? root.width - self.width : root.width - Theme.gap - root.right-w - self.width;
         y: root.arrow-top(self.x, root.left-w + root.arrow-crop-left + root.arrow-crop-width);
         width: 16px;
         height: 40px;
@@ -6205,9 +6319,9 @@ export component App inherits Window {
         if (root.strip-arrow-clears(cl - 52px)) { return cl - 52px; }
         return rest;
     }
-    strip-arrow := EdgeArrow {
+    if !root.grid-open: strip-arrow := EdgeArrow {
         x: root.strip-arrow-left();
-        y: root.height - root.strip-h - self.height;
+        y: root.strip-hidden ? root.height - self.height : root.height - Theme.gap - Theme.h-dock - self.height;
         width: 40px;
         height: 16px;
         quiet: root.all-hidden();
@@ -6248,10 +6362,12 @@ export component App inherits Window {
     // texture, and everything named inside it, stays where the rest
     // of the window can reach it.
     if root.grid-open: GridSheet {
-        x: root.left-w;
-        y: 0;
-        width: root.width - root.left-w;
-        height: root.height;
+        x: root.lightbox ? 0px : (root.left-hidden ? Theme.gap : 2 * Theme.gap + root.left-w);
+        y: root.lightbox ? 0px : 2 * Theme.gap + Theme.bar-h;
+        width: root.lightbox ? root.width : max(240px, root.width - self.x - Theme.gap);
+        height: root.lightbox ? root.height : max(200px, root.height - self.y - Theme.gap);
+        open-folder => { root.open-folder(); }
+        import-asked => { root.import-asked(); }
         thumbs: root.thumbs;
         cells: root.grid-cells;
         selected <=> root.selected;
@@ -6395,102 +6511,117 @@ export component App inherits Window {
     // and over the grid, which covers everything else. Put away by F7
     // or Tab: gone altogether. At zero width its wrapping texts would
     // grow tall.
-    if !root.left-hidden: Rectangle {
-        x: 0;
-        y: 0;
+    // Floating glass Left Stack (03-glass `.lm-stack.lm-glass`): one block at a time,
+    // chosen by the top icon tabs.
+    if !root.left-hidden && !(root.grid-open && root.lightbox): left-stack-panel := GlassPanel {
+        x: Theme.gap;
+        y: 2 * Theme.gap + Theme.bar-h;
         width: root.left-w;
-        height: root.grid-open ? root.height : root.height - root.strip-h;
-        background: Theme.surface;
-        // Over the grid the pane lies over the strip's left end, which
-        // the grid leaves drawn under it: a press or a wheel in the
-        // pane's gaps must not reach a cell there. First, so the
-        // sections after it have their events before it.
+        // Hug content cleanly when compact (Navigator without tree, or empty Roots),
+        // up to the available height below the top bar.
+        height: !root.grid-open && root.left-stack-tab == "navigator" && !root.folder-tree-shown
+            ? min(312px, root.height - 3 * Theme.gap - Theme.bar-h)
+            : (root.grid-open && root.left-stack-tab == "roots" && !root.folder-tree-shown && root.library-roots.length == 0
+                ? min(210px, root.height - 3 * Theme.gap - Theme.bar-h)
+                : max(240px, root.height - 3 * Theme.gap - Theme.bar-h));
+        radius: Theme.radius-xl;
         TouchArea {
             scroll-event(e) => { return accept; }
         }
-        Rectangle { x: parent.width - 1px; width: 1px; height: 100%; background: Theme.border; }
         VerticalLayout {
-        // Library and Loupe: the grid and the one frame, the one on
-        // screen pressed. At the pane's top in both, above what
-        // scrolls, so a hand from Lightroom looking for its modules
-        // finds the way to the other from either. The Loupe comes back
-        // in the mode it was left in, Cull or Develop.
-        HorizontalLayout {
-            // The buttons and the foot stand space-2 in from the
-            // pane's sides, as the right panel's do; the boxes between
-            // them run to space-1, what scrolls kept clear of its
-            // scroll bar on the right.
-            padding-left: Theme.space-2;
-            padding-right: Theme.space-2;
-            padding-top: Theme.space-3;
-            padding-bottom: Theme.space-3;
-            spacing: Theme.space-2;
-            library-view-button := PanelButton {
-                // The view button at the top left: the grid
-                text: @tr("Library");
-                icon: @image-url("icons/library.svg");
-                primary: root.grid-open;
-                accessible-role: button;
-                accessible-label: @tr("Library view");
-                accessible-checked: root.grid-open;
-                // Out of the lightbox first, to the grid, as G and L
-                // leave it. In the export queue's view, out of it too,
-                // to what was open before.
-                clicked => {
-                    keys.focus();
-                    root.lightbox-leave();
-                    root.grid-open = true;
-                    if (root.queue-view-on) { root.queue-leave(false); }
+            padding: Theme.space-2;
+            spacing: 0px;
+            // Icon tab strip (Loupe: Navigator / Snapshots / History;
+            // Library: Roots / Collections / Export Queue / Metadata).
+            HorizontalLayout {
+                padding-bottom: Theme.space-2;
+                spacing: 2px;
+                if !root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/loupe.svg");
+                    words: @tr("Navigator");
+                    active: root.left-stack-tab == "navigator";
+                    clicked => { root.left-stack-tab = "navigator"; keys.focus(); }
+                }
+                if !root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/snapshot.svg");
+                    words: @tr("Snapshots");
+                    active: root.left-stack-tab == "snapshots";
+                    clicked => { root.left-stack-tab = "snapshots"; root.collapsed-snapshots = false; keys.focus(); }
+                }
+                if !root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/history.svg");
+                    words: @tr("History");
+                    active: root.left-stack-tab == "history";
+                    clicked => { root.left-stack-tab = "history"; root.collapsed-history = false; keys.focus(); }
+                }
+                if root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/folder.svg");
+                    words: @tr("Roots");
+                    active: root.left-stack-tab == "roots";
+                    clicked => { root.left-stack-tab = "roots"; root.collapsed-roots = false; keys.focus(); }
+                }
+                if root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/bookmark.svg");
+                    words: @tr("Collections");
+                    active: root.left-stack-tab == "collections";
+                    clicked => { root.left-stack-tab = "collections"; root.collapsed-collections = false; keys.focus(); }
+                }
+                if root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/list.svg");
+                    words: @tr("Export Queue");
+                    active: root.left-stack-tab == "queue";
+                    clicked => { root.left-stack-tab = "queue"; keys.focus(); }
+                }
+                if root.grid-open: IconButton {
+                    icon: @image-url("icons/glass/tag.svg");
+                    words: @tr("Metadata");
+                    active: root.left-stack-tab == "metadata";
+                    clicked => { root.left-stack-tab = "metadata"; root.collapsed-metadata = false; keys.focus(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle { height: 1px; width: 100%; background: Theme.border; }
+            // Active block uppercase title.
+            HorizontalLayout {
+                padding-left: Theme.space-2;
+                padding-right: Theme.space-2;
+                padding-top: Theme.space-2;
+                padding-bottom: Theme.space-1;
+                Text {
+                    text: root.grid-open
+                        ? (root.left-stack-tab == "collections" ? @tr("COLLECTIONS")
+                            : root.left-stack-tab == "queue" ? @tr("EXPORT QUEUE")
+                            : root.left-stack-tab == "metadata" ? @tr("METADATA")
+                            : @tr("ROOTS"))
+                        : (root.left-stack-tab == "snapshots" ? @tr("SNAPSHOTS")
+                            : root.left-stack-tab == "history" ? @tr("HISTORY")
+                            : @tr("NAVIGATOR"));
+                    color: Theme.text-secondary;
+                    font-size: Theme.font-xs;
+                    font-weight: Theme.weight-semibold;
+                    letter-spacing: 0.7px;
+                    vertical-alignment: center;
                 }
             }
-            loupe-view-button := PanelButton {
-                // The view button at the top left: one frame
-                text: @tr("Loupe");
-                icon: @image-url("icons/image.svg");
-                primary: !root.grid-open;
-                accessible-role: button;
-                accessible-label: @tr("Loupe view");
-                accessible-checked: !root.grid-open;
-                // Out of the lightbox and its loupe both, to the frame.
-                // In the export queue's view, out of it, to the frame
-                // open before it and its tools; Rust shows the Loupe
-                // once that list is in.
-                clicked => {
-                    keys.focus();
-                    root.lightbox-leave();
-                    if (root.queue-view-on) {
-                        root.queue-leave(true);
-                    } else {
-                        root.show-loupe();
-                    }
+            // Navigator preview (when on Navigator tab in Loupe).
+            if !root.grid-open && root.left-stack-tab == "navigator": VerticalLayout {
+                padding-left: Theme.space-1;
+                padding-right: Theme.space-1;
+                navigator-section := NavigatorSection {
+                    hide-header: true;
+                    zoom-text: root.zoom-text;
+                    collapsed-navigator <=> root.collapsed-navigator;
+                    navigator: root.navigator;
+                    reserve: root.selected >= 0 && !root.culling;
+                    nav-partial: root.nav-partial;
+                    nav-left: root.nav-left;
+                    nav-top: root.nav-top;
+                    nav-width: root.nav-width;
+                    nav-height: root.nav-height;
+                    navigate(a, b) => { root.navigate(a, b); }
+                    focus-keys => { keys.focus(); }
                 }
             }
-        }
-        Rectangle {
-            height: 1px;
-            width: 100%;
-            background: Theme.border;
-        }
-        // The Navigator stays in sight above the scrolling sections,
-        // as Analysis does on the right. It is the Loupe's alone, a
-        // header over a box as every section is.
-        if !root.grid-open: VerticalLayout {
-            padding-left: Theme.space-1;
-            padding-right: Theme.space-1;
-            navigator-section := NavigatorSection {
-                zoom-text: root.zoom-text;
-                collapsed-navigator <=> root.collapsed-navigator;
-                navigator: root.navigator;
-                reserve: root.selected >= 0 && !root.culling;
-                nav-partial: root.nav-partial;
-                nav-left: root.nav-left;
-                nav-top: root.nav-top;
-                nav-width: root.nav-width;
-                nav-height: root.nav-height;
-                navigate(a, b) => { root.navigate(a, b); }
-                focus-keys => { keys.focus(); }
-            }
-        }
         // The lists share the pane's remaining height (see
         // `share-folders`), each held to three rows at least.
         // Settings and Report stay put beneath them. A ScrollPane
@@ -6530,15 +6661,14 @@ export component App inherits Window {
                 // lists abut, each box its own end; the share edges lie
                 // over the padding at a box's foot (`SectionSlot`).
                 spacing: Theme.space-2;
-                // The way to a folder, there with FOLDERS folded or no
-                // root open.
-                VerticalLayout {
+                // Open folder + active folder row (Navigator tab in Loupe).
+                if !root.grid-open && root.left-stack-tab == "navigator": VerticalLayout {
                     vertical-stretch: 0;
                     spacing: 2px;
                     PanelButton {
                         // File menu
                         text: @tr("Open folder...");
-                        icon: @image-url("icons/folder-open.svg");
+                        icon: @image-url("icons/glass/folder.svg");
                         clicked => { keys.focus(); root.open-folder(); }
                     }
                     if root.open-folder-name != "" || root.open-folder-note != ""
@@ -6585,7 +6715,8 @@ export component App inherits Window {
                 // The other way a folder fills, from a card, and while
                 // it runs its progress under it: the grid covers the
                 // status plate. Ctrl+Shift+I reaches the same sheet.
-                if root.grid-open: VerticalLayout {
+                // Card/catalog import progress (when running).
+                if root.grid-open && (root.import-running || root.lr-running || root.import-status != "" || root.lr-status != ""): VerticalLayout {
                     vertical-stretch: 0;
                     spacing: 2px;
                     // One button for the ways in: a click opens a menu
@@ -6677,7 +6808,7 @@ export component App inherits Window {
                         resize-dragged(d) => { root.share-drag(d); }
                         resize-evened => { root.share-even(root.share-index(root.left-before(i)), root.share-index(section)); }
                         // The library's roots, with the grid: a row a root.
-                        if section == "roots" && root.grid-open: RootsSection {
+                        if section == "roots" && root.grid-open && root.left-stack-tab == "roots": RootsSection {
                             reorderable: left-stack.movable;
                             reorder-started => { left-stack.start(i); }
                             reorder-moved(x, y) => { left-stack.move(x, y); }
@@ -6705,7 +6836,9 @@ export component App inherits Window {
                         // The open root's folder tree, from the index.
                         // Its share of the pane's height (see `share-folders`):
                         // the section's own bounds, its weight, how it lies now.
-                        if section == "folders" && root.folder-tree-shown: Rectangle {
+                        if section == "folders" && root.folder-tree-shown
+                            && ((root.grid-open && root.left-stack-tab == "roots")
+                                || (!root.grid-open && root.left-stack-tab == "navigator")): Rectangle {
                             min-height: folders-section.min-height;
                             preferred-height: folders-section.preferred-height;
                             max-height: folders-section.max-height;
@@ -6743,7 +6876,7 @@ export component App inherits Window {
                         // The collections, beside the roots and the folders.
                         // Its share of the pane's height (see `share-folders`):
                         // the section's own bounds, its weight, how it lies now.
-                        if section == "collections" && root.grid-open: Rectangle {
+                        if section == "collections" && root.grid-open && root.left-stack-tab == "collections": Rectangle {
                             min-height: collections-section.min-height;
                             preferred-height: collections-section.preferred-height;
                             max-height: collections-section.max-height;
@@ -6783,7 +6916,7 @@ export component App inherits Window {
                         // first under the collections, rather than among the
                         // roots, since it is no folder; with nothing to fold,
                         // so folding one never hides the one way into its view.
-                        if section == "queue" && root.grid-open: queue-header := QueueHeader {
+                        if section == "queue" && root.grid-open && root.left-stack-tab == "queue": queue-header := QueueHeader {
                             reorderable: left-stack.movable;
                             reorder-started => { left-stack.start(i); }
                             reorder-moved(x, y) => { left-stack.move(x, y); }
@@ -6801,7 +6934,7 @@ export component App inherits Window {
                         // the grid is where a set is chosen to be named. Below
                         // the roots, folders, and collections at first, which
                         // say where the user is; this says what is chosen there.
-                        if section == "metadata" && root.grid-open: MetaSection {
+                        if section == "metadata" && root.grid-open && root.left-stack-tab == "metadata": MetaSection {
                             reorderable: left-stack.movable;
                             reorder-started => { left-stack.start(i); }
                             reorder-moved(x, y) => { left-stack.move(x, y); }
@@ -6832,7 +6965,7 @@ export component App inherits Window {
                         // frame's and a step is the way out of the mode.
                         // Its share of the pane's height (see `share-folders`):
                         // the section's own bounds, its weight, how it lies now.
-                        if section == "snapshots" && !root.grid-open && !root.cull-mode && !root.frozen: Rectangle {
+                        if section == "snapshots" && !root.grid-open && !root.cull-mode && !root.frozen && root.left-stack-tab == "snapshots": Rectangle {
                             min-height: snapshots-section.min-height;
                             preferred-height: snapshots-section.preferred-height;
                             max-height: snapshots-section.max-height;
@@ -6869,7 +7002,7 @@ export component App inherits Window {
                         // stays until the next change.
                         // Its share of the pane's height (see `share-folders`):
                         // the section's own bounds, its weight, how it lies now.
-                        if section == "history" && !root.grid-open && !root.cull-mode && !root.frozen: Rectangle {
+                        if section == "history" && !root.grid-open && !root.cull-mode && !root.frozen && root.left-stack-tab == "history": Rectangle {
                             min-height: history-section.min-height;
                             preferred-height: history-section.preferred-height;
                             max-height: history-section.max-height;
@@ -6906,128 +7039,411 @@ export component App inherits Window {
                 Rectangle { vertical-stretch: 0.0001; }
             }
         }
-        // As in the right panel, the footer starts with a full-width rule.
-        Rectangle { height: 1px; background: Theme.border; }
-        VerticalLayout {
-            padding: Theme.space-3;
-            padding-top: Theme.space-3 - 1px;
-            padding-left: Theme.space-2;
-            padding-right: Theme.space-2;
-            spacing: Theme.space-2;
-            // A newer release, when the check found one: the
-            // page in the browser, or Not now for this one.
-            if root.update-version != "": HorizontalLayout {
-                spacing: Theme.space-2;
-                PanelButton {
-                    // Help menu: a newer version is out; {} is its number
-                    text: @tr("{} is available", root.update-version);
-                    icon: @image-url("icons/sparkles.svg");
-                    horizontal-stretch: 1;
-                    clicked => { root.update-open(); }
+            // Footer icon row (Settings, Help with menu, Report a problem).
+            Rectangle { height: 1px; width: 100%; background: Theme.border; }
+            HorizontalLayout {
+                padding-top: Theme.space-2;
+                spacing: 2px;
+                IconButton {
+                    icon: @image-url("icons/glass/settings.svg");
+                    words: @tr("Settings...");
+                    clicked => { root.settings-asked(); }
                 }
-                PanelButton {
-                    icon: @image-url("icons/x.svg");
-                    accessible-role: button;
-                    // Help menu: under the version note
-                    accessible-label: @tr("Not now: do not offer {} again", root.update-version);
-                    words: @tr("Not now");
-                    width: Theme.control-height;
-                    horizontal-stretch: 0;
-                    clicked => { root.update-dismissed(); }
-                }
-            }
-            PanelButton {
-                text: @tr("Settings...");
-                icon: @image-url("icons/settings.svg");
-                clicked => { root.settings-asked(); }
-            }
-            // Help: the keys sheet, the guide in the browser, and the
-            // report, which also has its own button below, where the
-            // guide has always said it is.
-            help-button := PanelButton {
-                text: @tr("Help");
-                icon: @image-url("icons/circle-help.svg");
-                accessible-role: button;
-                accessible-label: @tr("Help menu");
-                clicked => {
-                    keys.focus();
-                    help-menu.show({ x: 0, y: self.height });
-                }
-                property <bool> asked: root.help-menu-shown;
-                changed asked => {
-                    if (self.asked) {
-                        root.help-menu-shown = false;
+                help-button := IconButton {
+                    icon: @image-url("icons/glass/help.svg");
+                    words: @tr("Help");
+                    clicked => {
+                        keys.focus();
                         help-menu.show({ x: 0, y: self.height });
                     }
-                }
-                help-menu := ContextMenuArea {
-                    width: 0px;
-                    height: 0px;
-                    enabled: false;
-                    Menu {
-                        // The sheet takes the focus itself: no
-                        // `menu-done`, whose timer would take it back.
-                        MenuItem {
-                            // Help menu: the keys sheet, with the key that opens it
-                            title: @tr("Keys (?)");
-                            activated => { root.keys-open = true; }
+                    property <bool> asked: root.help-menu-shown;
+                    changed asked => {
+                        if (self.asked) {
+                            root.help-menu-shown = false;
+                            help-menu.show({ x: 0, y: self.height });
                         }
-                        MenuItem {
-                            title: @tr("User guide");
-                            activated => { root.guide-asked(); root.menu-done(); }
-                        }
-                        MenuSeparator { }
-                        MenuItem {
-                            title: @tr("Report a problem...");
-                            activated => { root.report-asked(); root.menu-done(); }
+                    }
+                    help-menu := ContextMenuArea {
+                        width: 0px;
+                        height: 0px;
+                        enabled: false;
+                        Menu {
+                            MenuItem {
+                                title: @tr("Keys (?)");
+                                activated => { root.keys-open = true; }
+                            }
+                            MenuItem {
+                                title: @tr("User guide");
+                                activated => { root.guide-asked(); root.menu-done(); }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                title: @tr("Report a problem...");
+                                activated => { root.report-asked(); root.menu-done(); }
+                            }
                         }
                     }
                 }
+                IconButton {
+                    icon: @image-url("icons/glass/report.svg");
+                    words: @tr("Report a problem...");
+                    clicked => { root.report-asked(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
-            PanelButton {
-                text: @tr("Report a problem...");
-                icon: @image-url("icons/bug.svg");
-                clicked => { root.report-asked(); }
-            }
-        }
         }
     }
 
-    // The panes' inner edges and the strip's top edge: a drag sets the
-    // pane's width or the strip's pictures' height, held to its floor
-    // and ceiling, and a double-click goes back to the default. Inside
-    // the pane, 4 px along its edge, so the viewport keeps every pixel
-    // of its presses. The left pane's scroll band runs down its right
-    // side, its outer 4 px under this edge, and its thumb sits 4 px in
-    // from the outer edge, against this one and clear of its presses.
-    // Under the arrows,
-    // declared after, and the sheets. The Develop panel's and the
-    // strip's are the Loupe's: the grid covers both.
+    // Floating glass Top Bar (03-glass `.lm-bar.lm-glass`): mode switch,
+    // zoom + compare (Loupe only), undo/redo + Export… + window controls.
+    if !(root.grid-open && root.lightbox): top-bar := GlassPanel {
+        x: Theme.gap;
+        y: Theme.gap;
+        width: root.width - 2 * Theme.gap;
+        height: Theme.bar-h;
+        radius: Theme.radius-lg;
+        // Frameless window drag surface behind top-bar controls.
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.window-drag();
+                }
+            }
+            double-clicked => { root.window-maximize(); }
+        }
+        HorizontalLayout {
+            padding-left: Theme.space-3;
+            padding-right: 6px;
+            spacing: Theme.space-3;
+            // Left: amber Lumen mark + Library | Loupe mode switch
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.space-3;
+                alignment: start;
+                // Amber Lumen mark (`.lm-mark`)
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: Theme.accent;
+                    Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 3px;
+                        background: Theme.on-accent;
+                    }
+                }
+                // Library | Loupe segmented switch
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: Theme.control-height;
+                    width: mode-row.preferred-width;
+                    border-radius: Theme.radius-md;
+                    background: Theme.base;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    mode-row := HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+                        library-view-button := PanelButton {
+                            text: @tr("Library");
+                            icon: @image-url("icons/glass/library.svg");
+                            primary: root.grid-open;
+                            height: Theme.control-height - 4px;
+                            accessible-role: button;
+                            accessible-label: @tr("Library view");
+                            accessible-checked: root.grid-open;
+                            clicked => {
+                                keys.focus();
+                                root.lightbox-leave();
+                                root.grid-open = true;
+                                root.left-stack-tab = "roots";
+                                if (root.queue-view-on) { root.queue-leave(false); }
+                            }
+                        }
+                        loupe-view-button := PanelButton {
+                            text: @tr("Loupe");
+                            icon: @image-url("icons/glass/loupe.svg");
+                            primary: !root.grid-open;
+                            height: Theme.control-height - 4px;
+                            accessible-role: button;
+                            accessible-label: @tr("Loupe view");
+                            accessible-checked: !root.grid-open;
+                            clicked => {
+                                keys.focus();
+                                root.lightbox-leave();
+                                root.left-stack-tab = "navigator";
+                                if (root.queue-view-on) {
+                                    root.queue-leave(true);
+                                } else {
+                                    root.show-loupe();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Center (Loupe only): Zoom (- Fit +) | Compare (Previous | Split | Solo)
+            if !root.grid-open: HorizontalLayout {
+                horizontal-stretch: 0;
+                spacing: 2px;
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/glass/zoom-out.svg");
+                    words: @tr("Zoom out");
+                    small: true;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.zoom(-1.0, root.view-width * 1phx / 2, root.view-height * 1phx / 2); }
+                }
+                fit-button := Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: max(52px, fit-label.preferred-width + Theme.space-3);
+                    height: 26px;
+                    border-radius: Theme.radius-sm;
+                    background: fit-ta.has-hover ? Theme.raised : transparent;
+                    animate background { duration: Theme.quick; }
+                    fit-label := Text {
+                        text: root.zoom-text;
+                        color: Theme.text;
+                        font-family: Theme.font-mono;
+                        font-size: Theme.font-xs;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    fit-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.reset-view(); }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                keys.focus();
+                                zoom-menu.show({ x: self.mouse-x, y: self.height });
+                            }
+                        }
+                    }
+                    property <bool> asked: root.zoom-menu-shown;
+                    changed asked => {
+                        if (self.asked) {
+                            root.zoom-menu-shown = false;
+                            keys.focus();
+                            zoom-menu.show({ x: 0px, y: self.height });
+                        }
+                    }
+                    zoom-menu := ContextMenuArea {
+                        width: 0px;
+                        height: 0px;
+                        enabled: false;
+                        Menu {
+                            MenuItem {
+                                title: @tr("zoom" => "Fit");
+                                activated => { root.reset-view(); root.menu-done(); }
+                            }
+                            for z in [{ level: 0.25, title: "25%" }, { level: 1.0 / 3, title: "33%" },
+                                      { level: 0.5, title: "50%" }, { level: 1, title: "100%" },
+                                      { level: 2, title: "200%" }, { level: 4, title: "400%" }]: MenuItem {
+                                title: z.title;
+                                activated => {
+                                    root.zoom-to(z.level, root.view-width * 1phx / 2, root.view-height * 1phx / 2);
+                                    root.menu-done();
+                                }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                title: Platform.os == OperatingSystemType.macos ? @tr("Full screen") : @tr("Full screen (F11)");
+                                activated => { root.full-screen-toggled(); root.menu-done(); }
+                            }
+                        }
+                    }
+                }
+                IconButton {
+                    icon: @image-url("icons/glass/zoom-in.svg");
+                    words: @tr("Zoom in");
+                    small: true;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.zoom(1.0, root.view-width * 1phx / 2, root.view-height * 1phx / 2); }
+                }
+                // Hairline divider
+                Rectangle {
+                    width: 1px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    background: Theme.border-strong;
+                }
+                // Compare segmented group: Previous | Split | Solo
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 26px;
+                    width: compare-row.preferred-width;
+                    border-radius: Theme.radius-sm;
+                    background: Theme.base;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    compare-row := HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+                        // Previous (Before / Original toggle)
+                        Rectangle {
+                            width: prev-lbl.preferred-width + Theme.space-3;
+                            height: 22px;
+                            border-radius: Theme.radius-sm - 2px;
+                            background: root.original-on ? Theme.hover : (prev-ta.has-hover ? Theme.hover-veil : transparent);
+                            border-width: root.original-on ? 1px : 0px;
+                            border-color: Theme.border-strong;
+                            prev-lbl := Text {
+                                text: @tr("Previous");
+                                color: root.original-on ? Theme.text : Theme.text-secondary;
+                                font-size: Theme.font-xs;
+                                font-weight: root.original-on ? Theme.weight-medium : Theme.weight-regular;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            prev-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.original-key(); keys.focus(); }
+                            }
+                        }
+                        // Split (Before / After split view)
+                        Rectangle {
+                            width: split-lbl.preferred-width + Theme.space-3;
+                            height: 22px;
+                            border-radius: Theme.radius-sm - 2px;
+                            background: root.split-compare ? Theme.hover : (split-ta.has-hover ? Theme.hover-veil : transparent);
+                            border-width: root.split-compare ? 1px : 0px;
+                            border-color: Theme.border-strong;
+                            split-lbl := Text {
+                                text: @tr("Split");
+                                color: root.split-compare ? Theme.text : Theme.text-secondary;
+                                font-size: Theme.font-xs;
+                                font-weight: root.split-compare ? Theme.weight-medium : Theme.weight-regular;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            split-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.split-compare = !root.split-compare;
+                                    root.split-compare-changed();
+                                    keys.focus();
+                                }
+                            }
+                        }
+                        // Solo (single-open accordion mode)
+                        Rectangle {
+                            width: solo-lbl.preferred-width + Theme.space-3;
+                            height: 22px;
+                            border-radius: Theme.radius-sm - 2px;
+                            background: root.one-section ? Theme.hover : (solo-ta.has-hover ? Theme.hover-veil : transparent);
+                            border-width: root.one-section ? 1px : 0px;
+                            border-color: Theme.border-strong;
+                            solo-lbl := Text {
+                                text: @tr("Solo");
+                                color: root.one-section ? Theme.text : Theme.text-secondary;
+                                font-size: Theme.font-xs;
+                                font-weight: root.one-section ? Theme.weight-medium : Theme.weight-regular;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            solo-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.one-section = !root.one-section;
+                                    root.one-section-changed();
+                                    keys.focus();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Right: Undo, Redo, Export…, divider, Minimize, Maximize, Close
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                alignment: end;
+                IconButton {
+                    icon: @image-url("icons/glass/undo.svg");
+                    words: @tr("Undo");
+                    enabled: root.can-undo && !root.frozen;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.undo-edit(); keys.focus(); }
+                }
+                IconButton {
+                    icon: @image-url("icons/glass/redo.svg");
+                    words: @tr("Redo");
+                    enabled: root.can-redo && !root.frozen;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.redo-edit(); keys.focus(); }
+                }
+                PanelButton {
+                    text: root.export-under-way ? @tr("Stop export") : @tr("Export...");
+                    icon: @image-url("icons/glass/export.svg");
+                    primary: !root.export-under-way;
+                    height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    enabled: root.export-under-way || (!root.busy && root.selected >= 0 && !root.culling);
+                    clicked => {
+                        if (root.export-under-way) { root.export-stop(); } else { root.export-open = true; }
+                    }
+                }
+                // Hairline divider
+                Rectangle {
+                    width: 1px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    background: Theme.border-strong;
+                }
+                // Window controls: Minimize, Maximize, Close
+                IconButton {
+                    icon: @image-url("icons/glass/minimize.svg");
+                    words: @tr("Minimize");
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.window-minimize(); }
+                }
+                IconButton {
+                    icon: @image-url("icons/glass/maximize.svg");
+                    words: @tr("Maximize");
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.window-maximize(); }
+                }
+                IconButton {
+                    icon: @image-url("icons/glass/x.svg");
+                    words: @tr("Close");
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.window-close(); }
+                }
+            }
+        }
+    }
+
     property <length> size-from;
-    if !root.left-hidden: left-edge := DragEdge {
+    if !root.left-hidden && !(root.grid-open && root.lightbox): left-edge := DragEdge {
         along-y: false;
-        x: root.left-w - 4px;
-        y: 0;
+        x: Theme.gap + root.left-w - 4px;
+        y: 2 * Theme.gap + Theme.bar-h;
         width: 4px;
-        height: root.grid-open ? root.height : root.height - root.strip-h;
+        height: root.height - 3 * Theme.gap - Theme.bar-h;
         started => { root.size-from = root.left-w; }
         dragged(d) => { root.left-size = clamp(root.size-from + d, 200px, root.left-most); }
-        evened => { root.left-size = 240px; }
+        evened => { root.left-size = Theme.w-stack; }
     }
     if !root.right-hidden && !root.grid-open: right-edge := DragEdge {
         along-y: false;
-        x: root.width - root.right-w;
-        y: 0;
+        x: root.width - Theme.gap - root.right-w;
+        y: 2 * Theme.gap + Theme.bar-h;
         width: 4px;
-        height: root.height - root.strip-h;
+        height: root.height - 3 * Theme.gap - Theme.bar-h;
         started => { root.size-from = root.right-w; }
         dragged(d) => { root.right-size = clamp(root.size-from - d, 280px, root.right-most); }
-        evened => { root.right-size = 334px; }
+        evened => { root.right-size = Theme.w-inspector; }
     }
     if !root.strip-hidden && !root.grid-open: strip-edge := DragEdge {
-        x: 0;
-        y: root.height - root.strip-h;
-        width: root.width;
+        x: root.left-hidden ? Theme.gap : 2 * Theme.gap + root.left-w;
+        y: root.height - Theme.gap - Theme.h-dock;
+        width: max(120px, root.width
+            - (root.left-hidden ? Theme.gap : 2 * Theme.gap + root.left-w)
+            - (root.right-hidden ? Theme.gap : 2 * Theme.gap + root.right-w));
         height: 4px;
         started => { root.size-from = root.strip-photo; }
         dragged(d) => {
@@ -7042,7 +7458,7 @@ export component App inherits Window {
     // as the others, and in the lightbox, which shows nothing but the
     // pictures until the pointer asks; there its ground is the canvas.
     EdgeArrow {
-        x: root.left-w;
+        x: root.left-hidden ? 0px : Theme.gap + root.left-w;
         y: root.grid-open ? (root.height - self.height) / 2 : root.arrow-top(self.x, root.left-w + root.arrow-crop-left);
         width: 16px;
         height: 40px;

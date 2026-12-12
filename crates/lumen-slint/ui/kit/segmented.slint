@@ -29,6 +29,8 @@ export component Segmented inherits Rectangle {
     in property <bool> rounded: true;
     in property <bool> bordered: true;
     in property <bool> padded: true;
+    /// Use amber accent fill on the active option (`.lm-segmented--accent`).
+    in property <bool> accent-active: false;
     /// Whether Tab stops on it: one stop for the row, as a radio
     /// group's, where Left and Right move the choice at once. A click
     /// never gives it the keys, so the window's arrows stay the
@@ -144,11 +146,13 @@ export component Segmented inherits Rectangle {
             property <bool> on: option == root.current;
             property <bool> usable: root.why-not[i] == "";
             border-radius: root.rounded ? Theme.radius-sm : 0px;
-            background: on ? Theme.raised : (t.has-hover && root.enabled && usable ? Theme.hover : transparent);
+            background: on
+                ? (root.accent-active ? Theme.accent : Theme.raised)
+                : (t.has-hover && root.enabled && usable ? Theme.hover-veil : transparent);
             animate background { duration: Theme.quick; }
             // The keys' ring, on the option they move from.
-            border-width: root.keys-here && i == root.at ? 2px : 0;
-            border-color: Theme.focus-ring;
+            border-width: root.keys-here && i == root.at ? 2px : (on && !root.accent-active ? 1px : 0px);
+            border-color: root.keys-here && i == root.at ? Theme.focus-ring : Theme.border-strong;
             // Each option a radio button, named by its words; its key,
             // for automation, the option itself.
             accessible-role: radio-button;
@@ -176,9 +180,11 @@ export component Segmented inherits Rectangle {
                 // Said once, by its radio button.
                 accessible-role: none;
                 text: i < root.labels.length ? root.labels[i] : option;
-                color: !usable ? Theme.text-muted : on ? Theme.text : Theme.text-secondary;
+                color: !usable ? Theme.text-muted
+                    : on ? (root.accent-active ? Theme.on-accent : Theme.text)
+                    : Theme.text-secondary;
                 font-size: Theme.font-xs;
-                font-weight: on ? Theme.weight-medium : Theme.weight-regular;
+                font-weight: on ? (root.accent-active ? Theme.weight-semibold : Theme.weight-medium) : Theme.weight-regular;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 // Only an equal-width option can be narrower than its
