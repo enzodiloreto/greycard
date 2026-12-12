@@ -7196,7 +7196,7 @@ export component App inherits Window {
                     words: @tr("Zoom out");
                     small: true;
                     y: (parent.height - self.height) / 2;
-                    clicked => { root.zoom(-1.0, root.view-width * 1phx / 2, root.view-height * 1phx / 2); }
+                    clicked => { root.zoom(0.8, root.view-width * 1phx / 2, root.view-height * 1phx / 2); }
                 }
                 fit-button := Rectangle {
                     y: (parent.height - self.height) / 2;
@@ -7262,7 +7262,7 @@ export component App inherits Window {
                     words: @tr("Zoom in");
                     small: true;
                     y: (parent.height - self.height) / 2;
-                    clicked => { root.zoom(1.0, root.view-width * 1phx / 2, root.view-height * 1phx / 2); }
+                    clicked => { root.zoom(1.25, root.view-width * 1phx / 2, root.view-height * 1phx / 2); }
                 }
                 // Hairline divider
                 Rectangle {

@@ -883,3 +883,4 @@ in its section; the roadmap and the changelog only point at it.
 - [§869. WebGPU races the CPU at load](notes/869-webgpu-races-the-cpu-at-load.md) (2026-12-11)
 - [§870. A frame pinned beside the edit](notes/870-a-frame-pinned-beside-the-edit.md) (2026-12-11)
 - [§871. The grain measured against a wedge](notes/871-the-grain-measured-against-a-wedge.md) (2026-12-11)
+- [§872. The zoom buttons step by the keys' factors, and the glass follows the palette](notes/872-the-zoom-buttons-and-the-glass-in-every-palette.md) (2026-12-12)

@@ -61,6 +61,13 @@ struct Tones {
     scrollbar-thumb-hover: color,
     scrollbar-track: color,
     scrollbar-track-rest: color,
+    glass-top: color,
+    glass-bottom: color,
+    glass-fallback: color,
+    glass-border: color,
+    glass-highlight: color,
+    glass-shadow: color,
+    track: color,
 }
 
 // The scroll bars, every one of them at once: whether a bar fades at
@@ -148,6 +155,9 @@ export global Theme {
         warn-red: #F0616D, warn-yellow: #F2C14E, ok-green: #46A758,
         scrollbar-thumb: #FFFFFF38, scrollbar-thumb-hover: #FFFFFF5C,
         scrollbar-track: #00000028, scrollbar-track-rest: #00000018,
+        glass-top: #2E3036A3, glass-bottom: #1B1C2099, glass-fallback: #1B1C20ED,
+        glass-border: #FFFFFF17, glass-highlight: #FFFFFF12, glass-shadow: #00000080,
+        track: #FFFFFF29,
     };
     property <Tones> grey: {
         canvas: #2a2a2a, base: #333333, surface: #3b3b3b, raised: #444444,
@@ -163,6 +173,9 @@ export global Theme {
         warn-red: #e0645c, warn-yellow: #dcb63c, ok-green: #55b46e,
         scrollbar-thumb: #b0b0b0, scrollbar-thumb-hover: #d4d4d4,
         scrollbar-track: #474747, scrollbar-track-rest: #474747,
+        glass-top: #3B3B3BA3, glass-bottom: #2A2A2A99, glass-fallback: #2A2A2AED,
+        glass-border: #FFFFFF17, glass-highlight: #FFFFFF12, glass-shadow: #00000080,
+        track: #FFFFFF29,
     };
     property <Tones> light-palette: {
         canvas: #b0b0b0, base: #c4c4c4, surface: #d4d4d4, raised: #e2e2e2,
@@ -178,6 +191,9 @@ export global Theme {
         warn-red: #a12a22, warn-yellow: #6e5600, ok-green: #1f6531,
         scrollbar-thumb: #666666, scrollbar-thumb-hover: #484848,
         scrollbar-track: #bdbdbd, scrollbar-track-rest: #bababa,
+        glass-top: #FFFFFFB3, glass-bottom: #F0F0F2A6, glass-fallback: #F4F4F4ED,
+        glass-border: #00000014, glass-highlight: #FFFFFF80, glass-shadow: #00000033,
+        track: #00000029,
     };
     // Charcoal's surfaces and text, and its red and green words, with
     // an orange accent, the chosen row tinted with it, a lighter yellow
@@ -196,6 +212,9 @@ export global Theme {
         warn-red: #e0645c, warn-yellow: #eac94a, ok-green: #55b46e,
         scrollbar-thumb: #a0a0a0, scrollbar-thumb-hover: #c4c4c4,
         scrollbar-track: #2c2c2c, scrollbar-track-rest: #2c2c2c,
+        glass-top: #2E3036A3, glass-bottom: #1B1C2099, glass-fallback: #1B1C20ED,
+        glass-border: #FFFFFF17, glass-highlight: #FFFFFF12, glass-shadow: #00000080,
+        track: #FFFFFF29,
     };
     property <Tones> now: name == "Light" ? light-palette
         : name == "Grey" ? grey
@@ -367,17 +386,20 @@ export global Theme {
     out property <length> section-header-h: 38px;
     out property <length> slider-track: 6px;
     out property <length> slider-thumb: 16px;
-    out property <color> track: #FFFFFF29;
+    out property <color> track: now.track;
     out property <color> star-filled: #F2C14E;
 
-    // Floating glass geometry & tokens (Iteration 3 — 03-glass).
+    // Floating glass geometry & tokens (Iteration 3 — 03-glass). The
+    // colors are per palette (§872): a dark glass under Light's dark
+    // ink read as nothing, so each palette carries its own glass and
+    // slider track, Charcoal's unchanged from the redesign's values.
     in-out property <bool> glass-blur-enabled: true;
-    out property <brush> glass-bg: @linear-gradient(180deg, #2E3036A3 0%, #1B1C2099 100%);
-    out property <color> glass-fallback: #1B1C20ED;
+    out property <brush> glass-bg: @linear-gradient(180deg, now.glass-top 0%, now.glass-bottom 100%);
+    out property <color> glass-fallback: now.glass-fallback;
     out property <length> glass-blur: 26px;
-    out property <color> glass-border: #FFFFFF17;
-    out property <color> glass-highlight: #FFFFFF12;
-    out property <color> glass-shadow: #00000080;
+    out property <color> glass-border: now.glass-border;
+    out property <color> glass-highlight: now.glass-highlight;
+    out property <color> glass-shadow: now.glass-shadow;
     out property <length> gap: 12px;
     out property <length> bar-h: 44px;
     out property <length> w-stack: 216px;

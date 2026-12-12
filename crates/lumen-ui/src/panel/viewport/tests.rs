@@ -1670,6 +1670,36 @@ fn the_200_percent_click_is_the_pictures_and_its_memory_the_frames() {
     assert_eq!(zoom(), 1.0, "the compare view takes none");
 }
 
+/// The top bar's Zoom in and Zoom out buttons step the zoom by the
+/// same factors as its keys (1.25 and 0.8): the callback's argument
+/// is a factor, so passing 1.0 would do nothing and a negative
+/// would clamp to the smallest zoom (§872).
+#[test]
+fn the_zoom_buttons_step_by_the_keys_factors() {
+    let app = crate::testing::window(1);
+    app.window()
+        .set_size(slint::LogicalSize::new(1500.0, 950.0));
+    let (state, _worker) = crate::testing::state_for(&app, crate::testing::folder(1));
+    app.invoke_select(0);
+    {
+        let mut st = state.borrow_mut();
+        st.develop.image_size = (6000, 4000);
+        st.develop.zoom = 1.0;
+        st.develop.center = (3000.0, 2000.0);
+    }
+    let zoom = || state.borrow().develop.zoom;
+    let centre = |msgid: &str| {
+        let (pos, size) = crate::testing::spoken_bounds(&app, msgid);
+        (pos.x + size.width / 2.0, pos.y + size.height / 2.0)
+    };
+    let (x, y) = centre("Zoom in");
+    crate::testing::click(&app, x, y);
+    assert!((zoom() - 1.25).abs() < 1e-3, "zoom in: {}", zoom());
+    let (x, y) = centre("Zoom out");
+    crate::testing::click(&app, x, y);
+    assert!((zoom() - 1.0).abs() < 1e-3, "zoom out: {}", zoom());
+}
+
 /// Under a Straighten, a Shift drag placing a Linear steps its
 /// angle as the screen shows it: a near-level drag lands level on
 /// the view, which in the picture's own units is tilted.

@@ -3,6 +3,23 @@
 What's new in each version, newest first. Each item links to the
 design note behind it.
 
+## 0.26.0
+
+### Develop
+
+- The interface is restyled: floating frosted-glass panels over the
+  picture, a translucent top bar and filmstrip dock, and a warmer
+  amber accent. Presentation only — nothing moves or works
+  differently.
+- The zoom-in and zoom-out buttons in the top bar step the view the
+  same way the keyboard does; they previously did nothing and
+  jumped to 2%, respectively
+  ([§872](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/872-the-zoom-buttons-and-the-glass-in-every-palette.md)).
+- The glass now matches the chosen theme: in the Light theme the
+  panels were dark glass under dark text and hard to read; each
+  palette now has its own glass
+  ([§872](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/872-the-zoom-buttons-and-the-glass-in-every-palette.md)).
+
 ## 0.25.0
 
 ### Develop
