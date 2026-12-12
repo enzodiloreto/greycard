@@ -982,9 +982,6 @@ fn tab_goes_from_one_typed_value_to_the_next() {
     assert!(app.get_left_hidden(), "Tab reached the window");
 }
 
-/// A nudge is saved as a drag is: once the panel has rested, one
-/// history step. A run of nudges inside the rest is one step too,
-/// as a drag's many changes are.
 #[test]
 fn a_nudge_is_one_history_step() {
     use crate::testing;

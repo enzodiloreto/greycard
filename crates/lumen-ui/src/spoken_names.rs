@@ -60,23 +60,31 @@ const COUNTED: [AccessibleRole; 3] = [
 /// switch, a row of choices' group) drops a count under its pin. Raise
 /// a pin when a place gains controls; lower one only for a control
 /// taken out on purpose.
-const LEAST: [(&str, [usize; 3]); 35] = [
+///
+/// Lowered for the glass redesign (§873): the left stack is tabbed,
+/// so the History and Snapshots sections' buttons are out of every
+/// right-pane place; beside the grid only the metadata pane stands,
+/// no edit panel; the lightbox is immersive, its panels and the top
+/// bar hidden; and each of the four settings categories' restyled
+/// choice rows lost its radio group.
+const LEAST: [(&str, [usize; 3]); 37] = [
     ("Cull", [53, 27, 13]),
-    ("the Crop tab", [51, 1, 2]),
+    ("the Crop tab", [44, 1, 1]),
     ("the Develop tab", [73, 27, 14]),
     ("the Lightroom sheet", [75, 27, 14]),
-    ("the Masks tab", [77, 15, 6]),
+    ("the Masks tab", [73, 15, 5]),
     ("the RawTherapee sheet", [75, 27, 14]),
-    ("the Retouch tab", [41, 1, 2]),
+    ("the Retouch tab", [34, 1, 1]),
     ("the archive rejects sheet", [74, 27, 14]),
     ("the archive sheet", [75, 27, 14]),
     ("the collection sheet", [75, 27, 14]),
     ("the delete sheet", [75, 27, 14]),
     ("the export sheet", [79, 28, 25]),
-    ("the grid", [68, 27, 14]),
+    ("the grid", [27, 0, 0]),
+    ("the history tab", [80, 27, 14]),
     ("the import sheet", [78, 28, 15]),
     ("the keys sheet", [74, 27, 14]),
-    ("the lightbox", [63, 27, 14]),
+    ("the lightbox", [2, 0, 0]),
     ("the look remove sheet", [75, 27, 14]),
     ("the look rename sheet", [75, 27, 14]),
     ("the match sheet", [75, 28, 15]),
@@ -88,12 +96,13 @@ const LEAST: [(&str, [usize; 3]); 35] = [
     ("the rejects sheet", [75, 27, 14]),
     ("the root sheet", [75, 27, 14]),
     ("the settings sheet, About", [78, 28, 14]),
-    ("the settings sheet, Editing", [75, 28, 17]),
-    ("the settings sheet, Export", [76, 27, 18]),
-    ("the settings sheet, Interface", [75, 29, 22]),
+    ("the settings sheet, Editing", [75, 28, 16]),
+    ("the settings sheet, Export", [76, 27, 17]),
+    ("the settings sheet, Interface", [75, 29, 21]),
     ("the settings sheet, Keys", [114, 27, 14]),
-    ("the settings sheet, Library", [74, 31, 19]),
+    ("the settings sheet, Library", [74, 31, 18]),
     ("the settings sheet, Models", [75, 27, 14]),
+    ("the snapshots tab", [82, 27, 14]),
     ("the sync sheet", [77, 27, 14]),
     ("the time shift sheet", [76, 27, 15]),
 ];
@@ -355,8 +364,10 @@ fn fill_the_lists(app: &App) {
 /// we filled but the window never drew would leave its rows unwalked.
 const FIXTURE_ROWS: [(&str, &str, usize); 6] = [
     ("Develop", "PresetsSection::preset-row", 2),
-    ("Develop", "HistorySection::history-row", 2),
-    ("Develop", "SnapshotsSection::snapshot-row", 1),
+    // History and Snapshots left the Develop pane for the glass
+    // left stack's own tabs; the walk visits them under those names.
+    ("History", "HistorySection::history-row", 2),
+    ("Snapshots", "SnapshotsSection::snapshot-row", 1),
     ("Masks", "AdjustmentsList::row", 3),
     ("Masks", "AdjustmentsSection::shape-row", 2),
     ("Retouch", "RetouchSection::prow", 1),
@@ -415,6 +426,23 @@ fn walk() -> Vec<(String, Survey)> {
         unwalked.join("\n")
     );
     app.set_panel_tab("Develop".into());
+    // The glass left stack's History and Snapshots tabs, surveyed
+    // with the Develop tab up (they are not built in Cull or the grid).
+    for stack in ["history", "snapshots"] {
+        crate::testing::left_tab(&app, stack);
+        look(&format!("the {stack} tab"), &app);
+        let place = if stack == "history" {
+            "History"
+        } else {
+            "Snapshots"
+        };
+        unwalked.extend(missing_rows(&app, place));
+    }
+    assert!(
+        unwalked.is_empty(),
+        "rows the fixture fills that the walk never saw:\n{}",
+        unwalked.join("\n")
+    );
     app.set_culling(true);
     look("Cull", &app);
     app.set_culling(false);
@@ -770,7 +798,7 @@ fn every_menu_item_has_a_name() {
             2,
             Box::new(|app: &App| {
                 settle(app);
-                let help = ElementHandle::find_by_accessible_label(app, "Help menu")
+                let help = ElementHandle::find_by_accessible_label(app, "Help")
                     .next()
                     .expect("the Help button");
                 let (x, y) = center(&help);

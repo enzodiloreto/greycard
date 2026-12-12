@@ -1789,7 +1789,7 @@ fn a_click_away_from_a_new_snapshot_s_name_ends_the_naming() {
         .set_size(slint::LogicalSize::new(1500.0, 950.0));
     let (state, _worker) = testing::state_for(&app, testing::folder(1));
     app.invoke_select(0);
-
+    testing::left_tab(&app, "snapshots");
     app.invoke_snapshot_taken();
     assert_eq!(
         app.get_snapshot_editing(),
@@ -1852,6 +1852,7 @@ fn a_snapshot_s_icons_restore_and_rename_and_a_double_click_only_renames() {
         .set_size(slint::LogicalSize::new(1500.0, 950.0));
     let (state, _worker) = testing::state_for(&app, testing::folder(1));
     app.invoke_select(0);
+    testing::left_tab(&app, "snapshots");
     app.invoke_snapshot_taken();
     testing::type_text(&app, "Base");
     testing::press(&app, Key::Return);
@@ -1888,8 +1889,11 @@ fn a_snapshot_s_icons_restore_and_rename_and_a_double_click_only_renames() {
     testing::press(&app, Key::Escape);
     assert_eq!(app.get_snapshot_editing(), -1);
 
-    // A double-click on the row: the name, and no restore.
-    let (x, y) = middle(snapshot_part(&app, 0, "SnapshotsSection::snapshot-row"));
+    // A double-click on the row: the name, and no restore. Aimed
+    // at the name, left of the icons: the row's middle is where
+    // the restore icon stands in the narrow glass pane.
+    let (at, size) = snapshot_part(&app, 0, "SnapshotsSection::snapshot-row");
+    let (x, y) = (at.x + 16.0, at.y + size.height / 2.0);
     testing::click(&app, x, y);
     testing::click(&app, x, y);
     assert_eq!(app.get_snapshot_editing(), 0, "a double-click renames");
@@ -1949,6 +1953,7 @@ fn snapshot_part(app: &App, i: usize, part: &str) -> (slint::LogicalPosition, sl
 
 /// A frame with a snapshot named `name`, the naming over.
 fn named_snapshot(app: &App, name: &str) {
+    crate::testing::left_tab(app, "snapshots");
     app.invoke_snapshot_taken();
     crate::testing::type_text(app, name);
     crate::testing::press(app, slint::platform::Key::Return);
@@ -1977,7 +1982,10 @@ fn a_waiting_restore_is_dropped_when_the_frame_changes() {
         app.on_snapshot_restored(move |_| restores.set(restores.get() + 1));
     }
     let (at, size) = snapshot_part(&app, 0, "SnapshotsSection::snapshot-row");
-    let (x, y) = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+    // The name, left of the icons: the row's middle is where the
+    // restore icon stands in the narrow glass pane, and a click
+    // there restores at once instead of waiting.
+    let (x, y) = (at.x + 16.0, at.y + size.height / 2.0);
 
     testing::click(&app, x, y);
     past_double_click();
@@ -2042,6 +2050,7 @@ fn a_waiting_undone_row_clicked_over_a_moved_panel_is_refused() {
     let written = state.borrow().sidecars[0].current_written().into_owned();
     app.invoke_select(0);
     app.set_panel_tab("Develop".into());
+    crate::testing::left_tab(&app, "history");
     let click = |index: usize| {
         let row = state.borrow().sidecars[0]
             .row_of_state(index)
@@ -2485,6 +2494,7 @@ fn a_switch_flipped_back_leaves_the_history_as_it_was() {
     let (state, _worker) = crate::testing::state_for(&app, crate::testing::folder(1));
     app.invoke_select(0);
     app.set_panel_tab("Develop".into());
+    crate::testing::left_tab(&app, "history");
     app.set_collapsed_history(false);
     app.set_exposure(0.5);
     save(&app, &state);

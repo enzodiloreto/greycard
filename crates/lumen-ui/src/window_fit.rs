@@ -794,7 +794,7 @@ mod tests {
     /// The layout's least today, which the last test reads.
     const LEAST: (f32, f32) = (560.0, 509.0);
     /// The preferred size, which the last test reads.
-    const ASKED: (f32, f32) = (1500.0, 800.0);
+    const ASKED: (f32, f32) = (1500.0, 840.0);
 
     /// A monitor with no work area reported.
     fn m(size: (u32, u32), scale: f64) -> Monitor {
@@ -811,7 +811,7 @@ mod tests {
     /// held clear of a Dock on the side.
     #[test]
     fn a_fourteen_inch_macbook_keeps_its_height_and_narrows() {
-        assert_eq!(fit(ASKED, (1512.0, 982.0), MARGIN, LEAST), (1432.0, 800.0));
+        assert_eq!(fit(ASKED, (1512.0, 982.0), MARGIN, LEAST), (1432.0, 840.0));
         // The old preferred height, 950, cut to what the screen has.
         assert_eq!(
             fit((1500.0, 950.0), (1512.0, 982.0), MARGIN, LEAST),
@@ -823,7 +823,7 @@ mod tests {
     /// is cut.
     #[test]
     fn a_thirteen_inch_air() {
-        assert_eq!(fit(ASKED, (1470.0, 956.0), MARGIN, LEAST), (1390.0, 800.0));
+        assert_eq!(fit(ASKED, (1470.0, 956.0), MARGIN, LEAST), (1390.0, 816.0));
         assert_eq!(fit(ASKED, (1440.0, 900.0), MARGIN, LEAST), (1360.0, 760.0));
     }
 
@@ -877,7 +877,7 @@ mod tests {
         let alone = plan(false, ASKED, &[mac], Scale::System, LEAST);
         assert_eq!(
             line(&alone),
-            "window: monitor 1512x982 at 2.00x, opening at 1432x800"
+            "window: monitor 1512x982 at 2.00x, opening at 1432x840"
         );
         assert_eq!(
             plan(false, ASKED, &[main_display, mac], Scale::System, LEAST),
@@ -894,7 +894,7 @@ mod tests {
         let four_k = m((3840, 2160), 1.0);
         assert_eq!(
             line(&plan(false, ASKED, &[usb, four_k], Scale::System, LEAST)),
-            "window: monitor 3840x2160 at 1.00x, opening at 1500x800"
+            "window: monitor 3840x2160 at 1.00x, opening at 1500x840"
         );
         // A 1366 x 768 secondary holds the least, and counts.
         assert_eq!(
@@ -921,14 +921,14 @@ mod tests {
         let none = plan(false, ASKED, &[m((0, 0), 1.0)], Scale::System, LEAST);
         assert_eq!(
             line(&none),
-            "window: no monitor reported, opening at 1500x800"
+            "window: no monitor reported, opening at 1500x840"
         );
         // SLINT_SCALE_FACTOR=1 on the Mac's panel: 3024 x 1964 of
         // Slint's pixels, the size asked for fits.
         let slint = plan(false, ASKED, &[mac], Scale::ByHand(1.0), LEAST);
         assert_eq!(
             line(&slint),
-            "window: monitor 3024x1964 at 1.00x, opening at 1500x800"
+            "window: monitor 3024x1964 at 1.00x, opening at 1500x840"
         );
         // The interface scale at 150 %: each monitor's own scale times
         // it, the Mac's 2 as 3 and a 1080p panel's 1 as 1.5.
@@ -965,12 +965,12 @@ mod tests {
         // menu bar (37): the width gives way, the height does not.
         assert_eq!(
             line(&[at((3024, 1964), 2.0, (2884, 1890))], Scale::System),
-            "window: monitor 1512x982 at 2.00x, work area 1442x945, opening at 1426x800"
+            "window: monitor 1512x982 at 2.00x, work area 1442x945, opening at 1426x840"
         );
         // The same with the Dock at its largest on the side.
         assert_eq!(
             line(&[at((3024, 1964), 2.0, (2768, 1890))], Scale::System),
-            "window: monitor 1512x982 at 2.00x, work area 1384x945, opening at 1368x800"
+            "window: monitor 1512x982 at 2.00x, work area 1384x945, opening at 1368x840"
         );
         // A 13-inch Air at 1440 x 900 with a large Dock at the foot:
         // shorter than the guess's 760, which ran under the Dock.
@@ -983,7 +983,7 @@ mod tests {
         let laptop = at((1920, 1080), 1.0, (1920, 1032));
         assert_eq!(
             line(&[laptop], Scale::System),
-            "window: monitor 1920x1080 at 1.00x, work area 1920x1032, opening at 1500x800"
+            "window: monitor 1920x1080 at 1.00x, work area 1920x1032, opening at 1500x840"
         );
         let laptop = at((1920, 1080), 1.5, (1920, 1032));
         assert_eq!(
@@ -993,12 +993,12 @@ mod tests {
         // A work area larger than its monitor is the monitor.
         assert_eq!(
             line(&[at((1920, 1080), 1.0, (4000, 1032))], Scale::System),
-            "window: monitor 1920x1080 at 1.00x, work area 1920x1032, opening at 1500x800"
+            "window: monitor 1920x1080 at 1.00x, work area 1920x1032, opening at 1500x840"
         );
         // An empty one is none: the guess.
         assert_eq!(
             line(&[at((3024, 1964), 2.0, (0, 0))], Scale::System),
-            "window: monitor 1512x982 at 2.00x, opening at 1432x800"
+            "window: monitor 1512x982 at 2.00x, opening at 1432x840"
         );
         // The smallest room wins: the Mac's, with its Dock, over a 4K
         // display's, whichever reports a work area.
@@ -1008,7 +1008,7 @@ mod tests {
                 &[four_k, at((3024, 1964), 2.0, (2768, 1890))],
                 Scale::System
             ),
-            "window: monitor 1512x982 at 2.00x, work area 1384x945, opening at 1368x800"
+            "window: monitor 1512x982 at 2.00x, work area 1384x945, opening at 1368x840"
         );
     }
 
@@ -1036,7 +1036,7 @@ mod tests {
         // A 1080p display left of the primary, its task bar at the
         // foot: the 1500 x 800 asked for, with its frame, centered.
         let left = (-1920, 0, 1920, 1040);
-        assert_eq!(place(left, (1500.0, 800.0), 1.0, (16.0, 48.0)), (-1718, 96));
+        assert_eq!(place(left, (1500.0, 840.0), 1.0, (16.0, 48.0)), (-1718, 76));
         // At 150 %: Slint's pixels times the scale, the frame in the
         // monitor's own.
         let laptop = Monitor {
@@ -1118,7 +1118,7 @@ mod tests {
         };
         assert_eq!(
             placed(&[little, four_k]),
-            ((1500.0, 800.0), Some((800 + 1162, 632)))
+            ((1500.0, 840.0), Some((800 + 1162, 612)))
         );
     }
 
@@ -1225,8 +1225,8 @@ mod tests {
             LEAST,
             false,
         );
-        assert_eq!(o.size, Some(slint::PhysicalSize::new(1500, 800).into()));
-        assert_eq!(o.planned, (1000.0, 533.0));
+        assert_eq!(o.size, Some(slint::PhysicalSize::new(1500, 840).into()));
+        assert_eq!(o.planned, (1000.0, 560.0));
         let o = opening(
             &Plan::Wayland,
             (1000.0, 600.0),
@@ -1356,12 +1356,15 @@ mod tests {
         let size = app.window().size().to_logical(app.window().scale_factor());
         assert_eq!((size.width, size.height), ASKED);
         let (w, h) = (app.get_least_width(), app.get_least_height());
+        // The least the glass layout asks for (app.slint's
+        // min-width/min-height): wider and taller than the plan's
+        // fixtures (`LEAST`), and still a little font-dependent.
         assert!(
-            (LEAST.0 - 60.0..=LEAST.0 + 60.0).contains(&w),
+            (1180.0 - 60.0..=1180.0 + 60.0).contains(&w),
             "least width {w}"
         );
         assert!(
-            (LEAST.1 - 60.0..=LEAST.1 + 60.0).contains(&h),
+            (720.0 - 60.0..=720.0 + 60.0).contains(&h),
             "least height {h}"
         );
     }

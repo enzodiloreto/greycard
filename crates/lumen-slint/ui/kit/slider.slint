@@ -666,8 +666,13 @@ export component EditSlider inherits Rectangle {
                 SliderKeys.dragging = true;
                 root.press-x = self.mouse-x;
                 root.dragging = false;
-                root.handle-grabbed = abs(self.mouse-x - root.handle-center-x) <= handle.size / 2;
-                root.track-armed = !root.handle-grabbed
+                // On the track's row, not the label line above it: the
+                // touch area covers the whole slider, so without the
+                // height a press on the label would arm the track and
+                // jump to its fraction.
+                let on-track = self.mouse-y >= 29px - handle.size / 2 && self.mouse-y <= 29px + handle.size / 2;
+                root.handle-grabbed = on-track && abs(self.mouse-x - root.handle-center-x) <= handle.size / 2;
+                root.track-armed = on-track && !root.handle-grabbed
                     && self.mouse-x >= track-left && self.mouse-x <= track-right;
                 if (root.track-armed) {
                     // Away from the handle, the track still jumps the

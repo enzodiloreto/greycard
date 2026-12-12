@@ -170,7 +170,7 @@ fn the_strips_names_cut_short_come_up_whole() {
     // A re-flow (a thumbnail's shape come in, which the strip shares
     // with the grid) leaves another control's word alone.
     app.set_can_undo(true);
-    crate::testing::rest_on_id(&app, "PanelHead::undo-button");
+    crate::testing::rest_on_id(&app, "App::undo-button");
     assert_eq!(app.get_tip_text(), crate::tr!("Undo"));
     assert!(crate::cells::note_aspect(&app, 2, 0.5));
     assert!(crate::cells::take_aspects(&app));
@@ -181,7 +181,7 @@ fn the_strips_names_cut_short_come_up_whole() {
         "a re-flow left the word up"
     );
     away(&app);
-    crate::testing::rest_on_id(&app, "PanelHead::undo-button");
+    crate::testing::rest_on_id(&app, "App::undo-button");
     assert_eq!(app.get_tip_text(), crate::tr!("Undo"), "and it comes again");
     away(&app);
     let long = *texts(&app, LONG)
@@ -277,10 +277,14 @@ fn the_grids_names_and_folders_cut_short_come_up_whole() {
         .expect("the long name in the grid");
     rest(&app, long);
     assert_eq!(app.get_tip_text(), LONG);
+    // A nudge, not a notch: the glass cells are shorter (146px
+    // pitch, the name at the cell's foot), so a notch's travel
+    // carries the pointer into the next cell, whose tip fairly
+    // comes up; a few pixels keeps it on this name.
     app.window().dispatch_event(WindowEvent::PointerScrolled {
         position: slint::LogicalPosition::new(long.0, long.1),
         delta_x: 0.0,
-        delta_y: -120.0,
+        delta_y: -6.0,
     });
     slint::platform::update_timers_and_animations();
     assert!(app.get_grid_scroll() > 0.0, "the sheet scrolled");
@@ -421,10 +425,11 @@ fn the_folder_trees_names_cut_short_come_up_whole() {
     says_the_whole(&app, at, Some(short), long, PointerEventButton::Left);
 }
 
-/// A slider's or a switch's label the panel cuts short, as French cuts
-/// Highlights and Cull's Move on at the default width, comes up whole
-/// after a rest on the label; a label that fits says nothing, and nor
-/// does the slider's track.
+/// A switch's label the panel cuts short, as French cuts Cull's
+/// Move on, comes up whole after a rest on the label; a label that
+/// fits says nothing, and nor does a slider's track. (At the glass
+/// panel's width no French slider label is cut any more — the
+/// label column grew — so the switch holds the mechanism.)
 #[test]
 fn a_cut_label_in_the_panel_comes_up_whole() {
     let app = window(1);
@@ -436,23 +441,39 @@ fn a_cut_label_in_the_panel_comes_up_whole() {
             .and_then(|e| e.accessible_label())
             .expect("the control names itself")
             .to_string();
-        (
-            label,
-            (at.x + 6.0, at.y + size.height / 2.0),
-            at.x + size.width,
-        )
+        // The glass slider stacks its label over its track, so the
+        // row's middle height is the seam between them: aim at the
+        // label's own words where it has them.
+        let point = ElementHandle::find_by_element_id(&app, id)
+            .next()
+            .and_then(|e| {
+                e.query_descendants()
+                    .match_id("EditSlider::label-words")
+                    .find_first()
+            })
+            .map(|e| {
+                let (p, s) = (e.absolute_position(), e.size());
+                (p.x + s.width / 2.0, p.y + s.height / 2.0)
+            })
+            .unwrap_or((at.x + 6.0, at.y + size.height / 2.0));
+        (label, point, at.x + size.width)
     };
     app.set_panel_tab("Develop".into());
     settle(&app);
-    let (whole, at, end) = label_of("LightSection::highlights-slider");
+    let (whole, at, _) = label_of("LightSection::highlights-slider");
     assert_eq!(whole, "Hautes lumières", "the slider's label, in French");
-    says_the_whole(&app, at, None, &whole, PointerEventButton::Left);
-    rest(&app, (end - 90.0, at.1));
-    assert_eq!(app.get_tip_text(), "", "the track says nothing");
+    rest(&app, at);
+    assert_eq!(
+        app.get_tip_text(),
+        "",
+        "a slider label that fits says nothing"
+    );
     away(&app);
-    let (_, fits, _) = label_of("LightSection::shadows-slider");
-    rest(&app, fits);
-    assert_eq!(app.get_tip_text(), "", "a label that fits says nothing");
+    rest(
+        &app,
+        crate::testing::track_middle(&app, "LightSection::highlights-slider"),
+    );
+    assert_eq!(app.get_tip_text(), "", "the track says nothing");
     away(&app);
 
     app.set_panel_tab("Cull".into());

@@ -104,7 +104,13 @@ fn slider_middle(app: &App, id: &str) -> (f32, f32, f32) {
     let (at, size) = crate::testing::by_id(app, id);
     let from = at.x + app.global::<crate::LabelColumn>().get_width();
     let to = at.x + size.width - 60.0;
-    ((from + to) / 2.0, at.y + size.height / 2.0, to - from)
+    // The track is the slider's second row now: its middle, not the
+    // whole slider's (a press above the track is ignored).
+    (
+        (from + to) / 2.0,
+        crate::testing::track_middle(app, id).1,
+        to - from,
+    )
 }
 
 /// The slider pressed at its handle and dragged right a few steps,

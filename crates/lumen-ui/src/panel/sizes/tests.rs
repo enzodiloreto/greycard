@@ -6,6 +6,11 @@ use crate::testing::{click, drag, settle, window};
 
 const W: f32 = 1500.0;
 const H: f32 = 900.0;
+/// How far inside the window the glass panes and the strip's
+/// dock float (Theme.gap): their edges sit this far past the
+/// pane's own width, and the canvas runs full-window behind
+/// them, so dragging an edge no longer resizes the view.
+const PANE_GAP: f32 = 12.0;
 
 /// Long enough for Slint's animated scroll to an item that took
 /// the focus to end.
@@ -93,10 +98,15 @@ fn the_defaults_are_the_windows() {
     assert_eq!(app.get_strip_size(), crate::strip::PHOTO);
     assert_eq!(app.get_strip_photo(), crate::strip::PHOTO);
     // The edges sit inside the panes, along their lines.
-    assert_eq!(line(&app, "left-edge"), LEFT);
-    assert_eq!(line(&app, "right-edge"), W - RIGHT);
-    assert_eq!(line(&app, "strip-edge"), H - app.get_strip_h());
-    assert_eq!(view(&app).0, W - LEFT - RIGHT);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + LEFT);
+    assert_eq!(line(&app, "right-edge"), W - PANE_GAP - RIGHT);
+    // The strip edge sits its dock height above the window's foot:
+    // Theme.h-dock, itself the pad, a cell and a foot (84 px).
+    assert_eq!(
+        line(&app, "strip-edge"),
+        H - PANE_GAP - app.global::<crate::Theme>().get_h_dock()
+    );
+    assert_eq!(view(&app).0, W);
 }
 
 #[test]
@@ -104,10 +114,10 @@ fn the_left_edge_drags_the_pane_within_its_range() {
     let app = loupe();
     let (vw, vh) = view(&app);
     drag_by(&app, "left-edge", 60.0, 0.0);
-    assert_eq!(app.get_left_size(), 300.0);
-    assert_eq!(line(&app, "left-edge"), 300.0);
+    assert_eq!(app.get_left_size(), LEFT + 60.0);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + LEFT + 60.0);
     // The viewport gives what the pane took, and its height stays.
-    assert_eq!(view(&app), (vw - 60.0, vh));
+    assert_eq!(view(&app), (vw, vh));
     // Past a third of the window: held there.
     drag_by(&app, "left-edge", 600.0, 0.0);
     assert_eq!(app.get_left_size(), W / 3.0);
@@ -131,7 +141,7 @@ fn the_left_edge_drags_over_the_grid_too() {
     );
     assert!(at(&app, "strip-edge").is_none(), "and the strip");
     drag_by(&app, "left-edge", 40.0, 0.0);
-    assert_eq!(app.get_left_size(), 280.0);
+    assert_eq!(app.get_left_size(), LEFT + 40.0);
 }
 
 #[test]
@@ -140,8 +150,8 @@ fn the_develop_panels_edge_drags_it_within_its_range() {
     let (vw, _) = view(&app);
     drag_by(&app, "right-edge", -100.0, 0.0);
     assert_eq!(app.get_right_size(), RIGHT + 100.0);
-    assert_eq!(line(&app, "right-edge"), W - RIGHT - 100.0);
-    assert_eq!(view(&app).0, vw - 100.0);
+    assert_eq!(line(&app, "right-edge"), W - PANE_GAP - RIGHT - 100.0);
+    assert_eq!(view(&app).0, vw);
     drag_by(&app, "right-edge", -600.0, 0.0);
     assert_eq!(app.get_right_size(), W / 3.0);
     drag_by(&app, "right-edge", 600.0, 0.0);
@@ -159,7 +169,7 @@ fn the_strips_edge_drags_its_pictures_height_within_its_range() {
     assert_eq!(app.get_strip_size(), crate::strip::PHOTO + 60.0);
     assert_eq!(app.get_strip_photo(), crate::strip::PHOTO + 60.0);
     assert_eq!(app.get_strip_h(), strip_h + 60.0);
-    assert_eq!(view(&app), (vw, vh - 60.0));
+    assert_eq!(view(&app), (vw, vh));
     let layout = crate::cells::strip_layout(&app);
     let (_, width) = layout.place(0).unwrap();
     assert_eq!(
@@ -190,10 +200,10 @@ fn a_smaller_window_holds_the_sizes_to_its_ceilings() {
     app.set_right_size(480.0);
     app.set_strip_size(200.0);
     settle(&app);
-    assert_eq!(line(&app, "left-edge"), 480.0);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + 480.0);
     sized(&app, 900.0, 600.0);
-    assert_eq!(line(&app, "left-edge"), 300.0);
-    assert_eq!(line(&app, "right-edge"), 900.0 - RIGHT);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + 300.0);
+    assert_eq!(line(&app, "right-edge"), 900.0 - PANE_GAP - RIGHT);
     // The strip a third of the window's height.
     assert!(
         (app.get_strip_h() - 200.0).abs() < 0.01,
@@ -201,12 +211,13 @@ fn a_smaller_window_holds_the_sizes_to_its_ceilings() {
         app.get_strip_h()
     );
     assert!(app.get_strip_photo() < 200.0);
-    // A third of 360 is short of the default strip: the default.
+    // A third of 360, less the strip's pad and foot (47 px), is the
+    // ceiling: 73, still above the default photo of 52.
     sized(&app, 900.0, 360.0);
-    assert_eq!(app.get_strip_photo(), crate::strip::PHOTO);
+    assert_eq!(app.get_strip_photo(), 73.0);
     sized(&app, W, H);
-    assert_eq!(line(&app, "left-edge"), 480.0);
-    assert_eq!(line(&app, "right-edge"), W - 480.0);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + 480.0);
+    assert_eq!(line(&app, "right-edge"), W - PANE_GAP - 480.0);
     assert_eq!(app.get_strip_photo(), 200.0);
 }
 
@@ -221,7 +232,7 @@ fn the_sizes_are_kept_and_read_back_at_the_next_start() {
     drag_by(&app, "left-edge", 50.0, 0.0);
     drag_by(&app, "strip-edge", 0.0, -30.0);
     let kept = crate::panel::startup::remember(&app);
-    assert_eq!(kept.left_width, Some(290.0));
+    assert_eq!(kept.left_width, Some(LEFT + 50.0));
     assert_eq!(kept.right_width, None);
     assert_eq!(kept.strip_photo, Some(crate::strip::PHOTO + 30.0));
     // Through the file's own text.
@@ -231,7 +242,7 @@ fn the_sizes_are_kept_and_read_back_at_the_next_start() {
     let next = loupe();
     show(&next, &read_back);
     settle(&next);
-    assert_eq!(line(&next, "left-edge"), 290.0);
+    assert_eq!(line(&next, "left-edge"), PANE_GAP + LEFT + 50.0);
     assert_eq!(next.get_right_size(), RIGHT);
     assert_eq!(next.get_strip_photo(), crate::strip::PHOTO + 30.0);
 }
@@ -255,8 +266,8 @@ fn a_hidden_pane_comes_back_at_its_size() {
     app.set_right_hidden(false);
     app.set_strip_hidden(false);
     settle(&app);
-    assert_eq!(line(&app, "left-edge"), LEFT + 70.0);
-    assert_eq!(line(&app, "right-edge"), W - RIGHT - 70.0);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + LEFT + 70.0);
+    assert_eq!(line(&app, "right-edge"), W - PANE_GAP - RIGHT - 70.0);
     assert_eq!(app.get_strip_h(), strip_h);
 }
 
@@ -279,8 +290,8 @@ fn the_lightbox_puts_sized_panes_away_and_back() {
     app.invoke_lightbox_leave();
     app.set_grid_open(false);
     settle(&app);
-    assert_eq!(line(&app, "left-edge"), LEFT + 70.0);
-    assert_eq!(line(&app, "right-edge"), W - RIGHT - 70.0);
+    assert_eq!(line(&app, "left-edge"), PANE_GAP + LEFT + 70.0);
+    assert_eq!(line(&app, "right-edge"), W - PANE_GAP - RIGHT - 70.0);
     assert_eq!(app.get_strip_h(), strip_h);
 }
 
@@ -303,7 +314,7 @@ fn the_picture_keeps_its_place() {
         drag_by(&app, "left-edge", 80.0, 0.0);
         drag_by(&app, "right-edge", -80.0, 0.0);
         drag_by(&app, "strip-edge", 0.0, -50.0);
-        assert_eq!(view(&app), (was.0 - 160.0, was.1 - 50.0));
+        assert_eq!(view(&app), was);
         let st = state.borrow();
         assert_eq!(st.develop.center, (2500.0, 1800.0), "zoom {zoom}");
         assert_eq!(st.develop.zoom, zoom);
@@ -721,10 +732,10 @@ fn both_handles_of_both_ranges_say_their_stop_and_value() {
     assert_eq!(
         said,
         [
-            one("ISO", "0", 0.0, 10.0, "100"),
-            one("ISO", "10", 0.0, 10.0, "102400"),
-            one("Focal", "1", 0.0, 4.0, "23.9 mm"),
-            one("Focal", "4", 1.0, 6.0, "105 mm"),
+            one("ISO minimum", "0", 0.0, 10.0, "100"),
+            one("ISO maximum", "10", 0.0, 10.0, "102400"),
+            one("Focal minimum", "1", 0.0, 4.0, "23.9 mm"),
+            one("Focal maximum", "4", 1.0, 6.0, "105 mm"),
         ]
     );
 }
@@ -1146,7 +1157,10 @@ fn a_late_picture_on_a_taller_strip_is_asked_for_again() {
     app.set_grid_open(false);
     settle(&app);
     drag_by(&app, "strip-edge", 0.0, -69.0);
-    assert_eq!(state.borrow().views.thumb_want, 240);
+    assert_eq!(
+        state.borrow().views.thumb_want,
+        crate::strip::render_size(crate::strip::PHOTO + 69.0)
+    );
     let (first, _) = state
         .borrow()
         .views
@@ -1156,7 +1170,7 @@ fn a_late_picture_on_a_taller_strip_is_asked_for_again() {
     let late = crate::worker::Outcome::Thumbnail {
         index: row,
         frame: crate::versions::Key::file(files[row].clone()),
-        size: 176,
+        size: 128,
         width: 2,
         height: 2,
         rgb: vec![0; 12],
@@ -1166,11 +1180,11 @@ fn a_late_picture_on_a_taller_strip_is_asked_for_again() {
         picture: Default::default(),
     };
     let asked = |st: &crate::State| st.views.thumb_asked[row];
-    assert!(asked(&state.borrow()) < 240);
+    assert!(asked(&state.borrow()) < crate::strip::render_size(crate::strip::PHOTO + 69.0));
     crate::panel::deliver::deliver(&app, late);
     assert_eq!(
         asked(&state.borrow()),
-        240,
+        crate::strip::render_size(crate::strip::PHOTO + 69.0),
         "asked again at the strip's size"
     );
 }
@@ -1188,9 +1202,12 @@ fn a_taller_strip_asks_for_larger_pictures() {
     app.invoke_strip_range(0, 5);
     assert_eq!(state.borrow().views.thumb_want, crate::worker::THUMB_WIDTH);
     drag_by(&app, "strip-edge", 0.0, -69.0);
-    assert_eq!(app.get_strip_photo(), 160.0);
+    assert_eq!(app.get_strip_photo(), crate::strip::PHOTO + 69.0);
     assert!(state.borrow().views.strip_shown.is_some());
-    assert_eq!(state.borrow().views.thumb_want, 240);
+    assert_eq!(
+        state.borrow().views.thumb_want,
+        crate::strip::render_size(crate::strip::PHOTO + 69.0)
+    );
     // The cells drawn are the taller ones.
     let rings: Vec<f32> = ElementHandle::find_by_element_id(&app, "Filmstrip::frame")
         .map(|e| e.size().height)
@@ -1198,7 +1215,10 @@ fn a_taller_strip_asks_for_larger_pictures() {
     assert!(!rings.is_empty());
     let band = app.global::<crate::Theme>().get_space_1();
     for h in rings {
-        assert_eq!(h, 160.0 + band + 2.0 * crate::strip::RING);
+        assert_eq!(
+            h,
+            crate::strip::PHOTO + 69.0 + band + 2.0 * crate::strip::RING
+        );
     }
     double_click(&app, "strip-edge");
     assert_eq!(state.borrow().views.thumb_want, crate::worker::THUMB_WIDTH);
@@ -1214,7 +1234,7 @@ const REST: f32 = LEAST + RIGHT - FROM;
 /// The gap between a slider's label and its track, and the room
 /// its value has at the right.
 const GAP: f32 = 8.0;
-const VALUE: f32 = 60.0;
+const VALUE: f32 = 68.0;
 
 /// The part `part` (as `EditSlider::label-words`) of the slider `id`.
 fn slider_part(app: &App, id: &str, part: &str) -> ElementHandle {
@@ -1223,24 +1243,32 @@ fn slider_part(app: &App, id: &str, part: &str) -> ElementHandle {
         .unwrap_or_else(|| panic!("{id}'s {part}"))
 }
 
-/// The slider `id`'s label column and its track's width, as laid
-/// out: from the label's left to the track, and from there to the
-/// value field less the gap before it.
+/// The slider `id`'s label line and its track's width, as laid
+/// out stacked (§856's field era, the glass slider): the label
+/// line spans the slider less its value field and the gap before
+/// it, the track spans the slider less its two 8 px margins, and
+/// the field keeps its place at the right.
 fn slider_parts(app: &App, id: &str) -> (f32, f32) {
     let (at, size) = crate::testing::by_id(app, id);
     let text = slider_part(app, id, "EditSlider::label-words");
     let field = slider_part(app, id, "EditSlider::field");
+    let track = slider_part(app, id, "EditSlider::track");
     let label = id;
     assert_eq!(text.absolute_position().x, at.x, "{label}");
-    let column = text.size().width + GAP;
-    let track = field.absolute_position().x - GAP - (at.x + column);
-    // The field keeps its place at the row's right.
     assert_eq!(
         field.absolute_position().x,
-        at.x + size.width - VALUE + GAP,
+        at.x + size.width - VALUE,
         "{label}"
     );
-    (column, track)
+    (text.size().width, track.size().width)
+}
+
+/// The stacked slider's label line and track at panel width
+/// `panel`: the slider spans the panel less its 16 px margins,
+/// the label line the slider less the value field and its gap,
+/// the track the slider less 8 px each side (§873).
+fn stacked(panel: f32) -> (f32, f32) {
+    (panel - 32.0 - VALUE - GAP, panel - 32.0 - 16.0)
 }
 
 fn right_at(app: &App, width: f32) {
@@ -1250,46 +1278,45 @@ fn right_at(app: &App, width: f32) {
 }
 
 /// The panel's label column is 68 px at its default width and
-/// under; dragged wider, the labels take the extra first, up to the
-/// cap, the tracks staying as they were, and only then do the tracks
-/// grow. The sliders and the rows with a control share it.
+/// under; dragged wider, the rows with a control beside their
+/// label take the extra first, up to the cap. The sliders
+/// themselves are stacked since the glass rework: their label
+/// line and track span the slider at every width and ignore the
+/// column, which the Crop tab's rows still follow (§873).
 #[test]
 fn a_wider_panel_widens_the_labels_first() {
     let app = loupe();
     let column = |app: &App| app.global::<crate::LabelColumn>().get_width();
     assert_eq!(column(&app), REST);
-    let (label, track) = slider_parts(&app, ROUNDNESS_SLIDER);
-    assert_eq!(label, REST);
+    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), stacked(RIGHT));
     // The narrowest panel gives the labels' extra back, then takes
     // its room from the tracks.
     right_at(&app, 280.0);
     assert_eq!(column(&app), LEAST);
-    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), (LEAST, track - 40.0));
+    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), stacked(280.0));
     // Wider: the labels first.
     for (panel, label) in [(344.0, 92.0), (FROM + MOST - LEAST, MOST)] {
         right_at(&app, panel);
         assert_eq!(column(&app), label, "at {panel}");
         assert_eq!(
             slider_parts(&app, ROUNDNESS_SLIDER),
-            (label, track),
+            stacked(panel),
             "at {panel}"
         );
         assert_eq!(
             slider_parts(&app, "LightSection::exposure"),
-            (label, track),
+            stacked(panel),
             "at {panel}"
         );
     }
     // Past the cap, the tracks.
     right_at(&app, 420.0);
     assert_eq!(column(&app), MOST);
-    let grown = 420.0 - FROM - (MOST - LEAST);
-    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), (MOST, track + grown));
+    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), stacked(420.0));
     // As wide as the window lets it, a third of it.
     right_at(&app, W / 3.0);
     assert_eq!(column(&app), MOST);
-    let grown = W / 3.0 - FROM - (MOST - LEAST);
-    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), (MOST, track + grown));
+    assert_eq!(slider_parts(&app, ROUNDNESS_SLIDER), stacked(W / 3.0));
     // The Crop tab's rows with a control keep to the same column.
     app.set_panel_tab("Crop".into());
     settle(&app);
@@ -1306,23 +1333,21 @@ fn a_wider_panel_widens_the_labels_first() {
     assert_eq!(aspect_words(&app).size().width, REST);
 }
 
-/// "Roundness", the longest English slider label that the least
-/// column cuts, is whole from a 324 px panel on, and so at the
-/// panel's default: 62.6 px at the
+/// "Roundness", the longest English slider label: 62.6 px at the
 /// panel's type in Noto Sans, the Linux default (Segoe UI and San
-/// Francisco set it narrower), in a column 72 px wide less the gap.
+/// Francisco set it narrower). Stacked above its track, the label
+/// line spans the slider less the value field, so the label is
+/// whole at every panel width the drag allows — the NameTip's
+/// cut path guards longer labels instead (§873).
 #[test]
-fn roundness_is_whole_from_a_324_px_panel() {
+fn roundness_is_whole_at_every_panel_width() {
     const ROUNDNESS: f32 = 62.6;
     let app = loupe();
-    let (label, _) = slider_parts(&app, ROUNDNESS_SLIDER);
-    assert!(label - GAP >= ROUNDNESS, "whole at the default: {label}");
-    right_at(&app, 320.0);
-    let (label, _) = slider_parts(&app, ROUNDNESS_SLIDER);
-    assert!(label - GAP < ROUNDNESS, "cut at 320");
-    right_at(&app, 324.0);
-    let (label, _) = slider_parts(&app, ROUNDNESS_SLIDER);
-    assert!(label - GAP >= ROUNDNESS, "whole at 324: {label}");
+    for panel in [RIGHT, 280.0, 324.0, 320.0] {
+        right_at(&app, panel);
+        let (label, _) = slider_parts(&app, ROUNDNESS_SLIDER);
+        assert!(label >= ROUNDNESS, "whole at {panel}: {label}");
+    }
 }
 
 /// A width kept from the last run sets the column with the panel,
@@ -1349,8 +1374,10 @@ fn a_kept_width_sets_the_column_at_the_start() {
 /// The vignette's Roundness slider's id.
 const ROUNDNESS_SLIDER: &str = "VignetteSection::roundness-slider";
 
-/// The export sheet keeps its own 68 px column, however wide the
-/// panel.
+/// The export sheet's sliders are stacked like every other: the
+/// label takes the row's width less its value field and the gap
+/// after it, however wide the panel. Its Format row keeps the
+/// sheet's own 68 px column.
 #[test]
 fn the_export_sheet_keeps_its_column() {
     let app = loupe();
@@ -1358,6 +1385,10 @@ fn the_export_sheet_keeps_its_column() {
     app.set_export_open(true);
     settle(&app);
     settle(&app);
+    let slider = ElementHandle::find_by_element_id(&app, "ExportSheet::quality-slider")
+        .next()
+        .expect("the Quality slider");
+    let space = app.global::<crate::Theme>().get_space_2();
     assert_eq!(
         slider_part(
             &app,
@@ -1366,7 +1397,7 @@ fn the_export_sheet_keeps_its_column() {
         )
         .size()
         .width,
-        LEAST - GAP
+        slider.size().width - VALUE - space
     );
     // The row's words, which its choice says to a screen reader.
     let format = ElementHandle::find_by_element_id(&app, "ExportSheet::format-words")

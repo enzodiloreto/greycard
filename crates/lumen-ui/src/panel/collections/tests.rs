@@ -319,7 +319,8 @@ fn the_menu_and_the_sidebar_make_fill_and_open_a_collection() {
     assert_eq!(app.get_collection_open(), "");
 
     // Its row in the pane opens it: x and z, each once, x from the
-    // shoot where it was added.
+    // shoot where it was added. The pane shows one tab at a time.
+    crate::testing::left_tab(app, "collections");
     let (cx, cy) = middle_of(app, &id);
     click(app, cx, cy);
     land_sent(state, app, worker);
@@ -775,6 +776,7 @@ fn a_smart_collection_keeps_the_filter_and_puts_it_back() {
             .unwrap()
             .on
     );
+    crate::testing::left_tab(app, "collections");
     let (cx, cy) = middle_of(app, &id);
     click(app, cx, cy);
     land_sent(state, app, worker);
@@ -839,6 +841,7 @@ fn an_older_smart_collection_with_iso_chips_lights_when_opened() {
     let kept = std::fs::read(&file).unwrap();
     app.invoke_filter_cleared();
     show(&state.borrow(), app);
+    crate::testing::left_tab(app, "collections");
     let (cx, cy) = middle_of(app, &id);
     click(app, cx, cy);
     land_sent(state, app, worker);

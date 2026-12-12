@@ -692,10 +692,9 @@ fn in_panel_view(
     // the looks in the store), and a step longer than the view lets a
     // control jump from under its foot to half behind the tab bar,
     // where a click at its middle misses it. Looked up once the layout
-    // has its shape, as `find` does.
-    app.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(0.0, 0.0),
-    });
+    // has its shape, as `find` does. The settle's ticks are what
+    // builds a control a property has just brought in (§873).
+    settle(app);
     let view = || {
         let view = ElementHandle::find_by_element_id(app, "App::panel-view").next()?;
         let sections = ElementHandle::find_by_element_id(app, "App::panel-sections").next()?;
@@ -722,6 +721,9 @@ fn in_panel_view(
     // to where it is well inside the view.
     scroll_to(0.0);
     for _ in 0..40 {
+        // A click's property changes (the grid opening, say) bring
+        // controls in on the next tick, as at entry (§873).
+        settle(app);
         if let Some(element) = find() {
             let (at, size) = (element.absolute_position(), element.size());
             // Above the view (the tab bar, the pinned list): there
@@ -795,16 +797,38 @@ pub(crate) fn cell_names(app: &App, name: &str) -> Vec<i_slint_backend_testing::
     app.window().dispatch_event(WindowEvent::PointerMoved {
         position: slint::LogicalPosition::new(0.0, 0.0),
     });
-    ElementHandle::find_by_accessible_label(app, name)
-        .filter_map(|cell| {
-            let words = match cell.id()?.as_str() {
-                "Filmstrip::cell" => "Filmstrip::name-text",
-                "GridSheet::cell" => "GridSheet::cell-name",
-                _ => return None,
-            };
-            cell.query_descendants().match_id(words).find_first()
-        })
-        .collect()
+    let cells: Vec<_> = ElementHandle::find_by_accessible_label(app, name).collect();
+    let mut out = Vec::new();
+    for cell in &cells {
+        let words = match cell.id().as_deref() {
+            // The strip's name shows only on its cell's selection or
+            // hover (§872 glass): rest the pointer on the cell to
+            // have it built at all.
+            Some("Filmstrip::cell") => {
+                let at = cell.absolute_position();
+                let size = cell.size();
+                app.window().dispatch_event(WindowEvent::PointerMoved {
+                    position: slint::LogicalPosition::new(
+                        at.x + size.width / 2.0,
+                        at.y + size.height / 2.0,
+                    ),
+                });
+                for _ in 0..5 {
+                    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(
+                        20,
+                    ));
+                    slint::platform::update_timers_and_animations();
+                }
+                "Filmstrip::name-text"
+            }
+            Some("GridSheet::cell") => "GridSheet::cell-name",
+            _ => continue,
+        };
+        if let Some(text) = cell.query_descendants().match_id(words).find_first() {
+            out.push(text);
+        }
+    }
+    out
 }
 
 /// A `Toggle`'s parts: the whole row, its label, its switch, and the
@@ -855,21 +879,51 @@ pub(crate) fn click_switch_by_id(app: &App, id: &str) {
 /// from the window's top left: its cell where the strip's layout puts
 /// it, less the strip's scroll, in the window's foot.
 pub(crate) fn strip_cell(app: &App, i: usize) -> (f32, f32) {
-    let (left, width) = crate::cells::strip_layout(app)
-        .place(i as i32)
-        .expect("a row the strip has");
+    let layout = crate::cells::strip_layout(app);
+    let (left, width) = layout.place(i as i32).expect("a row the strip has");
     let height = app
         .window()
         .size()
         .to_logical(app.window().scale_factor())
         .height;
-    (
-        left + width / 2.0 - app.get_strip_scroll(),
-        height - app.get_strip_h()
-            + crate::strip::PAD
+    // On a fresh window nothing is built until an event lands, and
+    // the calibration below would find no cell and aim by the dock-
+    // less fallback into the left pane (§873).
+    settle(app);
+    // The strip floats in its glass dock, so the layout's left edge
+    // is not the window's: calibrate against a built cell, whose
+    // row its accessible id names, and take this row's centre from
+    // the same offset. The picture's middle is the cell's top (the
+    // Slint strip-pad), the ring, and half the photo (§873).
+    let scroll = app.get_strip_scroll();
+    let mut x_off = None;
+    let mut y = None;
+    for c in i_slint_backend_testing::ElementHandle::find_by_element_id(app, "Filmstrip::cell") {
+        let Some(id) = c.accessible_id() else {
+            continue;
+        };
+        let Ok(row) = id.parse::<usize>() else {
+            continue;
+        };
+        let Some((l, _)) = layout.place(row as i32) else {
+            continue;
+        };
+        x_off = Some(c.absolute_position().x - (l - scroll));
+        y = Some(c.absolute_position().y + crate::strip::RING + app.get_strip_photo() / 2.0);
+        break;
+    }
+    let x = match x_off {
+        Some(off) => off + left + width / 2.0 - scroll,
+        None => left + width / 2.0 - scroll,
+    };
+    let theme = app.global::<crate::Theme>();
+    let y = y.unwrap_or_else(|| {
+        height - theme.get_gap() - theme.get_h_dock()
+            + app.get_strip_pad()
             + crate::strip::RING
-            + app.get_strip_photo() / 2.0,
-    )
+            + app.get_strip_photo() / 2.0
+    });
+    (x, y)
 }
 
 /// Type `text` a key at a time into whatever has the focus.
@@ -938,6 +992,21 @@ pub(crate) fn rest_on_id(app: &App, id: &str) -> (f32, f32) {
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(800));
     slint::platform::update_timers_and_animations();
     (x, y)
+}
+
+/// Turn the left pane's stack to `tab` ("history", "snapshots",
+/// "collections", "queue", "metadata", "roots" or "navigator"),
+/// settled: the glass panes build one tab's section at a time, so a
+/// section is only there once its tab is (§873). Opening the grid
+/// resets the stack to roots/navigator (app.slint's `changed
+/// grid-open`), and a landing still in flight when the tab is set
+/// re-toggles the grid as it lands, putting the tab back during the
+/// settle: set it again once that has flushed.
+pub(crate) fn left_tab(app: &App, tab: &str) {
+    app.set_left_stack_tab(tab.into());
+    settle(app);
+    app.set_left_stack_tab(tab.into());
+    settle(app);
 }
 
 /// Timers and animations a few frames on, after a control a property
@@ -1033,11 +1102,19 @@ pub(crate) fn keeps_its_last_line(app: &App, last: &str, pane_id: &str, tall: f3
 /// it, the label's column and the value's field being different
 /// widths.
 pub(crate) fn track_middle(app: &App, id: &str) -> (f32, f32) {
-    let (at, size) = by_id(app, id);
-    let (field, _) = slider_field(app, id);
-    let from = at.x + app.global::<crate::LabelColumn>().get_width();
-    let to = field.x - 8.0;
-    ((from + to) / 2.0, at.y + size.height / 2.0)
+    // The glass slider's track is its full-width second row, under
+    // the label (§873): aim at the track element itself, not the
+    // old single row the label column and field divided.
+    by_id(app, id);
+    let (at, size) = i_slint_backend_testing::ElementHandle::find_by_element_id(app, id)
+        .find_map(|e| {
+            e.query_descendants()
+                .match_id("EditSlider::track")
+                .find_first()
+        })
+        .map(|e| bounds_of(&e))
+        .unwrap_or_else(|| panic!("{id} has its track"));
+    (at.x + size.width / 2.0, at.y + size.height / 2.0)
 }
 
 /// The value field of the panel slider `id`, scrolled into the
@@ -1093,12 +1170,23 @@ pub(crate) fn segment(
     let mut found: Vec<_> = i_slint_backend_testing::ElementHandle::find_by_element_id(app, id)
         .flat_map(|row| {
             row.query_descendants()
-                .match_id("Segmented::seg")
                 .find_all()
                 .into_iter()
                 .filter(|seg| key_of(seg).as_deref() == Some(option))
         })
         .collect();
+    if found.is_empty() {
+        use i_slint_backend_testing::ElementRoot;
+        // The panel's Crop, Masks and Retouch tabs stand beside the
+        // tab bar in their own layout (§873), not inside it.
+        found = app
+            .root_element()
+            .query_descendants()
+            .find_all()
+            .into_iter()
+            .filter(|e| key_of(e).as_deref() == Some(option))
+            .collect();
+    }
     the_one(found.len(), id, option);
     found
         .pop()
@@ -1117,14 +1205,25 @@ pub(crate) fn click_segment(app: &App, id: &str, option: &str) {
 /// row is not there.
 pub(crate) fn segments_shown(app: &App, id: &str) -> usize {
     count_id(app, id);
-    i_slint_backend_testing::ElementHandle::find_by_element_id(app, id)
+    let shown = i_slint_backend_testing::ElementHandle::find_by_element_id(app, id)
         .next()
         .map_or(0, |row| {
             row.query_descendants()
                 .match_id("Segmented::seg")
                 .find_all()
                 .len()
-        })
+        });
+    if shown > 0 || id != "App::panel-tabs" {
+        return shown;
+    }
+    // The hand-built tab bar (§873): its options carry their codes
+    // as accessible ids, two of them beside the bar itself.
+    use i_slint_backend_testing::ElementRoot;
+    let all = app.root_element().query_descendants().find_all();
+    PANEL_TABS
+        .iter()
+        .filter(|t| all.iter().any(|e| key_of(e).as_deref() == Some(**t)))
+        .count()
 }
 
 /// A click on the panel's tab `tab` (one of [`PANEL_TABS`]).
@@ -1147,8 +1246,9 @@ pub(crate) fn pressed_id(app: &App, id: &str) -> Option<bool> {
 /// [`count_labeled`] counts by a label: whether a control the layout
 /// means to show is there.
 pub(crate) fn count_id(app: &App, id: &str) -> usize {
-    app.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(0.0, 0.0),
-    });
+    // A control a property has just brought in — the glass top
+    // bar's buttons, say — is built on the next event and tick
+    // (§873), and counting must not be the moment before it.
+    settle(app);
     i_slint_backend_testing::ElementHandle::find_by_element_id(app, id).count()
 }

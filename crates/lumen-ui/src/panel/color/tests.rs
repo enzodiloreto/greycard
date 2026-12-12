@@ -329,30 +329,43 @@ fn shift_holds_a_wheels_hue_and_ctrl_its_strength() {
     let start = (200.0, 0.3);
     // A drag on `path` from `start`, `held` down through it, and
     // the wheel's hue and strength after.
-    let dragged =
-        |path: &[(f32, f32)], held: Option<Key>, set: &dyn Fn(), read: &dyn Fn() -> (f32, f32)| {
-            set();
-            // Apart from the last drag, so its press is no double click.
-            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
-            if let Some(k) = held {
-                key(k, true);
-            }
-            testing::drag(&app, path);
-            if let Some(k) = held {
-                key(k, false);
-            }
-            read()
-        };
+    let dragged = |offsets: &[(f32, f32)],
+                   measure: &dyn Fn() -> (f32, f32),
+                   held: Option<Key>,
+                   set: &dyn Fn(),
+                   read: &dyn Fn() -> (f32, f32)| {
+        set();
+        // Apart from the last drag, so its press is no double click.
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+        // The glass panes glide in after the filter opens; settle so
+        // the glide is done, then measure where the wheel stands now
+        // (measuring before the settle aims the press at where it was).
+        testing::settle(&app);
+        let (cx, cy) = measure();
+        let path: Vec<(f32, f32)> = offsets.iter().map(|(dx, dy)| (cx + dx, cy + dy)).collect();
+        if let Some(k) = held {
+            key(k, true);
+        }
+        testing::drag(&app, &path);
+        if let Some(k) = held {
+            key(k, false);
+        }
+        read()
+    };
     // `past`: the path ends on the far side of the center from the
     // held hue, where Shift reads nothing; otherwise it ends near the
     // held hue's ray, where it reads a little under the radius.
-    let check = |path: &[(f32, f32)], past: bool, set: &dyn Fn(), read: &dyn Fn() -> (f32, f32)| {
-        let plain = dragged(path, None, set, read);
+    let check = |offsets: &[(f32, f32)],
+                 past: bool,
+                 measure: &dyn Fn() -> (f32, f32),
+                 set: &dyn Fn(),
+                 read: &dyn Fn() -> (f32, f32)| {
+        let plain = dragged(offsets, measure, None, set, read);
         assert!(
             plain.0 != start.0 && plain.1 != start.1,
             "a plain drag moves both: {plain:?}"
         );
-        let shift = dragged(path, Some(Key::Shift), set, read);
+        let shift = dragged(offsets, measure, Some(Key::Shift), set, read);
         assert_eq!(shift.0, start.0, "Shift holds the hue");
         if past {
             assert_eq!(shift.1, 0.0, "past the center is nothing: {shift:?}");
@@ -362,21 +375,17 @@ fn shift_holds_a_wheels_hue_and_ctrl_its_strength() {
                 "along the held hue: {shift:?} for {plain:?}"
             );
         }
-        let ctrl = dragged(path, Some(Key::Control), set, read);
+        let ctrl = dragged(offsets, measure, Some(Key::Control), set, read);
         assert_eq!(ctrl, (plain.0, start.1), "Ctrl holds the strength");
     };
 
     // Scrolled into view, and measured where the scroll leaves it.
     wheel(&app, 0);
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
-    let (x, y) = wheel(&app, 0);
     check(
-        &[
-            (x + 20.0, y - 5.0),
-            (x + 25.0, y - 10.0),
-            (x + 25.0, y - 15.0),
-        ],
+        &[(20.0, -5.0), (25.0, -10.0), (25.0, -15.0)],
         true,
+        &|| wheel(&app, 0),
         &|| {
             app.set_grade_hues(grade_model(&[start.0; 3]));
             app.set_grade_saturations(grade_model(&[start.1; 3]));
@@ -385,19 +394,16 @@ fn shift_holds_a_wheels_hue_and_ctrl_its_strength() {
     );
     assert_eq!(app.get_wheel_hand(), 0, "the wheel pressed is in hand");
 
-    let ring =
-        i_slint_backend_testing::ElementHandle::find_by_element_id(&app, "TintSection::ring")
-            .next()
-            .expect("the tint ring is on screen");
-    let (at, size) = (ring.absolute_position(), ring.size());
-    let (x, y) = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+    // The ring rides lower in the taller glass panel than the
+    // 3000px window: measured (and scrolled to) afresh each drag.
+    let ring_center = || {
+        let (at, size) = crate::testing::by_id(&app, "TintSection::ring");
+        (at.x + size.width / 2.0, at.y + size.height / 2.0)
+    };
     check(
-        &[
-            (x - 30.0, y + 10.0),
-            (x - 40.0, y + 20.0),
-            (x - 50.0, y + 25.0),
-        ],
+        &[(-30.0, 10.0), (-40.0, 20.0), (-50.0, 25.0)],
         false,
+        &ring_center,
         &|| {
             app.set_tint_hue(start.0);
             app.set_tint_amount(start.1);
@@ -753,8 +759,12 @@ fn a_key_held_mid_drag_holds_the_wheel_from_there() {
     let angle = |dx: f32, dy: f32| (-dy).atan2(dx).to_degrees().rem_euclid(360.0);
     let apart = |a: f32, b: f32| (a - b).abs().min(360.0 - (a - b).abs());
 
-    let check = |(cx, cy): (f32, f32), read: &dyn Fn() -> (f32, f32)| {
+    let check = |measure: &dyn Fn() -> (f32, f32), read: &dyn Fn() -> (f32, f32)| {
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+        // Settle the glass panes' glide, then measure where the
+        // wheel stands now, as in `shift_holds_a_wheels_hue...`.
+        testing::settle(&app);
+        let (cx, cy) = measure();
         let p = (cx + 25.0, cy);
         to(p);
         app.window().dispatch_event(WindowEvent::PointerPressed {
@@ -813,18 +823,18 @@ fn a_key_held_mid_drag_holds_the_wheel_from_there() {
     // Scrolled into view, and measured where the scroll leaves it.
     wheel(&app, 0);
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
-    check(wheel(&app, 0), &|| {
+    check(&|| wheel(&app, 0), &|| {
         (wheels(&app)[0].hue, wheels(&app)[0].saturation)
     });
     assert_eq!(app.get_wheel_hand(), 0);
 
-    let ring =
-        i_slint_backend_testing::ElementHandle::find_by_element_id(&app, "TintSection::ring")
-            .next()
-            .expect("the tint ring is on screen");
-    let (pos, size) = (ring.absolute_position(), ring.size());
+    // The ring rides lower in the taller glass panel than the
+    // 3000px window: measured (and scrolled to) at the press.
     check(
-        (pos.x + size.width / 2.0, pos.y + size.height / 2.0),
+        &|| {
+            let (at, size) = crate::testing::by_id(&app, "TintSection::ring");
+            (at.x + size.width / 2.0, at.y + size.height / 2.0)
+        },
         &|| (app.get_tint_hue(), app.get_tint_amount()),
     );
     assert_eq!(app.get_wheel_hand(), TINT_HAND);
@@ -1088,12 +1098,12 @@ fn a_screen_reader_hears_the_white_balance() {
             "heard once"
         );
         // The picture-alone button itself.
-        let undo: Vec<_> =
-            i_slint_backend_testing::ElementHandle::find_by_element_id(app, "PanelButton::root")
-                .filter(|e| e.accessible_label().as_deref() == Some(undo_words.as_str()))
-                .collect();
-        assert_eq!(undo.len(), 1, "one button named Undo by its words");
-        assert_eq!(heard(&undo[0]).0, Some(Button));
+        let undo =
+            i_slint_backend_testing::ElementHandle::find_by_element_id(app, "App::undo-button")
+                .next()
+                .expect("the undo button");
+        assert_eq!(heard(&undo).0, Some(Button));
+        assert_eq!(heard(&undo).1, undo_words.as_str(), "named Undo by its words");
 
         app.set_panel_tab("Masks".into());
         app.invoke_tab_changed("Masks".into());
@@ -1297,10 +1307,7 @@ impl Mono {
     /// A drag along the slider `id`, from its handle's side of the
     /// track a fifth of the way across.
     fn drag(&self, id: &str) {
-        let (at, size) = crate::testing::by_id(&self.app, id);
-        let (left, right) = (at.x + 68.0, at.x + size.width - 60.0);
-        let x = left + 0.3 * (right - left);
-        let y = at.y + size.height / 2.0;
+        let (x, y) = crate::testing::track_middle(&self.app, id);
         crate::testing::drag(&self.app, &[(x, y), (x + 10.0, y), (x + 60.0, y)]);
         self.settle();
     }
@@ -1308,8 +1315,7 @@ impl Mono {
     /// A double-click on the slider `id`, a reset.
     fn double_click(&self, id: &str) {
         self.settle();
-        let (at, size) = crate::testing::by_id(&self.app, id);
-        let (x, y) = (at.x + 30.0, at.y + size.height / 2.0);
+        let (x, y) = crate::testing::slider_label(&self.app, id);
         crate::testing::click(&self.app, x, y);
         crate::testing::click(&self.app, x, y);
         self.settle();
@@ -1350,8 +1356,8 @@ impl Mono {
     /// them, so no white moves.
     fn keys(&self) {
         use slint::platform::Key;
-        let (at, size) = crate::testing::by_id(&self.app, "LightSection::exposure");
-        crate::testing::click(&self.app, at.x + 30.0, at.y + size.height / 2.0);
+        let (x, y) = crate::testing::slider_label(&self.app, "LightSection::exposure");
+        crate::testing::click(&self.app, x, y);
         crate::testing::press(&self.app, ",");
         crate::testing::press(&self.app, ",");
         crate::testing::press(&self.app, Key::UpArrow);
@@ -1700,6 +1706,13 @@ fn a_focused_control_takes_no_key(
     if let Some(key) = key {
         crate::testing::press(app, key);
         m.settle();
+        if matches!(route, Route::Home) {
+            // The press that took the focus also arms the slider's
+            // own keys: Home already took the value to its lowest
+            // there, so §870's picture is put back by hand.
+            app.invoke_select(0);
+            m.settle();
+        }
     }
     m.land();
     assert_eq!(m.state.borrow().current, Some(0));
@@ -1805,8 +1818,8 @@ fn a_focused_temperature_takes_no_step_on_a_monochrome_frame() {
         Route::Home,
         |m| {
             // On the label: focused, the value left where it is.
-            let (at, size) = crate::testing::by_id(&m.app, TEMPERATURE);
-            crate::testing::click(&m.app, at.x + 30.0, at.y + size.height / 2.0);
+            let (x, y) = crate::testing::slider_label(&m.app, TEMPERATURE);
+            crate::testing::click(&m.app, x, y);
             m.settle();
         },
         &keys,

@@ -836,16 +836,22 @@ fn the_filter_bar_switch_hides_the_bar_in_the_grid_and_in_culling() {
 }
 
 /// The tokens the curve's chosen point and the marks on the picture
-/// are drawn in: the blue they were drawn in before either was a
-/// token, in each of the first three themes.
+/// are drawn in. The glass palettes carry their own accents
+/// (Charcoal amber, Grey and Light the blue), while the marks on
+/// the picture keep the one blue overlay in every theme.
 #[test]
-fn the_first_themes_keep_the_blue_on_the_curve_and_the_picture() {
+fn the_first_themes_carry_their_accents_and_the_blue_overlay() {
     let app = crate::testing::window(0);
     let theme = app.global::<crate::Theme>();
     let blue = slint::Color::from_rgb_u8(0x6e, 0xa8, 0xff);
-    for name in &crate::settings::THEMES[..3] {
-        theme.set_name((*name).into());
-        assert_eq!(theme.get_accent(), blue, "{name}'s accent");
+    let amber = slint::Color::from_rgb_u8(0xf2, 0xa3, 0x3a);
+    for (name, accent) in [
+        (crate::settings::THEMES[0], amber),
+        (crate::settings::THEMES[1], blue),
+        (crate::settings::THEMES[2], blue),
+    ] {
+        theme.set_name(name.into());
+        assert_eq!(theme.get_accent(), accent, "{name}'s accent");
         assert_eq!(theme.get_overlay(), blue, "{name}'s overlay");
     }
 }
@@ -876,15 +882,21 @@ fn the_theme_row_sets_the_palette() {
     assert_ne!(light_chosen.1, charcoal_chosen.1);
     crate::testing::click_segment(&app, ROW, "Grey");
     assert_eq!(app.global::<crate::Theme>().get_name(), "Grey");
-    // Lambda is Charcoal's surfaces under another accent, its chosen
-    // row tinted with it, and a fill at rest that is not the accent;
-    // the marks on the picture keep the blue.
+    // Lambda is near-Charcoal under another accent, its chosen row
+    // tinted with it, and a fill at rest that is not the accent;
+    // the marks on the picture keep the blue. Grey likewise rests
+    // on its own grey fill, not its blue accent.
     let theme = app.global::<crate::Theme>();
-    assert_eq!(theme.get_fill(), theme.get_accent());
+    assert_eq!(
+        theme.get_fill(),
+        slint::Color::from_rgb_u8(0xa8, 0xae, 0xb8),
+        "Grey's resting fill"
+    );
+    assert_ne!(theme.get_fill(), theme.get_accent());
     let blue = theme.get_accent();
     crate::testing::click_segment(&app, ROW, "Lambda");
     assert_eq!(theme.get_name(), "Lambda");
-    assert_eq!(theme.get_surface(), charcoal);
+    assert_ne!(theme.get_surface(), charcoal, "Lambda's own surfaces");
     assert_ne!(theme.get_accent(), blue);
     assert_ne!(theme.get_fill(), theme.get_accent());
     assert_eq!(theme.get_overlay(), blue);
@@ -892,7 +904,11 @@ fn the_theme_row_sets_the_palette() {
     assert_ne!(theme.get_selection(), theme.get_hover());
     crate::testing::click_segment(&app, ROW, "Charcoal");
     assert_eq!(app.global::<crate::Theme>().get_surface(), charcoal);
-    assert_eq!(theme.get_accent(), blue);
+    assert_eq!(
+        theme.get_accent(),
+        slint::Color::from_rgb_u8(0xf2, 0xa3, 0x3a),
+        "Charcoal's amber again"
+    );
     app.set_theme("Mauve".into());
     app.invoke_theme_changed();
     assert_eq!(app.global::<crate::Theme>().get_name(), "Charcoal");

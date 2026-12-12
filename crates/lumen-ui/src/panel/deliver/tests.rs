@@ -2316,7 +2316,7 @@ fn the_export_sheet_labels_fit_at_150_percent_in_each_language() {
         // Every control inside the card's padding (`Theme.space-5`), and
         // the card as wide as English's but for what the column adds.
         let card = one("card");
-        let right = card.absolute_position().x + card.size().width - 24.0;
+        let right = card.absolute_position().x + card.size().width - 20.0;
         let column = one("format-words").size().width;
         assert_eq!(
             card.size().width,
@@ -2905,9 +2905,22 @@ fn the_sheets_fields_and_sliders_hand_enter_back_to_the_sheet() {
     app.set_export_format("JPEG".into());
     app.set_export_quality(92.0);
     app.set_export_open(true);
-    // The reading, at the slider's right end, typed over.
-    let (p, s) = quality();
-    click(&app, p.x + s.width - 12.0, p.y + s.height / 2.0);
+    // The reading, at the slider's right end on the label row,
+    // typed over: click the field itself, not the track below it.
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(0.0, 0.0),
+        });
+    let slider = ElementHandle::find_by_element_id(&app, "ExportSheet::quality-slider")
+        .next()
+        .expect("the Quality slider");
+    let field = slider
+        .query_descendants()
+        .match_id("EditSlider::field")
+        .find_first()
+        .expect("its field");
+    let (fat, fsize) = (field.absolute_position(), field.size());
+    click(&app, fat.x + fsize.width / 2.0, fat.y + fsize.height / 2.0);
     type_text(&app, "85");
     press(&app, Key::Return);
     assert_eq!(app.get_export_quality(), 85.0);
@@ -4956,11 +4969,16 @@ fn a_long_line_wraps_on_a_card_inside_the_smallest_window() {
             wheel(&app, at.x + 4.0, at.y + size.height / 2.0, -40.0);
             assert!(wheeled.get(), "the wheel over the card reached the grid");
         } else {
-            // The panes leave the picture no room here: the card is
-            // over the strip, under both panes' feet, never over them.
+            // The panes leave the picture no room here: the card
+            // sits on the strip's top, under both panes' feet,
+            // never over them.
+            let theme = app.global::<crate::Theme>();
             assert!(
-                at.y >= h - app.get_strip_h(),
-                "loupe: over the strip, clear of the panes ({at:?}, strip {})",
+                (at.y + size.height
+                    - (h - app.get_strip_h() - (24.0 + theme.get_space_3() + theme.get_space_4())))
+                .abs()
+                    < 0.5,
+                "loupe: on the strip's top, clear of the panes ({at:?} {size:?}, strip {})",
                 app.get_strip_h()
             );
             // A click on its body is its own, not the frame's under it.

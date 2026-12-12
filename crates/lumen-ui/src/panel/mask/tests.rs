@@ -512,10 +512,7 @@ fn the_pictures_grain_has_a_roughness_and_runs_to_200() {
     }
     // A drag along the slider stores whole steps.
     {
-        let (at, size) = crate::testing::by_id(&app, roughness);
-        let (left, right) = (at.x + 68.0, at.x + size.width - 60.0);
-        let x = left + 0.5 * (right - left);
-        let y = at.y + size.height / 2.0;
+        let (x, y) = crate::testing::track_middle(&app, roughness);
         crate::testing::drag(&app, &[(x, y), (x + 10.0, y), (x + 37.0, y)]);
         crate::testing::settle(&app);
         let dragged = edit().grain.roughness;
@@ -525,8 +522,7 @@ fn the_pictures_grain_has_a_roughness_and_runs_to_200() {
     // A double-click puts it back to the default, the grain as it was.
     app.set_grain_roughness(0.9);
     crate::testing::settle(&app);
-    let (at, size) = crate::testing::by_id(&app, roughness);
-    let (x, y) = (at.x + 30.0, at.y + size.height / 2.0);
+    let (x, y) = crate::testing::slider_label(&app, roughness);
     crate::testing::click(&app, x, y);
     crate::testing::click(&app, x, y);
     crate::testing::settle(&app);
@@ -748,10 +744,7 @@ fn a_masks_output_sharpen_has_its_own_radius_and_threshold() {
     // Moved, its own.
     let before = edit();
     let drag = |id: &str| {
-        let (at, size) = crate::testing::by_id(&app, id);
-        let (left, right) = (at.x + 110.0, at.x + size.width - 60.0);
-        let x = left + 0.3 * (right - left);
-        let y = at.y + size.height / 2.0;
+        let (x, y) = crate::testing::track_middle(&app, id);
         crate::testing::drag(&app, &[(x, y), (x + 10.0, y), (x + 60.0, y)]);
         crate::testing::settle(&app);
     };
@@ -1396,10 +1389,6 @@ fn a_restored_look_is_not_taken_for_an_edit() {
     }
 }
 
-/// The left bar: the navigator, the snapshots and the history,
-/// and the width the viewport begins at.
-const LEFT_BAR: f32 = 240.0;
-
 /// A fetch that failed is remembered, and the status line turns a
 /// Subject to the original (the choice itself is the engine's,
 /// `ai::step`).
@@ -1429,9 +1418,9 @@ fn the_offer_says_who_publishes_the_model() {
 /// The overlay is drawn in view pixels off a shape that knows
 /// nothing of the window: a handle lands wherever the shape does,
 /// which under a zoom or a pan is off the picture altogether, at
-/// a negative x. The viewport clips, so a handle that far out is
-/// neither drawn nor pressable over the left bar, which owns its
-/// own clicks.
+/// a negative x. The viewport fills the window in the glass layout
+/// and clips, so a handle that far out is outside the window
+/// altogether and neither drawn nor pressable.
 #[test]
 fn a_handle_off_the_picture_does_not_take_the_left_bars_clicks() {
     let app = window(1);
@@ -1441,15 +1430,14 @@ fn a_handle_off_the_picture_does_not_take_the_left_bars_clicks() {
         let grabbed = grabbed.clone();
         app.on_mask_grabbed(move |_, _| grabbed.set(true));
     }
-    // A handle at these view pixels sits at `LEFT_BAR + x` of the
-    // window, so a negative x is over the left bar.
+    // View pixels are window pixels: the viewport fills the window.
     let at = |x: f32| {
         app.set_mask_handles(ModelRc::new(VecModel::from(vec![Pt { x, y: 400.0 }])));
         grabbed.set(false);
-        click(&app, LEFT_BAR + x, 400.0);
+        click(&app, x, 400.0);
         grabbed.get()
     };
-    assert!(!at(-180.0), "a handle over the left bar took a click");
+    assert!(!at(-180.0), "a handle off the window took a click");
     // The same handle on the picture is pressable, so the test is
     // about the clip and not about the wiring.
     assert!(at(360.0), "a handle on the picture is not pressable");
@@ -1480,10 +1468,10 @@ fn a_handles_press_reports_shift() {
         });
     };
     shift(true);
-    click(&app, LEFT_BAR + 360.0, 400.0);
+    click(&app, 360.0, 400.0);
     shift(false);
     assert_eq!(held.get(), Some(true), "Shift held at the press");
-    click(&app, LEFT_BAR + 360.0, 400.0);
+    click(&app, 360.0, 400.0);
     assert_eq!(held.get(), Some(false), "a plain press");
 }
 
@@ -3701,7 +3689,9 @@ fn a_short_panel_keeps_its_footer_with_a_long_list() {
             }
             assert!(rows >= 1, "{scope} at {height}: a row in sight");
             // A row is given up before the sections' view goes
-            // under 214 px (`sections-view` in mask.slint).
+            // under 214 px (`sections-view` in mask.slint); the
+            // glass pane's insets make the measured panel-view
+            // stand 6 px lower, at a 208 floor.
             let view =
                 i_slint_backend_testing::ElementHandle::find_by_element_id(&app, "App::panel-view")
                     .next()
@@ -3709,7 +3699,7 @@ fn a_short_panel_keeps_its_footer_with_a_long_list() {
                     .size()
                     .height;
             assert!(
-                rows == 1 || view >= 213.5,
+                rows == 1 || view >= 207.5,
                 "{scope} at {height}: {rows} rows over a view of {view}"
             );
             assert!(
@@ -3773,17 +3763,20 @@ fn the_masks_sections_keep_their_room_under_the_list() {
             assert!(rows >= 1.0, "{what}: a row in sight");
             // The floor (`sections-view` in mask.slint): rows go
             // before the view goes under 214 px, down to one; and
-            // where one row leaves 214 px, the view has them.
+            // where one row leaves 214 px, the view has them. The
+            // glass pane's insets make the measured view stand
+            // 6 px lower, at a 208 floor.
             let view = view_bottom - view_top;
             let one_row_view = view + (rows - 1.0) * pitch;
             assert!(
-                rows <= 1.0 || view >= 213.5,
+                rows <= 1.0 || view >= 207.5,
                 "{what}: {rows} rows over a view of {view}"
             );
             assert!(
-                one_row_view < 213.5 || view >= 213.5,
+                one_row_view < 207.5 || view >= 207.5,
                 "{what}: a view of {view} where one row would leave {one_row_view}"
             );
+
             let in_view = |id: &str| {
                 let (top, bottom) = edges(id);
                 assert!(

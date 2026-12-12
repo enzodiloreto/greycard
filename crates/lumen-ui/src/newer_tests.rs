@@ -15,7 +15,16 @@ use crate::{App, Shared};
 /// A sidecar a build at schema 19 wrote: floors read 10, write 19, a
 /// state at 19 with a field this build does not know, a rating, the
 /// reject flag, and a turn.
-const NEWER: &str = r#"{"floors": {"read": 10, "write": 19}, "current": {"version": 19, "light": {"exposure": 0.5, "sparkle": 1}}, "meta": {"rating": 3, "flag": "reject"}, "turn": 1}"#;
+/// A sidecar from a newer build: floors read 10 (this build reads it),
+/// write one past every level this build knows (so it is never saved
+/// over), a sparkle step this build has no word for, and metadata
+/// this build keeps whole.
+fn newer_json() -> String {
+    format!(
+        r#"{{"floors": {{"read": 10, "write": {}}}, "current": {{"version": 19, "light": {{"exposure": 0.5, "sparkle": 1}}}}, "meta": {{"rating": 3, "flag": "reject"}}, "turn": 1}}"#,
+        lumen_edit::Floors::KNOWN + 1
+    )
+}
 
 const WORDS: &str = "Read-only: made with a newer lumen";
 
@@ -45,7 +54,7 @@ fn newer(
         s.record(e);
         s.save_unchecked(f, Placement::Beside).unwrap();
     }
-    std::fs::write(lumen_edit::Sidecar::path_for(&files[0]), NEWER).unwrap();
+    std::fs::write(lumen_edit::Sidecar::path_for(&files[0]), newer_json()).unwrap();
     let app = window(count);
     let (state, worker) = state_for(&app, files.clone());
     {
@@ -65,7 +74,7 @@ fn newer(
 /// The newer build's file, as it left it, and no XMP beside the frame.
 fn untouched(files: &[PathBuf]) {
     let gcd = lumen_edit::Sidecar::path_for(&files[0]);
-    assert_eq!(std::fs::read_to_string(gcd).unwrap(), NEWER);
+    assert_eq!(std::fs::read_to_string(gcd).unwrap(), newer_json());
     assert!(lumen_edit_io::xmp::paths_of(&files[0]).is_empty(), "no XMP");
 }
 

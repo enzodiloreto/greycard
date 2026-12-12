@@ -133,6 +133,9 @@ export component Viewport inherits Rectangle {
     /// While the soft proof is on: its name for a pill in the corner,
     /// and a click on the pill turns it off. Empty for none.
     in property <string> proof-badge;
+    // Where the left glass pane ends: the proof pill sits right of
+    // it, below the top bar (the viewport is the whole window now).
+    in property <length> chrome-left: 0px;
     callback proof-off();
     in property <int> frame-rating;
     in property <int> frame-flag;
@@ -883,8 +886,8 @@ export component Viewport inherits Rectangle {
     // like a broken render without it. The pill is the only part of
     // it that takes the pointer, and a click on it is the way out.
     if root.proof-badge != "": proof-pill := Rectangle {
-        x: Theme.space-3;
-        y: Theme.space-3;
+        x: root.chrome-left + Theme.space-3;
+        y: 2 * Theme.gap + Theme.bar-h;
         width: proof-word.preferred-width + 2 * Theme.space-2;
         height: 20px;
         border-radius: Theme.radius-sm;

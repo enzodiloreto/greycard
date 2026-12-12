@@ -1097,14 +1097,14 @@ mod tests {
 
     #[test]
     fn the_strips_bar_is_the_same_arithmetic_along_its_width() {
-        // A strip 1500 wide over forty landscapes, 141 wide with 8
-        // between and 12 of padding at each end: the row is 5976, so
-        // 4476 to scroll.
+        // A strip 1500 wide over forty landscapes, 82 wide with 8
+        // between and 8 of padding at each end: the row is 3608, so
+        // 2108 to scroll.
         let (w, row) = (
             1500.0,
             crate::strip::Layout::new(40, crate::strip::PHOTO, |_| 0.0).length(),
         );
-        assert_eq!(row, 5976.0);
+        assert_eq!(row, 3608.0);
         let max = row - w;
         let track = w - 2.0 * BAR_INSET;
         let len = bar_length(w, max);
@@ -1114,9 +1114,9 @@ mod tests {
         assert_eq!(bar_offset(w, max, 0.0), BAR_INSET);
         assert!((bar_offset(w, max, max) + len - (w - BAR_INSET)).abs() < 1e-3);
         // A page is the strip's width, and a press past the thumb
-        // moves the strip one: two from the start is twice the width,
-        // and the thumb has moved by the track's share of it.
-        let paged = 2.0 * w;
+        // moves the strip one: one from the start is the width, and
+        // the thumb has moved by the track's share of it.
+        let paged = w;
         assert!((bar_offset(w, max, paged) - BAR_INSET - (track - len) * paged / max).abs() < 1e-3);
         // Dragged the whole room, the strip comes to its end.
         assert_eq!(bar_drag(w, max, 0.0, track - len), max);

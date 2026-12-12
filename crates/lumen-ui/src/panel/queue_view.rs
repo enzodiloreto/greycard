@@ -1550,6 +1550,9 @@ mod tests {
         let s = setup("folded", 1);
         queue(&s, vec![entry(&s, &[0], None, "JPEG")]);
         s.app.set_collapsed_collections(true);
+        // The glass pane is tabbed: the queue's header stands on the
+        // Export Queue tab, whatever COLLECTIONS' fold is kept at.
+        crate::testing::left_tab(&s.app, "queue");
         use i_slint_backend_testing::ElementHandle;
         assert_eq!(
             crate::testing::count_id(&s.app, "App::queue-header"),

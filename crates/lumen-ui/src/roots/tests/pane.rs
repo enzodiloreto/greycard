@@ -551,11 +551,10 @@ fn the_pane_over_the_grid_keeps_the_strip_under_it_from_the_pointer() {
             .map(|e| e.absolute_position().x)
             .fold(f32::INFINITY, f32::min)
     };
-    // In the strip's first cell (12 to 190 across, 564 to 688
-    // down), and with the grid up in the pane's left margin, clear
-    // of its buttons.
-    let (x, y) = (14.0, 620.0);
-    let press_and_wheel = || {
+    // The strip's first cell on screen (the dock starts right of
+    // the pane now, not under it).
+    let (x, y) = crate::testing::strip_cell(&app, 0);
+    let press_and_wheel = |x: f32, y: f32| {
         crate::testing::click(&app, x, y);
         app.window().dispatch_event(WindowEvent::PointerScrolled {
             position: slint::LogicalPosition::new(x, y),
@@ -566,7 +565,7 @@ fn the_pane_over_the_grid_keeps_the_strip_under_it_from_the_pointer() {
     // The loupe: the point is the strip's first cell, and answers.
     let before = strip_at();
     assert!(before.is_finite(), "the strip has cells");
-    press_and_wheel();
+    press_and_wheel(x, y);
     assert_eq!(*clicked.borrow(), 1, "the strip's cell in the loupe");
     assert!(strip_at() < before, "the strip scrolled in the loupe");
     app.invoke_scroll_by(-1e9);
@@ -575,7 +574,7 @@ fn the_pane_over_the_grid_keeps_the_strip_under_it_from_the_pointer() {
     app.set_grid_open(true);
     let before = strip_at();
     *clicked.borrow_mut() = 0;
-    press_and_wheel();
+    press_and_wheel(14.0, 620.0);
     assert_eq!(*clicked.borrow(), 0, "a strip cell under the pane");
     assert_eq!(strip_at(), before, "the strip scrolled under the pane");
 }
@@ -975,13 +974,13 @@ fn a_roots_count_changing_moves_nothing_in_the_left_pane() {
     land_all(&state, &app, &worker);
     crate::testing::settle(&app);
 
-    // The places watched, each by its id, found once.
+    // The places watched, each by its id, found once. (Collections
+    // sit in their own tab now, unbuilt under the grid's roots tab.)
     let ids = [
         "RootsSection::all-roots",
         "RootsSection::add-root-link",
         "App::folders-section",
         "FoldersSection::folder-pane",
-        "App::collections-section",
     ];
     let held: Vec<ElementHandle> = ids
         .iter()

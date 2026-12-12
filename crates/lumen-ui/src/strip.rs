@@ -209,21 +209,21 @@ mod tests {
 
     #[test]
     fn a_cell_takes_its_pictures_shape_at_the_rows_height() {
-        // 3:2 on its side: 91 high is 136.5 wide, 137 in whole pixels,
-        // and the ring either side, wider than the floor.
-        assert_eq!(photo_width(LANDSCAPE, PHOTO), 137.0);
-        assert_eq!(cell_width(LANDSCAPE, PHOTO), 137.0 + 4.0);
-        // On its end, 61, and a square, 91: the floor.
-        assert_eq!(photo_width(PORTRAIT, PHOTO), 61.0);
+        // 3:2 on its side at the default 52 high: 78 wide, and the
+        // ring either side, wider than the 78 floor.
+        assert_eq!(photo_width(LANDSCAPE, PHOTO), 78.0);
+        assert_eq!(cell_width(LANDSCAPE, PHOTO), 78.0 + 4.0);
+        // On its end, 35, and a square, 52: the floor.
+        assert_eq!(photo_width(PORTRAIT, PHOTO), 35.0);
         assert_eq!(cell_width(PORTRAIT, PHOTO), FLOOR);
-        assert_eq!(photo_width(1.0, PHOTO), 91.0);
+        assert_eq!(photo_width(1.0, PHOTO), 52.0);
         assert_eq!(cell_width(1.0, PHOTO), FLOOR);
         // Not known yet: laid out as the landscape.
         assert_eq!(cell_width(0.0, PHOTO), cell_width(LANDSCAPE, PHOTO));
         assert_eq!(cell_width(f32::NAN, PHOTO), cell_width(LANDSCAPE, PHOTO));
         // A panorama and a sliver are held, the sliver in the floor.
-        assert_eq!(cell_width(0.1, PHOTO), 273.0 + 4.0);
-        assert_eq!(photo_width(10.0, PHOTO), 46.0);
+        assert_eq!(cell_width(0.1, PHOTO), 156.0 + 4.0);
+        assert_eq!(photo_width(10.0, PHOTO), 26.0);
         assert_eq!(cell_width(10.0, PHOTO), FLOOR);
         // A taller row, a wider picture at its height.
         assert_eq!(photo_width(LANDSCAPE, 180.0), 270.0);
@@ -244,13 +244,15 @@ mod tests {
     fn a_picture_narrower_than_the_floor_sits_centered_in_its_cell() {
         let shapes = [PORTRAIT, LANDSCAPE, 1.0, 10.0];
         let l = Layout::new(shapes.len(), PHOTO, |i| shapes[i]);
-        // 61 and the ring in 96: 15.5 a side, 15 in whole pixels.
-        assert_eq!(l.photo(0), Some((15.0, 61.0)));
+        // 35 and the ring in the 78 floor: (78-35-4)/2 = 19.5 a
+        // side, 19 in whole pixels.
+        assert_eq!(l.photo(0), Some((19.0, 35.0)));
         // A landscape fills its cell.
-        assert_eq!(l.photo(1), Some((0.0, 137.0)));
-        // A square's ring is 95 of the 96.
-        assert_eq!(l.photo(2), Some((0.0, 91.0)));
-        assert_eq!(l.photo(3), Some((23.0, 46.0)));
+        assert_eq!(l.photo(1), Some((0.0, 78.0)));
+        // A square: (78-52-4)/2 = 11 a side.
+        assert_eq!(l.photo(2), Some((11.0, 52.0)));
+        // A sliver: (78-26-4)/2 = 24 a side.
+        assert_eq!(l.photo(3), Some((24.0, 26.0)));
         assert_eq!(l.photo(4), None);
         assert_eq!(l.photo(-1), None);
     }
@@ -259,29 +261,42 @@ mod tests {
     fn the_cells_run_from_the_pad_with_a_gap_between() {
         let shapes = [LANDSCAPE, PORTRAIT, 1.0, 0.0];
         let l = Layout::new(shapes.len(), PHOTO, |i| shapes[i]);
-        assert_eq!(l.place(0), Some((12.0, 141.0)));
-        assert_eq!(l.place(1), Some((12.0 + 141.0 + 8.0, 96.0)));
-        assert_eq!(l.place(2), Some((161.0 + 96.0 + 8.0, 96.0)));
-        assert_eq!(l.place(3), Some((265.0 + 96.0 + 8.0, 141.0)));
+        let land = cell_width(LANDSCAPE, PHOTO);
+        assert_eq!(l.place(0), Some((PAD, land)));
+        assert_eq!(l.place(1), Some((PAD + land + GAP, FLOOR)));
+        assert_eq!(l.place(2), Some((PAD + land + GAP + FLOOR + GAP, FLOOR)));
+        assert_eq!(
+            l.place(3),
+            Some((PAD + land + GAP + FLOOR + GAP + FLOOR + GAP, land))
+        );
         assert_eq!(l.place(4), None);
         assert_eq!(l.place(-1), None);
-        assert_eq!(l.length(), 369.0 + 141.0 + 12.0);
+        assert_eq!(
+            l.length(),
+            PAD + land + GAP + FLOOR + GAP + FLOOR + GAP + land + PAD
+        );
         // Empty: the pads alone.
         let empty = Layout::new(0, PHOTO, |_| 0.0);
-        assert_eq!(empty.length(), 24.0);
+        assert_eq!(empty.length(), 2.0 * PAD);
         assert_eq!(empty.shown(0.0, 1500.0), None);
         assert_eq!(empty.reveal(40.0, 1500.0, 0), 0.0);
     }
 
     #[test]
     fn a_scroll_shows_the_cells_it_touches() {
-        // Portraits, the floor's 96 wide at a pitch of 104 from 12.
+        // Portraits, the floor's 78 wide at a pitch of 86 from 8.
         let l = Layout::new(100, PHOTO, |_| PORTRAIT);
-        assert_eq!(l.shown(0.0, 1500.0), Some((0, 14)));
+        assert_eq!(l.shown(0.0, 1500.0), Some((0, 17)));
         // The left edge in the gap after row 1: row 2 is the first.
-        assert_eq!(l.shown(12.0 + 104.0 + 97.0, 300.0).unwrap().0, 2);
+        assert_eq!(
+            l.shown(PAD + FLOOR + GAP + FLOOR + 1.0, 300.0).unwrap().0,
+            2
+        );
         // On row 1's last pixel: still row 1.
-        assert_eq!(l.shown(12.0 + 104.0 + 95.5, 300.0).unwrap().0, 1);
+        assert_eq!(
+            l.shown(PAD + FLOOR + GAP + FLOOR - 0.5, 300.0).unwrap().0,
+            1
+        );
         // A right edge on a cell's left edge does not show that cell.
         let left_of_3 = l.place(3).unwrap().0;
         assert_eq!(l.shown(0.0, left_of_3).unwrap().1, 2);
@@ -301,13 +316,13 @@ mod tests {
         };
         let l = Layout::new(40, PHOTO, shapes);
         let view = 1000.0;
-        // Row 7 runs past the right edge of the view at the start.
-        let (left, width) = l.place(7).unwrap();
+        // Row 11 runs past the right edge of the view at the start.
+        let (left, width) = l.place(11).unwrap();
         assert!(left < view && left + width > view);
-        let to = l.reveal(0.0, view, 7);
+        let to = l.reveal(0.0, view, 11);
         assert_eq!(to, left + width + PAD - view);
         // Shown, it stays where it is.
-        assert_eq!(l.reveal(to, view, 7), to);
+        assert_eq!(l.reveal(to, view, 11), to);
         // Off the left: brought in with the pad before it.
         assert!(l.place(0).unwrap().0 < to);
         assert_eq!(l.reveal(to, view, 0), l.place(0).unwrap().0 - PAD);

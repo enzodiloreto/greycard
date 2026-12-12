@@ -2152,7 +2152,9 @@ fn a_wheel_or_click_zoom_over_the_stand_in_stays_through_a_crop() {
         app.get_view_width() as f32 / 2.0,
         app.get_view_height() as f32 / 2.0,
     );
-    app.invoke_toggle_zoom(vx + 150.0, vy - 50.0);
+    // 300 right of centre in the full-height glass view: past the
+    // crop's middle by enough that 1:1 lands right of 3500.
+    app.invoke_toggle_zoom(vx + 300.0, vy - 50.0);
     let (zoom, (cx, cy)) = view_of(&state);
     assert_eq!(zoom, 1.0, "the click went to 1:1");
     assert!(
@@ -3475,15 +3477,15 @@ fn a_mask_handle_is_not_pressable_over_a_camera_picture() {
         let grabbed = grabbed.clone();
         app.on_mask_grabbed(move |_, _| grabbed.set(true));
     }
-    // A handle at these view pixels sits at 240 + x of the window,
-    // the left bar being 240 wide.
+    // A handle at these view pixels sits at the same window pixels:
+    // the viewport fills the window under the floating panes.
     let press_handle = || {
         app.set_mask_handles(ModelRc::new(VecModel::from(vec![Pt {
             x: 360.0,
             y: 400.0,
         }])));
         grabbed.set(false);
-        click(&app, 240.0 + 360.0, 400.0);
+        click(&app, 360.0, 400.0);
         grabbed.get()
     };
     assert!(press_handle(), "a handle on the developed picture");
@@ -4600,6 +4602,25 @@ fn the_culling_section_offers_move_back_for_a_frame_in_rejects() {
             .exists(),
         "the sidecar kept its place under the hidden folder"
     );
+    assert!(
+        app.get_status().contains("moved 1 frame"),
+        "{}",
+        app.get_status()
+    );
+    // The move leaves row 2 gone; the nearest kept row (1: a, still
+    // in rejects) is selected on the next tick, and the button is
+    // offered for it. Poll a little for that deferred select.
+    for _ in 0..200 {
+        crate::testing::settle(&app);
+        if app.get_selected() == 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(app.get_selected(), 1, "the nearest kept row");
+    assert_eq!(crate::testing::count_id(&app, MOVE_BACK), 1);
+    // Row 0 is in shoot, where no move back is offered.
+    app.invoke_select(0);
     assert_eq!(
         crate::testing::count_id(&app, MOVE_BACK),
         0,
@@ -5394,7 +5415,7 @@ fn the_loupe_comes_back_from_library_in_the_mode_it_was_left_in() {
     let (app, state, _worker) = modes_window();
     click_on(&app, "App::cull-mode-button");
     assert_eq!(seen(&app, &state), Seen::CullCamera);
-    assert_eq!(pressed(&app, "App::cull-mode-button"), Some(true));
+    assert_eq!(pressed(&app, "App::cull-tab-ta"), Some(true));
     assert!(state.borrow().culling.loupe_cull);
     for back in ["pane", "double-click", "return", "g", "e"] {
         click_on(&app, "App::library-view-button");
@@ -5455,7 +5476,7 @@ fn develop_from_library_lands_in_the_loupe_in_develop_with_the_edit_panel() {
     press(&app, "d");
     assert_eq!(seen(&app, &state), Seen::Develop);
     assert_eq!(app.get_panel_tab(), "Crop", "the tab Cull was entered from");
-    assert_eq!(pressed(&app, "App::cull-mode-button"), Some(false));
+    assert_eq!(pressed(&app, "App::cull-tab-ta"), Some(false));
     assert_eq!(chosen(&app, &state), (Some(2), 2, vec![2]));
     // From the developed Cull too.
     press(&app, "c");
@@ -5521,6 +5542,10 @@ fn d_goes_straight_to_develop_from_cull_library_and_the_lightbox() {
 #[test]
 fn the_cull_and_develop_switch_changes_the_picture_and_the_panel() {
     let (app, state, _worker) = modes_window();
+    // The taller glass panel puts the Light section below the fold,
+    // where the testing backend builds nothing until scrolled to:
+    // by_id scrolls it into view first, as the tint ring needed.
+    crate::testing::by_id(&app, "LightSection::exposure");
     assert_eq!(crate::testing::count_id(&app, "LightSection::exposure"), 1);
     click_on(&app, "App::cull-mode-button");
     assert_eq!(seen(&app, &state), Seen::CullCamera);
@@ -5566,7 +5591,7 @@ fn the_developed_switch_inside_cull_shows_the_developed_picture_with_no_edit_pan
     assert!(state.borrow().culling.show_developed);
     assert!(state.borrow().culling.loupe_cull);
     assert_eq!(pressed(&app, "CullSection::developed"), Some(true));
-    assert_eq!(pressed(&app, "App::cull-mode-button"), Some(true));
+    assert_eq!(pressed(&app, "App::cull-tab-ta"), Some(true));
     assert_eq!(
         crate::testing::count_id(&app, "LightSection::exposure"),
         0,

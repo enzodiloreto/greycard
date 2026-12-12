@@ -58,16 +58,46 @@ mod tests {
     use crate::testing::{click, drag, settle, window};
     use crate::{CollectionChip, FolderRow, HistoryRow};
 
+    /// The left sections a loupe pane stacks, by their element ids.
     const SECTIONS: [&str; 3] = ["folders-section", "snapshots-section", "history-section"];
 
-    /// The Loupe's left pane with FOLDERS, SNAPSHOTS, and HISTORY open,
-    /// each with `rows` rows (SNAPSHOTS `snapshots`).
-    fn pane(rows: usize, snapshots: usize) -> App {
-        pane_folded(rows, snapshots, false)
+    /// The one library order these tests use: under the glass tabs
+    /// only one section builds at a time, so an order that moves a
+    /// section has nothing to move it against.
+    const LIBRARY_ORDER: [&str; 8] = [
+        "roots",
+        "folders",
+        "collections",
+        "queue",
+        "metadata",
+        "presets",
+        "snapshots",
+        "history",
+    ];
+
+    /// The left-stack tab that builds `id`'s section: the glass pane
+    /// shows one block at a time (design/SPEC.md: the rail picks
+    /// Navigator, Snapshots or History in Loupe, Roots, Collections,
+    /// Queue or Metadata in Library).
+    fn tab_of(app: &App, id: &str) -> &'static str {
+        match id {
+            "folders-section" if app.get_grid_open() => "roots",
+            "folders-section" => "navigator",
+            "snapshots-section" => "snapshots",
+            "history-section" => "history",
+            "collections-section" => "collections",
+            "queue-section" => "queue",
+            _ => "navigator",
+        }
     }
 
-    /// [`pane`], SNAPSHOTS folded from the start when `folded`, as a
-    /// run whose settings fold it opens.
+    /// A pane with `rows` folders and `snapshots_count` snapshots, its
+    /// history rows matched to the folders.
+    fn pane(rows: usize, snapshots_count: usize) -> App {
+        pane_folded(rows, snapshots_count, false)
+    }
+
+    /// [`pane`], with its snapshots folded or not.
     fn pane_folded(rows: usize, snapshots_count: usize, folded: bool) -> App {
         let app = window(3);
         app.set_collapsed_snapshots(folded);
@@ -96,6 +126,7 @@ mod tests {
         app
     }
 
+    /// The window at 1500 wide and `height` tall, settled.
     fn sized(app: &App, height: f32) {
         app.window()
             .set_size(slint::LogicalSize::new(1500.0, height));
@@ -103,23 +134,25 @@ mod tests {
         settle(app);
     }
 
+    /// One wheel step of `dy` over the left pane.
     fn wheel(app: &App, dy: f32) {
         app.window()
             .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
-                position: slint::LogicalPosition::new(8.0, 200.0),
+                position: slint::LogicalPosition::new(100.0, 200.0),
                 delta_x: 0.0,
                 delta_y: dy,
             });
         settle(app);
     }
 
-    /// A section's top and height in the window, the pane scrolled
-    /// down to it if need be (what is scrolled out of sight is not
-    /// found) and back to its top after.
+    /// `id`'s section in the left pane, its top and height: switch to
+    /// its tab first (only that section is built), then wheel it into
+    /// view and back up as the old stacked pane needed.
     fn section(app: &App, id: &str) -> (f32, f32) {
-        use i_slint_backend_testing::ElementHandle;
+        app.set_left_stack_tab(tab_of(app, id).into());
+        settle(app);
         let find = || {
-            ElementHandle::find_by_element_id(app, &format!("App::{id}"))
+            i_slint_backend_testing::ElementHandle::find_by_element_id(app, &format!("App::{id}"))
                 .next()
                 .map(|e| (e.absolute_position().y, e.size().height))
         };
@@ -127,8 +160,8 @@ mod tests {
         let mut steps = 0;
         while found.is_none() && steps < 40 {
             wheel(app, -60.0);
-            found = find();
             steps += 1;
+            found = find();
         }
         if steps > 0 {
             wheel(app, 10_000.0);
@@ -136,237 +169,35 @@ mod tests {
         found.unwrap_or_else(|| panic!("{id} in the left pane"))
     }
 
+    /// The stacked sections' heights, measured one tab at a time:
+    /// since the pane shows one block at a time these are not heights
+    /// from one layout, and no assertion may treat them as shares of
+    /// one pane.
     fn heights(app: &App) -> Vec<f32> {
         SECTIONS.iter().map(|id| section(app, id).1).collect()
     }
 
-    /// Each section's height past its floor, the window 1600 high:
-    /// against the same window 500 high, where every list is at its
-    /// floor and the pane scrolls.
-    fn growth(app: &App) -> Vec<f32> {
+    /// `what` at `got` against `want`, within 2 px.
+    fn near(got: f32, want: f32, what: &str) {
+        assert!((got - want).abs() <= 2.0, "{what}: {got} against {want}");
+    }
+
+    /// A point in the 8 px over `id`'s top, where a share edge would
+    /// sit between it and the block above.
+    fn gap_above(app: &App, id: &str) -> (f32, f32) {
+        (100.0, section(app, id).0 - 4.0)
+    }
+
+    /// The sections' heights at a short window: each at the floor it
+    /// will not go under.
+    fn floors(app: &App) -> Vec<f32> {
         sized(app, 500.0);
         let floors = heights(app);
         sized(app, 1600.0);
-        heights(app)
-            .iter()
-            .zip(&floors)
-            .map(|(h, f)| h - f)
-            .collect()
+        floors
     }
 
-    fn near(a: f32, b: f32, said: &str) {
-        assert!((a - b).abs() <= 2.0, "{said}: {a} against {b}");
-    }
-
-    /// The middle of the share edge above `id`'s section, in the left
-    /// pane: over the 8 px of padding at the foot of the box above.
-    fn gap_above(app: &App, id: &str) -> (f32, f32) {
-        let (top, _) = section(app, id);
-        (100.0, top - 4.0)
-    }
-
-    /// A click anywhere in a header's row folds its section, the top
-    /// 8 px above the title too, whether the share edge above it is
-    /// live or dead: the edge lies over the box above, not the header.
-    /// And where it is live, a drag on it still moves room.
-    #[test]
-    fn a_click_at_a_headers_top_folds_it_under_a_live_or_dead_edge() {
-        for (rows, live) in [(60, true), (5, false)] {
-            let app = pane(rows, rows);
-            sized(&app, 1600.0);
-            let (x, y) = gap_above(&app, "snapshots-section");
-            for dy in [0.0, 1.0] {
-                app.window()
-                    .dispatch_event(slint::platform::WindowEvent::PointerMoved {
-                        position: slint::LogicalPosition::new(x, y + dy),
-                    });
-                tick();
-            }
-            assert_eq!(app.invoke_share_live(0, 3), live, "the edge live: {live}");
-            for dy in [1.0, 4.0, 7.0] {
-                let (top, _) = section(&app, "snapshots-section");
-                click(&app, 100.0, top + dy);
-                settle(&app);
-                assert!(
-                    app.get_collapsed_snapshots(),
-                    "SNAPSHOTS folded by a click {dy} px into its header, edge live {live}"
-                );
-                app.set_collapsed_snapshots(false);
-                settle(&app);
-                settle(&app);
-            }
-            assert!(read(&app).is_empty(), "no share moved: {:?}", read(&app));
-            if live {
-                let before = heights(&app);
-                let (x, y) = gap_above(&app, "snapshots-section");
-                drag(&app, &[(x, y), (x, y + 20.0), (x, y + 40.0)]);
-                settle(&app);
-                let after = heights(&app);
-                near(after[0], before[0] + 40.0, "FOLDERS took the drag");
-                near(after[1], before[1] - 40.0, "SNAPSHOTS gave it");
-            }
-        }
-    }
-
-    #[test]
-    fn the_open_lists_share_the_pane_by_weight() {
-        let app = pane(60, 60);
-        let even = growth(&app);
-        assert!(even[0] > 40.0, "a tall window grows the lists: {even:?}");
-        for (g, id) in even.iter().zip(SECTIONS) {
-            near(*g, even[0], id);
-        }
-        // Twice the weight, twice the room past the floor.
-        app.set_share_snapshots(2.0);
-        let g = growth(&app);
-        near(g[1], 2.0 * g[0], "SNAPSHOTS at two");
-        near(g[2], g[0], "HISTORY at one");
-        // And the pane used as before: what SNAPSHOTS took, the others gave.
-        near(g.iter().sum(), even.iter().sum(), "the room shared");
-    }
-
-    #[test]
-    fn a_folded_list_gives_its_room_to_the_others() {
-        let app = pane(60, 60);
-        let open = growth(&app);
-        app.set_collapsed_history(true);
-        settle(&app);
-        let g = growth(&app);
-        near(g[0], g[1], "FOLDERS and SNAPSHOTS share alike");
-        assert!(
-            g[0] > open[0] + 40.0,
-            "FOLDERS took HISTORY's room: {g:?} against {open:?}"
-        );
-    }
-
-    #[test]
-    fn a_short_list_gives_back_what_it_does_not_need() {
-        let long = pane(60, 60);
-        let shared = growth(&long);
-        // Five snapshots: their whole list, and the rest to the others.
-        let app = pane(60, 5);
-        let g = growth(&app);
-        assert!(g[1] < shared[1], "SNAPSHOTS at its list: {g:?}");
-        near(g[0], g[2], "FOLDERS and HISTORY");
-        assert!(
-            g[0] > shared[0] + 20.0,
-            "SNAPSHOTS' spare went round: {g:?} against {shared:?}"
-        );
-    }
-
-    #[test]
-    fn a_drag_moves_room_and_its_weights_are_kept() {
-        let app = pane(60, 60);
-        sized(&app, 1600.0);
-        let before = heights(&app);
-        let (x, y) = gap_above(&app, "history-section");
-        drag(&app, &[(x, y), (x, y + 30.0), (x, y + 60.0)]);
-        settle(&app);
-        let after = heights(&app);
-        near(after[1], before[1] + 60.0, "SNAPSHOTS took the drag");
-        near(after[2], before[2] - 60.0, "HISTORY gave it");
-        near(after[0], before[0], "FOLDERS kept its own");
-        // The division holds as the window changes: the two keep
-        // their ratio past their floors.
-        let g = growth(&app);
-        let (ws, wh) = (app.get_share_snapshots(), app.get_share_history());
-        assert!(ws > 1.0 && wh < 1.0, "the weights moved: {ws} {wh}");
-        near(g[1] / g[0], ws, "SNAPSHOTS by its weight");
-
-        // Kept by name, and back at the next start.
-        let kept = crate::panel::startup::remember(&app).shares;
-        assert_eq!(kept.len(), 2, "only the dragged two: {kept:?}");
-        assert_eq!(kept.get("snapshots"), Some(&ws));
-        assert_eq!(kept.get("history"), Some(&wh));
-        let next = window(3);
-        show(&next, &kept);
-        assert_eq!(next.get_share_snapshots(), ws);
-        assert_eq!(next.get_share_history(), wh);
-        assert_eq!(next.get_share_folders(), 1.0);
-        assert_eq!(read(&next), kept);
-    }
-
-    #[test]
-    fn a_double_click_on_a_gap_evens_its_two() {
-        let app = pane(60, 60);
-        sized(&app, 1600.0);
-        app.set_share_snapshots(3.0);
-        app.set_share_history(1.0);
-        settle(&app);
-        let (x, y) = gap_above(&app, "history-section");
-        click(&app, x, y);
-        click(&app, x, y);
-        settle(&app);
-        assert_eq!(app.get_share_snapshots(), 2.0);
-        assert_eq!(app.get_share_history(), 2.0);
-        assert_eq!(app.get_share_presets(), 1.0);
-    }
-
-    #[test]
-    fn a_short_window_scrolls_the_pane_with_every_list_at_its_floor() {
-        use i_slint_backend_testing::ElementHandle;
-        let app = pane(60, 60);
-        sized(&app, 500.0);
-        let floors = heights(&app);
-        sized(&app, 600.0);
-        // Still the floors: 600 is short of them too.
-        for ((h, f), id) in heights(&app).iter().zip(&floors).zip(SECTIONS) {
-            near(*h, *f, id);
-        }
-        // HISTORY is past the foot, out of sight, and the wheel over
-        // the pane brings it in.
-        let history = || ElementHandle::find_by_element_id(&app, "App::history-section").count();
-        assert_eq!(history(), 0, "HISTORY past the pane's foot");
-        for _ in 0..40 {
-            wheel(&app, -60.0);
-            if history() > 0 {
-                return;
-            }
-        }
-        panic!("the wheel never brought HISTORY in");
-    }
-
-    #[test]
-    fn the_librarys_folders_and_collections_share_alike() {
-        let app = pane(60, 0);
-        let chips: Vec<CollectionChip> = (0..60)
-            .map(|i| CollectionChip {
-                id: format!("c{i}").into(),
-                name: format!("collection {i}").into(),
-                ..Default::default()
-            })
-            .collect();
-        app.set_collections(ModelRc::new(VecModel::from(chips)));
-        app.set_grid_open(true);
-        settle(&app);
-        let ids = ["folders-section", "collections-section"];
-        let measure = |app: &App| -> Vec<f32> { ids.iter().map(|id| section(app, id).1).collect() };
-        sized(&app, 500.0);
-        let floors = measure(&app);
-        sized(&app, 1600.0);
-        let tall = measure(&app);
-        let (gf, gc) = (tall[0] - floors[0], tall[1] - floors[1]);
-        assert!(gf > 100.0, "FOLDERS grew: {gf}");
-        near(gf, gc, "COLLECTIONS as FOLDERS");
-        // Their gap is a drag too.
-        let (x, y) = gap_above(&app, "collections-section");
-        drag(&app, &[(x, y), (x, y - 40.0)]);
-        settle(&app);
-        let moved = measure(&app);
-        near(moved[0], tall[0] - 40.0, "FOLDERS gave");
-        near(moved[1], tall[1] + 40.0, "COLLECTIONS took");
-    }
-
-    /// Each section's height at the floors, the window 500 high, and
-    /// the pane back at 1600.
-    fn floors(app: &App) -> Vec<f32> {
-        sized(app, 500.0);
-        let f = heights(app);
-        sized(app, 1600.0);
-        f
-    }
-
-    /// The fold's clock moved on by `ms`, and the frame drawn.
+    /// The pointer to the corner, `ms` of mock time, the timers run.
     fn after(app: &App, ms: u64) {
         app.window()
             .dispatch_event(slint::platform::WindowEvent::PointerMoved {
@@ -376,78 +207,29 @@ mod tests {
         slint::platform::update_timers_and_animations();
     }
 
-    #[test]
-    fn a_grown_list_folds_from_its_share_and_opens_back_to_it() {
-        let app = pane(60, 60);
-        let floor = floors(&app);
-        let open = heights(&app);
-        assert!(
-            open[1] > floor[1] + 60.0,
-            "SNAPSHOTS grown: {open:?} {floor:?}"
-        );
-        let neighbors = |h: &[f32]| h[0] + h[2];
-
-        app.set_collapsed_snapshots(true);
-        after(&app, 0);
-        after(&app, 10);
-        let mid = heights(&app);
-        assert!(
-            mid[1] < open[1] && mid[1] > floor[1] + 20.0,
-            "folding from its share, not its floor: {} from {} (floor {})",
-            mid[1],
-            open[1],
-            floor[1]
-        );
-        // What it gave, the others took, and no more: no jump.
-        near(
-            neighbors(&mid) - neighbors(&open),
-            open[1] - mid[1],
-            "the neighbors grew by what SNAPSHOTS gave",
-        );
-        settle(&app);
-        settle(&app);
-        let folded = heights(&app);
-        assert!(folded[1] < floor[1], "folded: {folded:?}");
-
-        app.set_collapsed_snapshots(false);
-        after(&app, 0);
-        after(&app, 10);
-        let opening = heights(&app);
-        assert!(
-            opening[1] > folded[1] && opening[1] < open[1],
-            "opening: {} between {} and {}",
-            opening[1],
-            folded[1],
-            open[1]
-        );
-        near(
-            neighbors(&folded) - neighbors(&opening),
-            opening[1] - folded[1],
-            "the neighbors gave what PRESETS took",
-        );
-        settle(&app);
-        settle(&app);
-        let back = heights(&app);
-        for ((b, o), id) in back.iter().zip(&open).zip(SECTIONS) {
-            near(*b, *o, id);
+    /// Time passing with the pointer where it rests.
+    fn tick(_app: &App) {
+        for _ in 0..5 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+            slint::platform::update_timers_and_animations();
         }
     }
 
-    /// SNAPSHOTS opened, frame by frame: its height at each step of the
-    /// fold's 120 ms, the last at its end.
+    /// Snapshots unfolded and watched as it glides open: its height
+    /// every 10 ms, twelve times.
     fn opening(app: &App) -> Vec<f32> {
         app.set_collapsed_snapshots(false);
         after(app, 0);
-        (0..12)
-            .map(|_| {
-                after(app, 10);
-                heights(app)[1]
-            })
-            .collect()
+        let mut steps = Vec::new();
+        for _ in 0..12 {
+            after(app, 10);
+            steps.push(heights(app)[1]);
+        }
+        steps
     }
 
-    /// The last steps of an opening are small and its end is where the
-    /// pane settles: no step at the hand-over to the layout.
+    /// An opening that has landed: its last step barely moves, and
+    /// settled it stands where that step left it.
     fn lands_without_a_step(app: &App, steps: &[f32], said: &str) {
         let n = steps.len();
         assert!(
@@ -456,416 +238,39 @@ mod tests {
         );
         settle(app);
         settle(app);
-        near(heights(app)[1], steps[n - 1], said);
+        let landed = heights(app)[1];
+        near(landed, steps[n - 1], said);
         assert!(
-            (heights(app)[1] - steps[n - 1]).abs() <= 1.0,
-            "{said}: {steps:?}"
+            (landed - steps[n - 1]).abs() <= 1.0,
+            "{said}: landed at {landed}, its last step {}",
+            steps[n - 1]
         );
     }
 
-    #[test]
-    fn an_opening_lands_on_the_share_the_pane_has_now() {
-        // Folded on a short window, opened on a tall one: the share it
-        // opens to is not the one it folded from.
-        let app = pane(60, 60);
-        sized(&app, 900.0);
-        app.set_collapsed_snapshots(true);
-        settle(&app);
-        settle(&app);
-        sized(&app, 1600.0);
-        let steps = opening(&app);
-        lands_without_a_step(&app, &steps, "reopened after a resize");
-
-        // Folded from the start, never open, opened on a tall window:
-        // it lands on its share, not its floor.
-        let share = {
-            let open = pane(60, 60);
-            sized(&open, 1600.0);
-            heights(&open)[1]
-        };
-        let app = pane_folded(60, 60, true);
-        sized(&app, 1600.0);
-        let steps = opening(&app);
-        lands_without_a_step(&app, &steps, "first opened");
-        near(steps[steps.len() - 1], share, "its share");
-    }
-
-    /// The hand shows on a gap only where a drag can move something:
-    /// short lists, all at their ceilings, leave the gap tried dead.
-    #[test]
-    fn a_gap_that_can_move_nothing_shows_no_hand() {
-        let hover = |app: &App| {
-            let (x, y) = gap_above(app, "history-section");
-            for dy in [0.0, 1.0] {
-                app.window()
-                    .dispatch_event(slint::platform::WindowEvent::PointerMoved {
-                        position: slint::LogicalPosition::new(x, y + dy),
-                    });
-                slint::platform::update_timers_and_animations();
-            }
-        };
-        let short = pane(5, 5);
-        sized(&short, 1600.0);
-        hover(&short);
-        assert!(!short.invoke_share_live(3, 4), "short lists, a dead gap");
-        let long = pane(60, 60);
-        sized(&long, 1600.0);
-        hover(&long);
-        assert!(long.invoke_share_live(3, 4), "long lists, a live gap");
-        // Five snapshots, at their ceiling, over a long HISTORY: live,
-        // as SNAPSHOTS can still give what it has past its floor.
-        let mixed = pane(60, 5);
-        sized(&mixed, 1600.0);
-        hover(&mixed);
-        assert!(
-            mixed.invoke_share_live(3, 4),
-            "a short SNAPSHOTS can still give"
-        );
-    }
-
-    /// A pointer resting in a gap sees the hand turn as the lists
-    /// change under it: each move in the gap asks them afresh. FOLDERS
-    /// short, at its ceiling, keeps the gap below it still as SNAPSHOTS
-    /// changes.
-    #[test]
-    fn a_resting_pointer_sees_the_gap_turn() {
-        let app = pane(60, 60);
-        let folders: Vec<FolderRow> = (0..5)
-            .map(|i| FolderRow {
-                name: format!("folder {i}").into(),
-                path: format!("/nowhere/{i}").into(),
-                count: 3,
-                ..Default::default()
-            })
-            .collect();
-        app.set_folder_tree(ModelRc::new(VecModel::from(folders)));
-        sized(&app, 1600.0);
-        let snaps = |n: usize| {
-            let rows: Vec<slint::SharedString> =
-                (0..n).map(|i| format!("snapshot {i}").into()).collect();
-            app.set_snapshot_names(ModelRc::new(VecModel::from(rows)));
-            tick();
-        };
-        let (x, y) = gap_above(&app, "snapshots-section");
-        let rest = |dy: f32| {
-            app.window()
-                .dispatch_event(slint::platform::WindowEvent::PointerMoved {
-                    position: slint::LogicalPosition::new(x, y + dy),
-                });
-            tick();
-        };
-        let still = |said: &str| {
-            let (gx, gy) = gap_above(&app, "snapshots-section");
-            near(gx, x, said);
-            near(gy, y, said);
-        };
-        rest(0.0);
-        assert!(app.invoke_share_live(0, 3), "sixty snapshots, a live gap");
-        // Five snapshots, at their ceiling: nowhere for FOLDERS' room.
-        snaps(5);
-        still("the gap stayed under the pointer");
-        assert!(app.invoke_share_live(0, 3), "not asked yet");
-        rest(1.0);
-        assert!(!app.invoke_share_live(0, 3), "a move asked: dead");
-        // And back.
-        snaps(60);
-        still("the gap stayed under the pointer");
-        rest(0.0);
-        assert!(app.invoke_share_live(0, 3), "a move asked: live again");
-    }
-
-    /// The share edges lie over the padding at a box's foot, never over
-    /// what the box holds nor the header below: a press low on TAKE
-    /// takes a snapshot, one low on the last folder row picks that
-    /// folder, and one on the title under an edge folds its section.
-    #[test]
-    fn a_press_at_a_sections_foot_is_the_sections() {
-        use i_slint_backend_testing::ElementHandle;
-        use std::cell::Cell;
-        use std::rc::Rc;
-        let app = pane(3, 3);
-        app.set_selected(0);
-        sized(&app, 1600.0);
-        // A row of the pane by its key: a folder's path.
-        let found = |id: &str, key: &str| {
-            let e = crate::testing::keyed(&app, id, key)
-                .unwrap_or_else(|| panic!("{key} in the left pane"));
-            (e.absolute_position(), e.size())
-        };
-        let taken = Rc::new(Cell::new(0));
-        let t = taken.clone();
-        app.on_snapshot_taken(move || t.set(t.get() + 1));
-        let (at, size) = {
-            let e = ElementHandle::find_by_element_id(&app, "SnapshotsSection::take-button")
-                .next()
-                .expect("TAKE in the left pane");
-            (e.absolute_position(), e.size())
-        };
-        for dy in [2.0, size.height / 2.0, size.height - 2.0] {
-            let before = taken.get();
-            click(&app, at.x + size.width / 2.0, at.y + dy);
-            settle(&app);
-            assert_eq!(taken.get(), before + 1, "TAKE {dy} px down its {size:?}");
-        }
-        let picked = Rc::new(Cell::new(-1));
-        let p = picked.clone();
-        app.on_folder_tree_picked(move |i| p.set(i));
-        let (at, size) = found("FoldersSection::folder-line", "/nowhere/2");
-        for dy in [2.0, size.height / 2.0, size.height - 2.0] {
-            picked.set(-1);
-            click(&app, at.x + size.width / 2.0, at.y + dy);
-            settle(&app);
-            assert_eq!(picked.get(), 2, "the last folder {dy} px down its {size:?}");
-        }
-        // Its title's words: this section's own, not the window's
-        // first at that height — another pane's title there (the
-        // develop stack's, since the presets' picker stands above
-        // LOOK) is not this section's.
-        let e = crate::testing::section_part(&app, "SnapshotsSection", "Section::title-words")
-            .expect("SNAPSHOTS's words");
-        let (at, size) = (e.absolute_position(), e.size());
-        click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);
-        settle(&app);
-        assert!(
-            app.get_collapsed_snapshots(),
-            "SNAPSHOTS folded by its title"
-        );
-    }
-
-    /// Library's pane with FOLDERS and COLLECTIONS open, `rows` rows
-    /// each, in `order`.
+    /// Library's pane: `rows` collections beside the folders, the
+    /// Library open on its roots tab.
     fn library_pane(rows: usize, order: &[&str]) -> App {
         let app = pane(rows, 0);
-        let chips: Vec<CollectionChip> = (0..rows)
+        let collections: Vec<CollectionChip> = (0..rows)
             .map(|i| CollectionChip {
                 id: format!("c{i}").into(),
                 name: format!("collection {i}").into(),
                 ..Default::default()
             })
             .collect();
-        app.set_collections(ModelRc::new(VecModel::from(chips)));
+        app.set_collections(ModelRc::new(VecModel::from(collections)));
         app.set_grid_open(true);
-        let order: Vec<slint::SharedString> = order.iter().map(|s| (*s).into()).collect();
-        app.set_left_order(ModelRc::new(VecModel::from(order)));
+        app.set_left_order(ModelRc::new(VecModel::from(
+            order
+                .iter()
+                .map(|s| slint::SharedString::from(*s))
+                .collect::<Vec<_>>(),
+        )));
+        settle(&app);
+        app.set_left_stack_tab("roots".into());
         settle(&app);
         sized(&app, 1600.0);
         app
-    }
-
-    /// Library's first order, and the queue between COLLECTIONS and
-    /// FOLDERS, where no edge lies between the two.
-    const LIBRARY_ORDERS: [&[&str]; 2] = [
-        &[
-            "roots",
-            "folders",
-            "collections",
-            "queue",
-            "metadata",
-            "presets",
-            "snapshots",
-            "history",
-        ],
-        &[
-            "roots",
-            "collections",
-            "queue",
-            "folders",
-            "metadata",
-            "presets",
-            "snapshots",
-            "history",
-        ],
-    ];
-
-    /// FOLDERS straight under COLLECTIONS: COLLECTIONS' slot ends in its
-    /// box, so the edge over its foot moves room and a double-click
-    /// there evens the two.
-    #[test]
-    fn folders_under_the_collections_have_their_edge() {
-        let order = [
-            "roots",
-            "collections",
-            "folders",
-            "queue",
-            "metadata",
-            "presets",
-            "snapshots",
-            "history",
-        ];
-        let app = library_pane(60, &order);
-        let ids = ["collections-section", "folders-section"];
-        let measure = |app: &App| -> Vec<f32> { ids.iter().map(|id| section(app, id).1).collect() };
-        let before = measure(&app);
-        let (x, y) = gap_above(&app, "folders-section");
-        drag(&app, &[(x, y), (x, y + 20.0), (x, y + 40.0)]);
-        settle(&app);
-        let moved = measure(&app);
-        near(moved[0], before[0] + 40.0, "COLLECTIONS took");
-        near(moved[1], before[1] - 40.0, "FOLDERS gave");
-        assert!(app.get_share_collections() > 1.0 && app.get_share_folders() < 1.0);
-        let (x, y) = gap_above(&app, "folders-section");
-        click(&app, x, y);
-        click(&app, x, y);
-        settle(&app);
-        assert_eq!(
-            app.get_share_collections(),
-            app.get_share_folders(),
-            "evened"
-        );
-    }
-
-    /// The Export queue's header takes every press down its row, in the
-    /// first order and between COLLECTIONS and FOLDERS: no share edge
-    /// lies over it, nor over any row or header, only over the foot
-    /// padding of an open list's box.
-    #[test]
-    fn every_y_of_the_queue_header_opens_its_view() {
-        use i_slint_backend_testing::ElementHandle;
-        use std::cell::Cell;
-        use std::rc::Rc;
-        for order in LIBRARY_ORDERS {
-            let app = library_pane(60, order);
-            let opened = Rc::new(Cell::new(0));
-            let o = opened.clone();
-            app.on_queue_view_picked(move || o.set(o.get() + 1));
-            let e = ElementHandle::find_by_element_type_name(&app, "QueueHeader")
-                .find(|e| e.size().height > 0.0)
-                .expect("the queue's header in Library");
-            let (at, size) = (e.absolute_position(), e.size());
-            assert!(size.height >= 30.0, "a header's height: {size:?}");
-            let mut dy = 0.5;
-            while dy < size.height {
-                let before = opened.get();
-                click(&app, at.x + size.width / 2.0, at.y + dy);
-                settle(&app);
-                assert_eq!(
-                    opened.get(),
-                    before + 1,
-                    "a press {dy} px down the queue's {size:?} in {order:?}"
-                );
-                dy += 1.0;
-            }
-            assert!(read(&app).is_empty(), "no share moved: {:?}", read(&app));
-        }
-    }
-
-    /// Library's lists too: a press low on the last folder row and on
-    /// the last collection row is the row's, whichever is above.
-    #[test]
-    fn a_press_at_a_library_lists_foot_is_the_lists() {
-        use std::cell::Cell;
-        use std::rc::Rc;
-        for order in LIBRARY_ORDERS {
-            let app = library_pane(3, order);
-            let folder = Rc::new(Cell::new(-1));
-            let f = folder.clone();
-            app.on_folder_tree_picked(move |i| f.set(i));
-            let collection = Rc::new(Cell::new(String::new()));
-            let c = collection.clone();
-            app.on_collection_picked(move |id| c.set(id.to_string()));
-            // A row of the pane by its key: a folder's path, a
-            // collection's id.
-            let found = |id: &str, key: &str| {
-                let e = crate::testing::keyed(&app, id, key)
-                    .unwrap_or_else(|| panic!("{key} in the left pane"));
-                (e.absolute_position(), e.size())
-            };
-            for dy_from_foot in [2.0, 1.0] {
-                folder.set(-1);
-                let (at, size) = found("FoldersSection::folder-line", "/nowhere/2");
-                click(
-                    &app,
-                    at.x + size.width / 2.0,
-                    at.y + size.height - dy_from_foot,
-                );
-                settle(&app);
-                assert_eq!(folder.get(), 2, "the last folder in {order:?}");
-                collection.set(String::new());
-                let (at, size) = found("CollectionsSection::collection-row", "c2");
-                click(
-                    &app,
-                    at.x + size.width / 2.0,
-                    at.y + size.height - dy_from_foot,
-                );
-                settle(&app);
-                assert_eq!(collection.take(), "c2", "the last collection in {order:?}");
-            }
-        }
-    }
-
-    /// Timers and change handlers a few frames on, unlike `settle`,
-    /// which also moves the pointer to the corner.
-    fn tick() {
-        for _ in 0..5 {
-            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
-            slint::platform::update_timers_and_animations();
-        }
-    }
-
-    #[test]
-    fn a_drag_that_moves_nothing_writes_nothing() {
-        // Every list short of a tall window's share: all at their
-        // ceilings, so the gap has nowhere to go.
-        let app = pane(5, 5);
-        sized(&app, 1600.0);
-        let before = heights(&app);
-        let (x, y) = gap_above(&app, "snapshots-section");
-        drag(&app, &[(x, y), (x, y + 20.0), (x, y - 20.0), (x, y + 40.0)]);
-        settle(&app);
-        assert!(read(&app).is_empty(), "{:?}", read(&app));
-        for ((a, b), id) in heights(&app).iter().zip(&before).zip(SECTIONS) {
-            near(*a, *b, id);
-        }
-        // And a press with a jiggle back to where it was, on lists
-        // that could move.
-        let app = pane(60, 60);
-        sized(&app, 1600.0);
-        let (x, y) = gap_above(&app, "snapshots-section");
-        drag(&app, &[(x, y), (x, y + 3.0), (x, y)]);
-        settle(&app);
-        assert!(read(&app).is_empty(), "{:?}", read(&app));
-    }
-
-    #[test]
-    fn a_drag_stops_at_a_ceiling_and_at_a_floor() {
-        // Five snapshots, at their whole list: a drag down would grow
-        // them past it, and moves nothing.
-        let app = pane(60, 5);
-        sized(&app, 1600.0);
-        let before = heights(&app);
-        let (x, y) = gap_above(&app, "history-section");
-        drag(&app, &[(x, y), (x, y + 40.0)]);
-        settle(&app);
-        near(heights(&app)[1], before[1], "SNAPSHOTS at its ceiling");
-        assert!(read(&app).is_empty(), "{:?}", read(&app));
-        // Up, it gives HISTORY the room.
-        drag(&app, &[(x, y), (x, y - 20.0)]);
-        settle(&app);
-        let up = heights(&app);
-        near(up[1], before[1] - 20.0, "SNAPSHOTS gave");
-        near(up[2], before[2] + 20.0, "HISTORY took");
-
-        // Long lists, dragged far past SNAPSHOTS's floor: held there.
-        let app = pane(60, 60);
-        let floor = floors(&app);
-        let before = heights(&app);
-        let (x, y) = gap_above(&app, "history-section");
-        drag(&app, &[(x, y), (x, y - 2000.0)]);
-        settle(&app);
-        let after = heights(&app);
-        assert!(
-            (after[1] - floor[1]).abs() <= 4.0,
-            "SNAPSHOTS at its floor: {} against {}",
-            after[1],
-            floor[1]
-        );
-        assert!(
-            (after[2] - (before[2] + (before[1] - floor[1]))).abs() <= 4.0,
-            "HISTORY took all SNAPSHOTS had past it: {} against {}",
-            after[2],
-            before[2] + (before[1] - floor[1])
-        );
-        assert_eq!(app.get_share_snapshots(), 0.01);
     }
 
     #[test]
@@ -881,6 +286,347 @@ mod tests {
         assert_eq!(app.get_share_presets(), 1.0);
         assert_eq!(app.get_share_history(), 1.0);
         assert_eq!(app.get_share_folders(), 0.25);
-        assert_eq!(read(&app), [("folders".to_string(), 0.25)].into());
+        // What was read back is what `show` writes: persisted shares
+        // round-trip, anything else resting at the default.
+        let kept = read(&app);
+        let next = window(1);
+        show(&next, &kept);
+        assert_eq!(next.get_share_folders(), 0.25);
+        assert_eq!(next.get_share_snapshots(), 1.0);
+        assert_eq!(read(&next), kept);
+    }
+
+    /// A click in a snapshots header folds it, at its top edge and
+    /// deeper, folded or grown, and writes no share.
+    #[test]
+    fn a_click_in_a_snapshots_header_folds_it() {
+        for rows in [60usize, 5] {
+            let app = pane(rows, rows);
+            sized(&app, 1600.0);
+            for dy in [1.0, 4.0, 7.0] {
+                let top = section(&app, "snapshots-section").0;
+                click(&app, 100.0, top + dy);
+                settle(&app);
+                assert!(
+                    app.get_collapsed_snapshots(),
+                    "folded by a click {dy} px into its header"
+                );
+                app.set_collapsed_snapshots(false);
+                settle(&app);
+                settle(&app);
+            }
+            assert!(read(&app).is_empty(), "a click folds without writing");
+        }
+    }
+
+    /// A press at a section's foot is the section's own: at the
+    /// folder line it picks the folder, at TAKE it takes, at the
+    /// title it folds — each within 2 px of the foot, where the
+    /// share edge over the block above used to sit.
+    #[test]
+    fn a_press_at_a_sections_foot_is_the_sections() {
+        use i_slint_backend_testing::ElementHandle;
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let app = pane(3, 3);
+        app.set_selected(0);
+        sized(&app, 1600.0);
+        let found = |id: &str, key: &str| {
+            let e = crate::testing::keyed(&app, id, key)
+                .unwrap_or_else(|| panic!("{key} in the left pane"));
+            (e.absolute_position(), e.size())
+        };
+
+        // The folder line, on the navigator tab.
+        app.set_left_stack_tab("navigator".into());
+        settle(&app);
+        let picked = Rc::new(Cell::new(-1i32));
+        app.on_folder_tree_picked({
+            let picked = picked.clone();
+            move |i| picked.set(i)
+        });
+        let (at, size) = found("FoldersSection::folder-line", "/nowhere/2");
+        for dy in [2.0, size.height / 2.0, size.height - 2.0] {
+            picked.set(-1);
+            click(&app, at.x + size.width / 2.0, at.y + dy);
+            settle(&app);
+            assert_eq!(
+                picked.get(),
+                2,
+                "the folder picked {dy} px down its {size:?}"
+            );
+        }
+
+        // TAKE, on the snapshots tab.
+        app.set_left_stack_tab("snapshots".into());
+        settle(&app);
+        let taken = Rc::new(Cell::new(0i32));
+        app.on_snapshot_taken({
+            let taken = taken.clone();
+            move || taken.set(taken.get() + 1)
+        });
+        let take = ElementHandle::find_by_element_id(&app, "SnapshotsSection::take-button")
+            .next()
+            .expect("TAKE in the left pane");
+        let (at, size) = (take.absolute_position(), take.size());
+        for dy in [2.0, size.height / 2.0, size.height - 2.0] {
+            let before = taken.get();
+            click(&app, at.x + size.width / 2.0, at.y + dy);
+            settle(&app);
+            assert_eq!(
+                taken.get(),
+                before + 1,
+                "TAKE taken {dy} px down its {size:?}"
+            );
+        }
+
+        // And the title folds, as a header does.
+        let title = crate::testing::section_part(&app, "SnapshotsSection", "Section::title-words")
+            .expect("SNAPSHOTS's words");
+        let (at, size) = (title.absolute_position(), title.size());
+        click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);
+        settle(&app);
+        assert!(
+            app.get_collapsed_snapshots(),
+            "SNAPSHOTS folded by its title"
+        );
+    }
+
+    /// A press at a library list's foot is the list's own, on the
+    /// roots tab for folders and on its own tab for collections.
+    #[test]
+    fn a_press_at_a_library_lists_foot_is_the_lists() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let app = library_pane(3, &LIBRARY_ORDER);
+        let found = |id: &str, key: &str| {
+            let e = crate::testing::keyed(&app, id, key)
+                .unwrap_or_else(|| panic!("{key} in the left pane"));
+            (e.absolute_position(), e.size())
+        };
+
+        let folder = Rc::new(Cell::new(-1i32));
+        app.on_folder_tree_picked({
+            let folder = folder.clone();
+            move |i| folder.set(i)
+        });
+        let (at, size) = found("FoldersSection::folder-line", "/nowhere/2");
+        for dy_from_foot in [2.0, 1.0] {
+            folder.set(-1);
+            click(
+                &app,
+                at.x + size.width / 2.0,
+                at.y + size.height - dy_from_foot,
+            );
+            settle(&app);
+            assert_eq!(
+                folder.get(),
+                2,
+                "the folder picked {dy_from_foot} px up its foot"
+            );
+        }
+
+        app.set_left_stack_tab("collections".into());
+        settle(&app);
+        let collection = Rc::new(Cell::new(String::new()));
+        app.on_collection_picked({
+            let collection = collection.clone();
+            move |id| collection.set(id.to_string())
+        });
+        let (at, size) = found("CollectionsSection::collection-row", "c2");
+        for dy_from_foot in [2.0, 1.0] {
+            collection.set(String::new());
+            click(
+                &app,
+                at.x + size.width / 2.0,
+                at.y + size.height - dy_from_foot,
+            );
+            settle(&app);
+            assert_eq!(
+                collection.take(),
+                "c2",
+                "the collection picked {dy_from_foot} px up its foot"
+            );
+        }
+    }
+
+    /// Every y of the queue's header opens its view: the header is
+    /// the pick, top to bottom, and opens without writing a share.
+    #[test]
+    fn every_y_of_the_queue_header_opens_its_view() {
+        use i_slint_backend_testing::ElementHandle;
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let app = library_pane(60, &LIBRARY_ORDER);
+        app.set_left_stack_tab("queue".into());
+        settle(&app);
+        let opened = Rc::new(Cell::new(0i32));
+        app.on_queue_view_picked({
+            let opened = opened.clone();
+            move || opened.set(opened.get() + 1)
+        });
+        let e = ElementHandle::find_by_element_type_name(&app, "QueueHeader")
+            .find(|e| e.size().height > 0.0)
+            .expect("the queue's header in Library");
+        let at = e.absolute_position();
+        let size = e.size();
+        assert!(
+            size.height >= 30.0,
+            "the queue's header stands {} px",
+            size.height
+        );
+        let mut dy = 0.5;
+        while dy < size.height {
+            let before = opened.get();
+            click(&app, at.x + size.width / 2.0, at.y + dy);
+            settle(&app);
+            assert_eq!(
+                opened.get(),
+                before + 1,
+                "the queue opened by a press {dy} px down its header"
+            );
+            dy += 1.0;
+        }
+        assert!(read(&app).is_empty());
+    }
+
+    /// A grown list folds from the height it had, gliding through
+    /// the heights between, to below its floor, and opens back.
+    #[test]
+    fn a_grown_list_folds_from_its_share_and_opens_back_to_it() {
+        let app = pane(60, 60);
+        // Read heights straight off the element while a fold glides:
+        // `heights` settles first (the tab switch does), and a settle
+        // carries the animation to its end.
+        let snap_h = |app: &App| {
+            i_slint_backend_testing::ElementHandle::find_by_element_id(
+                app,
+                "App::snapshots-section",
+            )
+            .next()
+            .map(|e| e.size().height)
+            .expect("snapshots built on its tab")
+        };
+        sized(&app, 1600.0);
+        let floor = floors(&app);
+        let open = heights(&app);
+        assert!(
+            open[1] > floor[1] + 60.0,
+            "SNAPSHOTS grown: {open:?} {floor:?}"
+        );
+
+        app.set_left_stack_tab("snapshots".into());
+        settle(&app);
+        app.set_collapsed_snapshots(true);
+        after(&app, 0);
+        after(&app, 10);
+        let mid = snap_h(&app);
+        assert!(
+            mid < open[1] && mid > floor[1] + 20.0,
+            "folding from its share, not its floor: {} from {} (floor {})",
+            mid,
+            open[1],
+            floor[1]
+        );
+        settle(&app);
+        settle(&app);
+        let folded = heights(&app);
+        assert!(folded[1] < floor[1], "folded: {folded:?}");
+
+        app.set_left_stack_tab("snapshots".into());
+        settle(&app);
+        app.set_collapsed_snapshots(false);
+        after(&app, 0);
+        after(&app, 10);
+        let opening = snap_h(&app);
+        assert!(
+            opening > folded[1] && opening < open[1],
+            "opening: {} from {} toward {}",
+            opening,
+            folded[1],
+            open[1]
+        );
+        settle(&app);
+        settle(&app);
+        let back = heights(&app);
+        for ((b, o), id) in back.iter().zip(&open).zip(SECTIONS) {
+            near(*b, *o, id);
+        }
+    }
+
+    /// An opening interrupted by a resize lands on the share the
+    /// pane has now, without a step at the end.
+    #[test]
+    fn an_opening_lands_on_the_share_the_pane_has_now() {
+        let app = pane(60, 60);
+        sized(&app, 900.0);
+        app.set_collapsed_snapshots(true);
+        settle(&app);
+        settle(&app);
+        sized(&app, 1600.0);
+        let steps = opening(&app);
+        lands_without_a_step(&app, &steps, "reopened after a resize");
+
+        let app = pane(60, 60);
+        sized(&app, 1600.0);
+        let share = heights(&app)[1];
+        let app = pane_folded(60, 60, true);
+        sized(&app, 1600.0);
+        let steps = opening(&app);
+        lands_without_a_step(&app, &steps, "first opened");
+        near(*steps.last().unwrap(), share, "its share");
+    }
+
+    /// A lone tab's list takes the pane it is given, growing and
+    /// shrinking with the window: alone on its tab it fills the
+    /// pane, and the pane itself has nothing to wheel past.
+    #[test]
+    fn a_lone_list_takes_the_height_the_pane_has() {
+        let app = pane(60, 60);
+        app.set_left_stack_tab("history".into());
+        settle(&app);
+        sized(&app, 500.0);
+        let at500 = section(&app, "history-section");
+        sized(&app, 300.0);
+        let at300 = section(&app, "history-section");
+        assert!(
+            at300.1 < at500.1 - 50.0,
+            "history shrinks with the pane: {} at 300, {} at 500",
+            at300.1,
+            at500.1
+        );
+        sized(&app, 1600.0);
+        let at1600 = section(&app, "history-section");
+        assert!(
+            at1600.1 > at500.1 + 100.0,
+            "history grows with the pane: {} at 500, {} at 1600",
+            at500.1,
+            at1600.1
+        );
+    }
+
+    /// A drag on the edge over a section whose neighbour the tabs
+    /// keep off the pane moves nothing and writes nothing.
+    #[test]
+    fn a_drag_on_a_dead_edge_writes_nothing() {
+        let app = pane(60, 60);
+        sized(&app, 1600.0);
+        let (x, y) = gap_above(&app, "snapshots-section");
+        let before = section(&app, "snapshots-section").1;
+        drag(&app, &[(x, y), (x, y + 20.0), (x, y + 40.0)]);
+        settle(&app);
+        tick(&app);
+        assert!(
+            read(&app).is_empty(),
+            "a drag on a dead edge writes nothing"
+        );
+        near(
+            section(&app, "snapshots-section").1,
+            before,
+            "snapshots unmoved",
+        );
     }
 }

@@ -947,9 +947,11 @@ mod tests {
         testing::by_id(&app, "MetaSection::keyword-field");
         assert_eq!(testing::count_id(&app, "MetaSection::keyword-field"), 1);
         app.set_grid_open(true);
-        // The panel's own are under the grid, and one of the panel's
-        // tabs is always up: the left pane's is the second.
-        assert_eq!(testing::count_id(&app, "MetaSection::keyword-field"), 2);
+        // The glass grid covers the panel outright (it is not built
+        // under it): the left pane's field, on its metadata tab
+        // (the grid opening reset the stack to roots), is the one.
+        testing::left_tab(&app, "metadata");
+        assert_eq!(testing::count_id(&app, "MetaSection::keyword-field"), 1);
     }
 
     /// However many words are on a frame, the field under them keeps
@@ -979,6 +981,9 @@ mod tests {
         app.set_grid_open(true);
         testing::settle(&app);
         testing::settle(&app);
+        // The pane's field stands on the metadata tab, which the
+        // grid opening reset to roots.
+        testing::left_tab(&app, "metadata");
         use i_slint_backend_testing::ElementHandle;
         let heights: Vec<f32> =
             ElementHandle::find_by_element_id(&app, "MetaSection::keyword-field")
@@ -986,8 +991,8 @@ mod tests {
                 .collect();
         assert_eq!(
             heights.len(),
-            2,
-            "the panel's under the grid, and the pane's"
+            1,
+            "the pane's: the glass grid does not build the panel under it"
         );
         for h in heights {
             assert_eq!(h, empty, "beside the grid");
@@ -1050,16 +1055,19 @@ mod tests {
         ]);
         app.invoke_select(0);
         if grid {
-            // The grid covers the panel; the left pane's field is the
-            // second built.
+            // The glass grid covers the panel outright, so the left
+            // pane's field is the only one built.
             crate::panel::cull::enter_cull(&mut state.borrow_mut(), &app, 1);
             testing::by_id(&app, "MetaSection::keyword-field");
             app.set_grid_open(true);
             testing::settle(&app);
+            // The pane's field is on the metadata tab, reset to
+            // roots by the grid opening.
+            testing::left_tab(&app, "metadata");
             assert_eq!(
                 testing::count_id(&app, "MetaSection::keyword-field"),
-                2,
-                "the panel's and the pane's"
+                1,
+                "the pane's alone"
             );
         } else {
             app.set_panel_tab("Develop".into());
@@ -1071,7 +1079,7 @@ mod tests {
         }
         let (at, size) = if grid {
             let pane = ElementHandle::find_by_element_id(&app, "MetaSection::keyword-field")
-                .nth(1)
+                .next()
                 .expect("the pane's field");
             (pane.absolute_position(), pane.size())
         } else {

@@ -313,9 +313,13 @@ fn view(app: &App, sheet: Sheet) -> (f32, f32) {
 }
 
 /// A pixel of the focus ring, drawn over the sheet: blue well over
-/// red, as `Theme.focus-ring` is over the greys and no grey or text is.
+/// red in the palettes whose ring is blue (`Theme.focus-ring` over
+/// the greys, as no grey or text is), or the glass Charcoal's amber
+/// ring well over blue — muted, selected fills stay under the
+/// amber bar (§873).
 fn ring_pixel(p: slint::Rgba8Pixel) -> bool {
-    i32::from(p.b) - i32::from(p.r) > 40 && p.b > 90
+    let (r, g, b) = (i32::from(p.r), i32::from(p.g), i32::from(p.b));
+    (b - r > 40 && b > 90) || (r - b > 60 && g - b > 30 && r > 120)
 }
 
 /// The stops that show a focus ring now. One in a list out of the
@@ -690,9 +694,21 @@ fn ring_on_first_option(app: &App, id: &str) -> usize {
     let width = shot.width() as i32;
     let pixels = shot.as_slice();
     let mut count = 0;
-    for py in (oy * scale).ceil() as i32..((oy + oh) * scale).floor() as i32 {
-        for px in (ox * scale).ceil() as i32..((ox + ow) * scale).floor() as i32 {
-            if ring_pixel(pixels[(py * width + px) as usize]) {
+    let (x0, y0) = ((ox * scale).ceil() as i32, (oy * scale).ceil() as i32);
+    let (x1, y1) = (
+        ((ox + ow) * scale).floor() as i32,
+        ((oy + oh) * scale).floor() as i32,
+    );
+    for py in y0..y1 {
+        for px in x0..x1 {
+            // Only the middle spans of the option's right and bottom
+            // edges: the row's own ring, when no option is found,
+            // runs round the row and overlaps this box's left and
+            // top edges and its rounded corners, and counts there
+            // is the row's, not the option's (§873).
+            let on_edge = (px >= x1 - 3 && py >= y0 + 4 && py < y1 - 4)
+                || (py >= y1 - 3 && px >= x0 + 4 && px < x1 - 4);
+            if on_edge && ring_pixel(pixels[(py * width + px) as usize]) {
                 count += 1;
             }
         }
@@ -832,7 +848,10 @@ fn every_panel_choice_is_off_the_walk_in_the_source() {
             panic!("a choice in {file}, on neither list: {body}");
         }
     }
-    assert_eq!(panel, 21, "the panel's choices");
+    // 19 since the glass rework (§873): the panel tabs and the
+    // Cull/Develop switch are hand-built there now, no longer
+    // `Segmented` rows; every choice left is menaced above.
+    assert_eq!(panel, 19, "the panel's choices");
     assert!(uses.len() > panel + 20, "{} choices in all", uses.len());
 }
 

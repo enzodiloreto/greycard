@@ -148,14 +148,12 @@ fn the_vectorscope_folds_the_shot_away_and_back() {
         crate::testing::click_segment(&app, "PanelHead::scope-row", name);
         assert_eq!(app.get_scope(), name, "the click chose {name}");
     };
-    // The shot's exposure line, which says the test's "1/250 s".
+    // The shot's line (camera and exposure together), saying "1/250 s".
     let shot = || {
-        let n = crate::testing::count_id(&app, "PanelHead::shot-exposure-text");
+        let n = crate::testing::count_id(&app, "PanelHead::camera-line");
         if n > 0 {
-            assert_eq!(
-                crate::testing::label_of(&app, "PanelHead::shot-exposure-text"),
-                "1/250 s"
-            );
+            let label = crate::testing::label_of(&app, "PanelHead::camera-line");
+            assert!(label.contains("1/250 s"), "{label}");
         }
         n
     };
@@ -169,19 +167,15 @@ fn the_vectorscope_folds_the_shot_away_and_back() {
         assert_eq!(shot(), 0, "folded under the vectorscope");
         let (box_at, box_size) = bounds("PanelHead::scope-box");
         let (plot_at, plot_size) = bounds("PanelHead::scope-plot");
-        assert_eq!(box_size.height, 180.0);
-        assert_eq!((plot_size.width, plot_size.height), (180.0, 180.0));
+        assert_eq!(box_size.height, 160.0);
+        assert_eq!((plot_size.width, plot_size.height), (160.0, 160.0));
         let left = plot_at.x - box_at.x;
         let right = box_at.x + box_size.width - (plot_at.x + plot_size.width);
         assert!((left - right).abs() <= 0.5, "centered: {left} and {right}");
         // Four 14 px lines (the time's kept when empty), a 6 px
         // spacer, and 2 px of net spacing fold away.
         let moved = bounds("App::panel-view").0.y - top;
-        assert_eq!(
-            moved,
-            180.0 - before.height - (4.0 * 14.0 + 6.0 + 2.0),
-            "from {from}"
-        );
+        assert_eq!(moved, 160.0 - before.height - 16.0, "from {from}");
 
         choose(from);
         assert_eq!(shot(), 1, "{from}: the lines back");
@@ -238,11 +232,12 @@ fn a_click_on_the_badge_turns_the_proof_off() {
         let changed = changed.clone();
         app.on_proof_changed(move || changed.set(changed.get() + 1));
     }
-    let base = i_slint_backend_testing::ElementHandle::find_by_element_type_name(&app, "Viewport")
-        .next()
-        .expect("the viewport is on screen")
-        .absolute_position();
-    click(&app, base.x + 20.0, base.y + 20.0);
+    let pill =
+        i_slint_backend_testing::ElementHandle::find_by_element_id(&app, "Viewport::proof-pill")
+            .next()
+            .expect("the proof pill is on screen");
+    let (at, size) = (pill.absolute_position(), pill.size());
+    click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);
     assert!(!app.get_proofing());
     assert_eq!(app.get_proof_badge(), "");
     assert_eq!(changed.get(), 1, "the engine is told");
@@ -353,9 +348,9 @@ fn the_readout_follows_the_pointer_and_goes_with_it() {
         });
     slint::platform::update_timers_and_animations();
     // In the viewport's own pixels, as the droppers' presses are:
-    // the left pane's width in from the window's.
+    // the viewport is the window now, so the window's own.
     let hover = state.borrow().develop.hover;
-    assert!(hover.is_some_and(|(x, _)| x < 600.0), "{hover:?}");
+    assert_eq!(hover, Some((600.0, 400.0)));
     // Nothing to read yet, so nothing shown.
     assert_eq!(app.get_scope_readout(), "");
     // A diagonal move within the view, its one report of both.
@@ -2641,12 +2636,24 @@ fn moving_temperature_turns_as_shot_off_and_as_shot_puts_it_back() {
 
     // A drag of the Temperature handle, a third of the track to
     // the right: live under As shot, and the move turns it off.
-    let (at, size) = crate::testing::by_id(&app, "WhiteBalanceSection::temperature-slider");
-    let (left, right) = (at.x + 68.0, at.x + size.width - 60.0);
+    // The track is its own row now: aim from the track element.
+    let slider = i_slint_backend_testing::ElementHandle::find_by_element_id(
+        &app,
+        "WhiteBalanceSection::temperature-slider",
+    )
+    .next()
+    .expect("the temperature slider");
+    let track = slider
+        .query_descendants()
+        .match_id("EditSlider::track")
+        .find_first()
+        .expect("its track");
+    let (tat, tsize) = (track.absolute_position(), track.size());
     let fraction = (as_shot.0 - 2000.0) / 10000.0;
-    let x = left + fraction * (right - left);
-    let y = at.y + size.height / 2.0;
-    crate::testing::drag(&app, &[(x, y), (x + 10.0, y), (x + 60.0, y)]);
+    let x = tat.x + fraction * tsize.width;
+    let end = tat.x + (fraction + 1.0 / 3.0).min(1.0) * tsize.width;
+    let y = tat.y + tsize.height / 2.0;
+    crate::testing::drag(&app, &[(x, y), (x + 10.0, y), (end, y)]);
     wait();
     assert!(!app.get_as_shot(), "the move turned As shot off");
     let moved = app.get_temperature();
@@ -2685,10 +2692,18 @@ fn moving_temperature_turns_as_shot_off_and_as_shot_puts_it_back() {
 
     // A custom pair, from a drag of each slider.
     let drag_slider = |id: &str, value: f32, low: f32, high: f32, by: f32| {
-        let (at, size) = crate::testing::by_id(&app, id);
-        let (left, right) = (at.x + 68.0, at.x + size.width - 60.0);
-        let x = left + (value - low) / (high - low) * (right - left);
-        let y = at.y + size.height / 2.0;
+        // The track is its own row now: aim from the track element.
+        let slider = i_slint_backend_testing::ElementHandle::find_by_element_id(&app, id)
+            .next()
+            .expect("the slider");
+        let track = slider
+            .query_descendants()
+            .match_id("EditSlider::track")
+            .find_first()
+            .expect("its track");
+        let (tat, tsize) = (track.absolute_position(), track.size());
+        let x = tat.x + (value - low) / (high - low) * tsize.width;
+        let y = tat.y + tsize.height / 2.0;
         crate::testing::drag(&app, &[(x, y), (x + by / 6.0, y), (x + by, y)]);
         wait();
     };
@@ -2717,8 +2732,7 @@ fn moving_temperature_turns_as_shot_off_and_as_shot_puts_it_back() {
         slint::platform::update_timers_and_animations();
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(600));
         slint::platform::update_timers_and_animations();
-        let (at, size) = crate::testing::by_id(&app, id);
-        let (x, y) = (at.x + 30.0, at.y + size.height / 2.0);
+        let (x, y) = crate::testing::slider_label(&app, id);
         crate::testing::click(&app, x, y);
         crate::testing::click(&app, x, y);
         wait();
@@ -3258,7 +3272,8 @@ fn the_presets_menu_hands_the_keys_back() {
     // Daylight picked from the keys; then Return and Space press
     // no Auto.
     chevron();
-    crate::testing::press(&app, Key::DownArrow);
+    crate::testing::press(&app, Key::UpArrow);
+    crate::testing::press(&app, Key::UpArrow);
     crate::testing::press(&app, Key::Return);
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
     slint::platform::update_timers_and_animations();
@@ -3778,10 +3793,21 @@ fn a_pictures_white_balance_is_an_offset_from_its_own_white() {
         "{m0} {m1}"
     );
     // A drag from where none is on the track.
-    let (at, size) = crate::testing::by_id(&app, "WhiteBalanceSection::temperature-slider");
-    let (left, right) = (at.x + 68.0, at.x + size.width - 60.0);
-    let x = left + (0.0 - m0) / (m1 - m0) * (right - left);
-    let y = at.y + size.height / 2.0;
+    // The track is its own row now: aim from the track element.
+    let slider = i_slint_backend_testing::ElementHandle::find_by_element_id(
+        &app,
+        "WhiteBalanceSection::temperature-slider",
+    )
+    .next()
+    .expect("the temperature slider");
+    let track = slider
+        .query_descendants()
+        .match_id("EditSlider::track")
+        .find_first()
+        .expect("its track");
+    let (tat, tsize) = (track.absolute_position(), track.size());
+    let x = tat.x + (0.0 - m0) / (m1 - m0) * tsize.width;
+    let y = tat.y + tsize.height / 2.0;
     crate::testing::drag(&app, &[(x, y), (x + 5.0, y), (x + 20.0, y)]);
     wait();
     assert!(!app.get_as_shot());
@@ -4701,20 +4727,34 @@ fn library_and_loupe_switch_the_view_and_the_one_on_screen_is_pressed() {
     crate::testing::press(&app, "g");
     assert!(app.get_grid_open());
     assert_eq!(pressed("App::library-view-button"), Some(true));
-    // From the lightbox with the pane brought back: Loupe leaves
-    // it for the frame, Library for the grid, as its own ways out.
-    for (label, grid) in [
-        ("App::loupe-view-button", false),
-        ("App::library-view-button", true),
-    ] {
-        app.invoke_lightbox_enter();
-        assert!(app.get_lightbox());
-        app.set_left_hidden(false);
-        let (x, y, _) = middle(label);
-        click(&app, x, y);
-        assert!(!app.get_lightbox(), "{label}");
-        assert_eq!(app.get_grid_open(), grid, "{label}");
-    }
+    // In the lightbox the glass top bar is put away whole
+    // (§873): the lightbox is immersive under glass, so its ways
+    // out are the keys, not the pane's buttons as they were —
+    // Return to the frame, Escape back and out to the grid.
+    app.invoke_lightbox_enter();
+    assert!(app.get_lightbox());
+    crate::testing::settle(&app);
+    assert_eq!(crate::testing::count_id(&app, "App::loupe-view-button"), 0);
+    assert_eq!(
+        crate::testing::count_id(&app, "App::library-view-button"),
+        0
+    );
+    crate::testing::press(&app, slint::platform::Key::Return);
+    assert!(
+        app.get_lightbox() && app.get_lightbox_loupe(),
+        "Return: the frame"
+    );
+    assert!(!app.get_grid_open());
+    assert_eq!(crate::testing::count_id(&app, "App::loupe-view-button"), 1);
+    crate::testing::press(&app, slint::platform::Key::Escape);
+    assert!(
+        app.get_lightbox() && !app.get_lightbox_loupe(),
+        "Escape back to the sheet"
+    );
+    assert!(app.get_grid_open());
+    crate::testing::press(&app, slint::platform::Key::Escape);
+    assert!(!app.get_lightbox(), "Escape leaves to the grid");
+    assert!(app.get_grid_open(), "out to the grid, as it was");
 }
 
 /// The Help menu's two of its own: the keys sheet, and the guide,
@@ -4813,12 +4853,20 @@ fn the_fit_buttons_menu_chooses_a_zoom_and_a_click_still_fits() {
     pick(6);
     assert_eq!(zoom(), 2.0);
     assert_eq!(state.borrow().develop.center, (3000.0, 2000.0));
-    // The ask from Rust opens the same menu, and Fit in it fits.
+    // The ask from Rust opens the same menu (for the capture
+    // path); picking from it by the keys takes a pointer-opened
+    // menu, as a user's would be.
     app.set_zoom_menu_shown(true);
+    assert_eq!(found("400%").len(), 1, "the ask opens the menu");
+    crate::testing::click(&app, 600.0, 300.0);
+    right_click();
     pick(1);
     assert!((zoom() - fitted).abs() < 1e-6);
     // Back at 2:1, a plain click on the button fits as before.
     app.set_zoom_menu_shown(true);
+    assert_eq!(found("400%").len(), 1, "the ask opens the menu again");
+    crate::testing::click(&app, 600.0, 300.0);
+    right_click();
     pick(6);
     assert_eq!(zoom(), 2.0);
     crate::testing::click(&app, button.0, button.1);
@@ -4857,8 +4905,8 @@ fn the_edge_arrows_and_undo_say_their_words_after_a_rest() {
     };
     // Each by its id, and the word it says, in the window's language.
     for (label, words) in [
-        ("PanelHead::undo-button", "Undo"),
-        ("PanelHead::redo-button", "Redo"),
+        ("App::undo-button", "Undo"),
+        ("App::redo-button", "Redo"),
         ("App::right-arrow", "Hide panel"),
         ("App::strip-arrow", "Hide filmstrip"),
     ] {
@@ -4871,7 +4919,7 @@ fn the_edge_arrows_and_undo_say_their_words_after_a_rest() {
     // The panel scrolled under a resting pointer takes the word
     // down; the Develop tab is long enough to scroll.
     app.set_panel_tab("Develop".into());
-    crate::testing::rest_on_id(&app, "PanelHead::undo-button");
+    crate::testing::rest_on_id(&app, "App::undo-button");
     assert_eq!(app.get_tip_text(), "Undo");
     app.set_panel_scroll(-40.0);
     assert_ne!(app.get_panel_scroll(), 0.0, "the panel scrolls");
@@ -4881,7 +4929,7 @@ fn the_edge_arrows_and_undo_say_their_words_after_a_rest() {
     // A key takes the word down, and a panel the key puts away
     // takes its controls with it: F8 over a resting Undo.
     away();
-    crate::testing::rest_on_id(&app, "PanelHead::undo-button");
+    crate::testing::rest_on_id(&app, "App::undo-button");
     assert_eq!(app.get_tip_text(), "Undo");
     crate::testing::press(&app, slint::platform::Key::F8);
     slint::platform::update_timers_and_animations();

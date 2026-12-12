@@ -726,9 +726,47 @@ fn every_name_in_every_order_is_a_section() {
         check(&app, id, view, first_of(view));
     }
     app.set_folder_tree_shown(true);
-    check(&app, "left-stack", "loupe", first_of("loupe"));
-    app.set_grid_open(true);
-    check(&app, "left-stack", "library", first_of("library"));
+    // The left pane is tabbed (§873): one section builds at a time, the
+    // one its rail tab names — ROOTS and FOLDERS together on the roots
+    // tab. The model is both views' names merged at FOLDERS; in either
+    // mode the other view's sections never build, on any tab.
+    for (view_name, grid) in [("loupe", false), ("library", true)] {
+        app.set_grid_open(grid);
+        settle(&app);
+        let model = model_of(&app, view_name);
+        let first = first_of(view_name);
+        for (i, name) in model.iter().enumerate() {
+            if !first.contains(&name.as_str()) {
+                continue;
+            }
+            on_tab(&app, name);
+            let held: Vec<usize> = slots(&app, "left-stack").iter().map(sections_in).collect();
+            assert!(
+                held.iter().all(|c| *c <= 1),
+                "{view_name}: {name}: {held:?} in {model:?}"
+            );
+            assert_eq!(
+                held[i], 1,
+                "{view_name}: {name} built on its tab: {held:?} in {model:?}"
+            );
+            let together = view_name == "library" && (name == "roots" || name == "folders");
+            assert_eq!(
+                held.iter().filter(|c| **c == 1).count(),
+                if together { 2 } else { 1 },
+                "{view_name}: {name} on its tab: {held:?} in {model:?}"
+            );
+        }
+        // The other view's names build nothing here, even on their tabs.
+        for name in model.iter().filter(|n| !first.contains(&n.as_str())) {
+            on_tab(&app, name);
+            let held: Vec<usize> = slots(&app, "left-stack").iter().map(sections_in).collect();
+            assert_eq!(
+                held.iter().sum::<usize>(),
+                0,
+                "{view_name}: {name} of the other view: {held:?}"
+            );
+        }
+    }
 }
 
 /// The left pane in Library order `order`, the folder tree shown or not.
@@ -737,6 +775,38 @@ fn library(app: &App, order: &[&str], tree: bool) {
     app.set_grid_open(true);
     app.set_folder_tree_shown(tree);
     settle(app);
+}
+
+/// The left-stack tab that builds the section named `name` (§873): the
+/// glass left pane shows one tab at a time, so a section is only made
+/// while its tab is up. FOLDERS rides the navigator tab in the Loupe
+/// and the roots tab in Library, where ROOTS stands beside it.
+fn tab_of(app: &App, name: &str) -> &'static str {
+    match name {
+        "folders" => {
+            if app.get_grid_open() {
+                "roots"
+            } else {
+                "navigator"
+            }
+        }
+        "roots" => "roots",
+        "collections" => "collections",
+        "queue" => "queue",
+        "metadata" => "metadata",
+        "snapshots" => "snapshots",
+        "history" => "history",
+        _ => "",
+    }
+}
+
+/// Raise the tab that builds `name`'s section, and let it build.
+fn on_tab(app: &App, name: &str) {
+    let tab = tab_of(app, name);
+    if !tab.is_empty() {
+        app.set_left_stack_tab(tab.into());
+        settle(app);
+    }
 }
 
 fn permutations(list: &[&'static str]) -> Vec<Vec<&'static str>> {
@@ -757,40 +827,34 @@ fn permutations(list: &[&'static str]) -> Vec<Vec<&'static str>> {
 
 /// The Export queue's header stands where its order puts it, in
 /// every Library order with the folder tree shown or not: once, in its
-/// own slot, and with the sections above and below it in that order.
+/// own slot (§873: the queue builds only on its tab, so its slot is
+/// where it stands).
 #[test]
 fn the_export_queue_header_stands_where_its_order_puts_it() {
     let app = window(3);
     app.window()
         .set_size(slint::LogicalSize::new(1500.0, 1000.0));
     install(&app);
-    let titles = [
-        ("roots", "RootsSection"),
-        ("folders", "FoldersSection"),
-        ("collections", "CollectionsSection"),
-        ("metadata", "MetaSection"),
-    ];
-    let queue_y = |app: &App, said: &str| {
-        let queue: Vec<_> = ElementHandle::find_by_element_type_name(app, "QueueHeader")
-            .filter(|e| e.size().height > 0.0)
-            .collect();
-        assert_eq!(queue.len(), 1, "{said}");
-        queue[0].absolute_position().y
-    };
     for order in permutations(first_of("library")) {
         for tree in [false, true] {
             library(&app, &order, tree);
+            app.set_left_stack_tab("queue".into());
+            settle(&app);
             let said = format!("{order:?} tree {tree}");
-            let queue = queue_y(&app, &said);
-            let at = order.iter().position(|n| *n == "queue").unwrap();
-            for (name, title) in titles {
-                if name == "folders" && !tree {
-                    continue;
-                }
-                let y = header(&app, title).1;
-                let above = order.iter().position(|n| *n == name).unwrap() < at;
-                assert_eq!(y < queue, above, "{title} against the queue: {said}");
-            }
+            let queue: Vec<_> = ElementHandle::find_by_element_type_name(&app, "QueueHeader")
+                .filter(|e| e.size().height > 0.0)
+                .collect();
+            assert_eq!(queue.len(), 1, "{said}");
+            let stack = slots(&app, "left-stack");
+            let model = model_of(&app, "library");
+            assert_eq!(stack.len(), model.len(), "{said}: {model:?}");
+            let at = model.iter().position(|n| n == "queue").unwrap();
+            assert_eq!(sections_in(&stack[at]), 1, "{said}");
+            assert_eq!(
+                stack.iter().map(sections_in).sum::<usize>(),
+                1,
+                "{said}: the queue alone on its tab"
+            );
         }
     }
 }
@@ -821,8 +885,10 @@ fn an_order_without_the_queue_gets_it_after_the_collections() {
     );
 }
 
-/// The queue's header moves by its own drag, as a section's does: up
-/// above FOLDERS, and COLLECTIONS moved after leaves it there.
+/// On its lone tab the queue's header has nothing to drag against
+/// (§873): a drag up it moves no order and writes nothing. The move
+/// itself, by the callback paths use, still puts COLLECTIONS first
+/// and leaves the queue where the default order has it.
 #[test]
 fn the_export_queue_header_is_dragged_as_a_section() {
     let _scratch = Scratch::new("queuedrag");
@@ -833,6 +899,8 @@ fn the_export_queue_header_is_dragged_as_a_section() {
     app.set_folder_tree_shown(true);
     app.set_grid_open(true);
     settle(&app);
+    app.set_left_stack_tab("queue".into());
+    settle(&app);
     let queue = || {
         let e = ElementHandle::find_by_element_type_name(&app, "QueueHeader")
             .find(|e| e.size().height > 0.0)
@@ -841,44 +909,55 @@ fn the_export_queue_header_is_dragged_as_a_section() {
         (p.x + s.width / 2.0, p.y + s.height / 2.0)
     };
     let from = queue();
-    let folders = header(&app, "FoldersSection");
     drag_through(
         &app,
         from,
-        &[(from.0, from.1 - 12.0), (from.0, folders.1 - 10.0)],
+        &[(from.0, from.1 - 12.0), (from.0, from.1 - 52.0)],
     );
-    let want = names_of(&["roots", "queue", "folders", "collections", "metadata"]);
-    assert_eq!(order_of(&app, "library"), want, "the queue above FOLDERS");
-    assert_eq!(saved().get("library"), Some(&want));
+    assert_eq!(
+        order_of(&app, "library"),
+        names_of(first_of("library")),
+        "a lone tab's drag moves nothing"
+    );
     assert!(
-        queue().1 < header(&app, "FoldersSection").1,
-        "on screen too"
+        !saved().contains_key("library"),
+        "nothing written: {:?}",
+        saved()
     );
     assert!(!app.get_queue_view_on(), "a drag opens nothing");
-    // COLLECTIONS to the top: the queue stays where it was put.
-    let len = want.len() as i32;
-    app.invoke_section_moved("library".into(), 3, 0, len);
+    // COLLECTIONS to the top: every other name keeps its place.
+    let len = first_of("library").len() as i32;
+    app.invoke_section_moved("library".into(), 2, 0, len);
     settle(&app);
     assert_eq!(
         order_of(&app, "library"),
-        names_of(&["collections", "roots", "queue", "folders", "metadata"])
+        names_of(&["collections", "roots", "folders", "queue", "metadata"])
     );
 }
 
-/// A list the view hides takes no room wherever the order puts it: the
-/// lists on show stand exactly where they stand with it last. Library
-/// with no folder tree, and the Loupe in culling, where only the
-/// folders show.
+/// A list the view hides takes no room wherever the order puts it:
+/// the lists on show stand exactly where they stand with it last.
+/// Library with no folder tree, and the Loupe in culling, where only
+/// the folders show. Under the tabbed pane (§873) each list is read
+/// on its own tab, where it stands alone at the pane's top.
 #[test]
 fn a_hidden_list_takes_no_room() {
     let app = window(3);
     app.window()
         .set_size(slint::LogicalSize::new(1500.0, 1000.0));
     install(&app);
-    let at = |app: &App| -> Vec<f32> {
-        ["RootsSection", "CollectionsSection", "MetaSection"]
+    let grab = |app: &App| -> Vec<f32> {
+        ["roots", "collections", "metadata"]
             .iter()
-            .map(|t| header(app, t).1)
+            .map(|name| {
+                on_tab(app, name);
+                let title = match *name {
+                    "roots" => "RootsSection",
+                    "collections" => "CollectionsSection",
+                    _ => "MetaSection",
+                };
+                header(app, title).1
+            })
             .collect()
     };
     library(
@@ -886,14 +965,20 @@ fn a_hidden_list_takes_no_room() {
         &["roots", "collections", "metadata", "folders"],
         false,
     );
-    let last = at(&app);
+    let last = grab(&app);
     for order in [
         ["folders", "roots", "collections", "metadata"],
         ["roots", "folders", "collections", "metadata"],
         ["roots", "collections", "folders", "metadata"],
     ] {
         library(&app, &order, false);
-        assert_eq!(at(&app), last, "{order:?}");
+        assert_eq!(grab(&app), last, "{order:?}");
+        // And FOLDERS itself is not built at all with the tree hidden.
+        on_tab(&app, "roots");
+        assert!(
+            element(&app, "FoldersSection").is_none(),
+            "{order:?}: folders hidden"
+        );
     }
 
     // The Loupe in culling: the folders alone, where they would be first.
@@ -902,6 +987,7 @@ fn a_hidden_list_takes_no_room() {
     app.set_culling(true);
     show(&app, &BTreeMap::new());
     settle(&app);
+    on_tab(&app, "folders");
     let first = header(&app, "FoldersSection").1;
     show(
         &app,
@@ -912,6 +998,7 @@ fn a_hidden_list_takes_no_room() {
         .into(),
     );
     settle(&app);
+    on_tab(&app, "folders");
     assert_eq!(header(&app, "FoldersSection").1, first);
 }
 
@@ -1019,12 +1106,14 @@ fn first_row(app: &App) -> (String, f32) {
         .expect("a row in sight")
 }
 
-/// A switch between Library and the Loupe, into culling and out, or of
-/// the folder tree, remakes no list that stays on show: FOLDERS is one
-/// instance across them all, its tree scrolled where it was, and the
-/// other lists keep theirs while the tree comes and goes.
+/// What a switch remakes in the tabbed left pane (§873): within one
+/// tab, the tree going and coming leaves ROOTS made beside it, while
+/// FOLDERS itself, whose gate the tree is, is remade and loses its
+/// scroll; in the Loupe the same going and coming leaves SNAPSHOTS
+/// made. The tab itself, reset by every view switch, remakes what it
+/// leaves, by design.
 #[test]
-fn a_switch_of_the_left_panes_view_remakes_no_list_it_keeps() {
+fn a_switch_of_the_left_panes_tabs_remakes_only_what_the_tab_changes() {
     let app = window(3);
     app.window()
         .set_size(slint::LogicalSize::new(1500.0, 1000.0));
@@ -1041,61 +1130,48 @@ fn a_switch_of_the_left_panes_view_remakes_no_list_it_keeps() {
     app.set_folder_tree(slint::ModelRc::new(slint::VecModel::from(rows)));
     app.set_grid_open(true);
     app.set_folder_tree_shown(true);
+    app.set_left_stack_tab("roots".into());
     settle(&app);
-    let folders = element(&app, "FoldersSection").expect("FOLDERS");
     let pane = ElementHandle::find_by_element_id(&app, "FoldersSection::folder-pane")
         .next()
         .expect("the tree's pane");
     assert_eq!(first_row(&app).0, "r00");
     pane.scroll(0.0, -90.0);
     settle(&app);
-    let scrolled = first_row(&app);
-    assert_ne!(scrolled.0, "r00", "the tree scrolled");
-    let keeps = |app: &App, what: &str| {
-        settle(app);
-        assert!(folders.is_valid(), "FOLDERS remade: {what}");
-        let at = first_row(app);
-        assert!(
-            at.0 == scrolled.0 && (at.1 - scrolled.1).abs() < 0.5,
-            "the tree's scroll lost: {what}: {at:?} {scrolled:?}"
-        );
-    };
-    app.set_grid_open(false);
-    keeps(&app, "to the Loupe");
-    app.set_culling(true);
-    keeps(&app, "into culling");
-    app.set_culling(false);
-    keeps(&app, "out of culling");
-    app.set_grid_open(true);
-    keeps(&app, "back to Library");
+    assert_ne!(first_row(&app).0, "r00", "the tree scrolled");
 
-    // The tree going and coming: Library's other lists stay made...
-    let others: Vec<ElementHandle> = ["RootsSection", "CollectionsSection", "MetaSection"]
-        .iter()
-        .map(|k| element(&app, k).unwrap_or_else(|| panic!("{k}")))
-        .collect();
+    // The tree going and coming on the roots tab: ROOTS stays made,
+    // FOLDERS is remade with its gate and starts at the top again.
+    let roots = element(&app, "RootsSection").expect("ROOTS");
     app.set_folder_tree_shown(false);
     settle(&app);
+    assert!(roots.is_valid(), "ROOTS remade by the tree going");
+    assert!(
+        element(&app, "FoldersSection").is_none(),
+        "FOLDERS built with no tree to show"
+    );
     app.set_folder_tree_shown(true);
     settle(&app);
-    assert!(
-        others.iter().all(ElementHandle::is_valid),
-        "Library's lists remade"
+    assert!(roots.is_valid(), "ROOTS remade by the tree coming back");
+    assert_eq!(
+        first_row(&app).0,
+        "r00",
+        "FOLDERS remade: its scroll is lost"
     );
-    // ...and so do the Loupe's.
+
+    // The Loupe's SNAPSHOTS on its tab, likewise untouched.
     app.set_grid_open(false);
     settle(&app);
-    let others: Vec<ElementHandle> = ["PresetsSection", "SnapshotsSection", "HistorySection"]
-        .iter()
-        .map(|k| element(&app, k).unwrap_or_else(|| panic!("{k}")))
-        .collect();
+    app.set_left_stack_tab("snapshots".into());
+    settle(&app);
+    let snaps = element(&app, "SnapshotsSection").expect("SNAPSHOTS");
     app.set_folder_tree_shown(false);
     settle(&app);
     app.set_folder_tree_shown(true);
     settle(&app);
     assert!(
-        others.iter().all(ElementHandle::is_valid),
-        "the Loupe's lists remade"
+        snaps.is_valid(),
+        "SNAPSHOTS remade by the tree going and coming"
     );
 }
 
@@ -1156,7 +1232,8 @@ fn another_button_mid_drag_ends_it() {
 
 /// A change of what the left pane shows under a drag that leaves its
 /// stack there (the folder tree coming in) cancels the drag: the release
-/// moves nothing, and Esc is the window's.
+/// moves nothing, and Esc is the window's. ROOTS alone on its tab
+/// (§873), dragged down where METADATA would stand.
 #[test]
 fn a_view_change_under_a_drag_cancels_it() {
     let _scratch = Scratch::new("viewchange");
@@ -1165,18 +1242,19 @@ fn a_view_change_under_a_drag_cancels_it() {
         .set_size(slint::LogicalSize::new(1500.0, 1000.0));
     install(&app);
     app.set_grid_open(true);
+    app.set_folder_tree_shown(false);
+    app.set_left_stack_tab("roots".into());
     settle(&app);
     let roots = header(&app, "RootsSection");
-    let metadata = header(&app, "MetaSection");
     pointer(&app, "move", roots);
     pointer(&app, "down", roots);
     pointer(&app, "move", (roots.0, roots.1 + 12.0));
-    pointer(&app, "move", (roots.0, metadata.1 + 20.0));
+    pointer(&app, "move", (roots.0, roots.1 + 200.0));
     settle(&app);
     app.set_folder_tree_shown(true);
     settle(&app);
-    pointer(&app, "move", (roots.0, metadata.1 + 22.0));
-    pointer(&app, "up", (roots.0, metadata.1 + 22.0));
+    pointer(&app, "move", (roots.0, roots.1 + 220.0));
+    pointer(&app, "up", (roots.0, roots.1 + 220.0));
     settle(&app);
     assert_eq!(order_of(&app, "library"), names_of(first_of("library")));
     assert!(saved().is_empty());

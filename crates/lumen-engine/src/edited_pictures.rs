@@ -1609,6 +1609,9 @@ pub fn unturned(thumb: Thumb, (turns, flip): (u8, bool)) -> Thumb {
 /// `picture` area-averaged to `size` on its long edge; left as it is
 /// when it is no larger. How every made size is made from the 2048.
 pub fn shrunk(picture: &Thumb, size: u32) -> Thumb {
+    if size == 0 {
+        return picture.clone();
+    }
     let (w, h) = (picture.width, picture.height);
     let long = w.max(h);
     if long <= size {

@@ -67,6 +67,17 @@ export component ChoiceSheet inherits Rectangle {
     property <length> row-step: root.row-height + 1px;
 
     init => { root.searched(""); }
+    changed open => { if (self.open) { search.focus(); } }
+    // The field's own init focus can land before the sheet is in
+    // the tree's focus chain: take it again on the next tick.
+    focus-timer := Timer {
+        interval: 0ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            search.focus();
+        }
+    }
 
     function narrowed() {
         root.highlight = 0;

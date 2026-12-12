@@ -385,13 +385,15 @@ mod tests {
         assert!(!app.get_menu_up(), "the press closed it and opened nothing");
         app.set_grid_open(true);
         settle(&app);
-        assert_eq!(count_id(&app, "App::folder-name"), 1);
+        // In the grid the pane shows its Roots tab: the name, the
+        // Navigator tab's, is not built there.
+        assert_eq!(count_id(&app, "App::folder-name"), 0);
         drop(state);
         crate::testing::remove_dir_retry(&dir);
     }
 
     /// The hover text goes with the name it is over: the pane put away
-    /// under the pointer, by F7 over the grid, takes the name away,
+    /// under the pointer, by F7, takes the name away,
     /// which never hears the pointer leave, and the path must not stay
     /// up over the sheet.
     #[test]
@@ -405,8 +407,6 @@ mod tests {
             .set_size(slint::LogicalSize::new(1200.0, 700.0));
         let (state, worker) = state_for(&app, Vec::new());
         open_folder(&state, &app, &worker, &a);
-        settle(&app);
-        app.set_grid_open(true);
         settle(&app);
         assert_eq!(count_id(&app, "App::folder-name"), 1);
         let (at, size) = ElementHandle::find_by_element_id(&app, "App::folder-name")

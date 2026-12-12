@@ -36,6 +36,10 @@ export component GlassPanel inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> words;
+    // The accessible id, as a segmented option carries its code
+    // (§873): the panel tabs are icon buttons now, and the tests
+    // find an option by its code.
+    in property <string> key: "";
     in property <bool> active: false;
     in property <bool> enabled: true;
     in property <bool> small: false;
@@ -56,6 +60,7 @@ export component IconButton inherits Rectangle {
 
     accessible-role: button;
     accessible-label: root.words;
+    accessible-id: root.key;
     accessible-enabled: root.enabled;
     accessible-checkable: root.active;
     accessible-checked: root.active;

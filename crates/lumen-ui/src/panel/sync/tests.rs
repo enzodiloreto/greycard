@@ -3875,8 +3875,13 @@ fn the_panels_sync_button_opens_the_sheet_on_the_selection() {
     assert_eq!(chosen_frames(&state.borrow()), vec![1, 3, 4]);
     assert_eq!(crate::testing::count_id(&app, "PanelHead::sync-button"), 1);
     let (at, size) = crate::testing::by_id(&app, "PanelHead::sync-button");
-    // In the panel's head, on the right, above the tabs.
-    assert!(at.x > 1500.0 - crate::panel::sizes::RIGHT, "{at:?}");
+    // In the panel's head, on the right, above the tabs: the glass
+    // panel floats with its left edge at the pane's old left edge,
+    // so it is the button's right edge that sits past it.
+    assert!(
+        at.x + size.width > 1500.0 - crate::panel::sizes::RIGHT,
+        "{at:?}"
+    );
     click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);
     assert!(app.get_sync_open());
     assert!(!app.get_sync_paste());

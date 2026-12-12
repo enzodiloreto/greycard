@@ -554,6 +554,7 @@ export component App inherits Window {
         // A field or a slider in the panel lets go of the keys: the
         // grid takes the window.
         Typing.close-all();
+        keys.focus();
         // A name under the pointer that goes with the grid or the pane
         // hears nothing of the pointer leaving: its hover text goes
         // here instead of staying over the window for good.
@@ -4462,6 +4463,7 @@ export component App inherits Window {
                 culling: root.cull-mode;
                 develop-badge: root.develop-badge;
                 proof-badge: root.proof-badge;
+                chrome-left: root.left-hidden ? 0px : 2 * Theme.gap + root.left-w;
                 proof-off => { root.proofing = false; root.proof-changed(); }
                 frame-rating: root.frame-rating;
                 frame-flag: root.frame-flag;
@@ -4661,6 +4663,7 @@ export component App inherits Window {
                                 height: 100%;
                                 property <bool> active: !root.cull-mode && root.panel-tab == "Develop";
                                 Text {
+                                    accessible-role: none;
                                     text: @tr("Develop");
                                     color: parent.active ? Theme.text : (dev-tab-ta.has-hover ? Theme.text : Theme.text-secondary);
                                     font-size: Theme.font-sm;
@@ -4680,6 +4683,7 @@ export component App inherits Window {
                                     mouse-cursor: pointer;
                                     accessible-role: tab;
                                     accessible-label: @tr("Develop");
+                                    accessible-id: "Develop";
                                     clicked => {
                                         keys.focus();
                                         root.tab-chosen("Develop");
@@ -4711,6 +4715,7 @@ export component App inherits Window {
                                     mouse-cursor: pointer;
                                     accessible-role: button;
                                     accessible-label: @tr("Cull mode");
+                                    accessible-id: "Cull";
                                     accessible-checked: root.cull-mode;
                                     accessible-action-default => {
                                         keys.focus();
@@ -4730,6 +4735,7 @@ export component App inherits Window {
                             IconButton {
                                 icon: @image-url("icons/glass/crop.svg");
                                 words: @tr("Crop");
+                                key: "Crop";
                                 active: !root.cull-mode && root.panel-tab == "Crop";
                                 clicked => {
                                     keys.focus();
@@ -4739,6 +4745,7 @@ export component App inherits Window {
                             IconButton {
                                 icon: @image-url("icons/glass/mask.svg");
                                 words: @tr("Masks");
+                                key: "Masks";
                                 active: !root.cull-mode && root.panel-tab == "Masks";
                                 clicked => {
                                     keys.focus();
@@ -4748,6 +4755,7 @@ export component App inherits Window {
                             IconButton {
                                 icon: @image-url("icons/glass/retouch.svg");
                                 words: @tr("Retouch");
+                                key: "Retouch";
                                 active: !root.cull-mode && root.panel-tab == "Retouch";
                                 clicked => {
                                     keys.focus();
@@ -4789,6 +4797,7 @@ export component App inherits Window {
                                     horizontal-stretch: 1;
                                     clip: true;
                                     if root.section-search == "": Text {
+                                        accessible-role: none;
                                         x: 0;
                                         width: 100%;
                                         text: @tr("Search adjustments");
@@ -4799,6 +4808,7 @@ export component App inherits Window {
                                         overflow: elide;
                                     }
                                     search-input := TextInput {
+                                        accessible-label: @tr("Search adjustments");
                                         text <=> root.section-search;
                                         color: Theme.text;
                                         font-size: Theme.font-sm;
@@ -4828,6 +4838,7 @@ export component App inherits Window {
                             border-color: root.section-modified-only ? Theme.accent : Theme.border-strong;
                             animate background { duration: Theme.quick; }
                             mod-label := Text {
+                                accessible-role: none;
                                 text: @tr("Modified");
                                 color: root.section-modified-only ? Theme.text : Theme.text-secondary;
                                 font-size: Theme.font-xs;
@@ -6298,11 +6309,11 @@ export component App inherits Window {
     // full-height crop's bottom handles.
     pure function strip-arrow-clears(left: length) -> bool {
         if (left < root.left-w || left + 40px > root.width - root.right-w) { return false; }
-        let cl = root.left-w + root.arrow-crop-left;
-        let cm = cl + root.arrow-crop-width / 2;
+        let cl = root.arrow-crop-left;
         let cr = cl + root.arrow-crop-width;
-        return !(cl > left - 12px && cl < left + 52px) && !(cm > left - 12px && cm < left + 52px)
-            && !(cr > left - 12px && cr < left + 52px);
+        // The arrow against the crop's whole span, not only its
+        // edges and middle: clear only if it misses the crop.
+        return !(cl < left + 52px && cr > left - 12px);
     }
     pure function strip-arrow-left() -> length {
         let rest = root.left-w + (root.width - root.left-w - root.right-w - 40px) / 2;
@@ -6311,7 +6322,7 @@ export component App inherits Window {
             || abs(cb - (root.height - root.strip-h - 8px)) >= 18px || root.strip-arrow-clears(rest)) {
             return rest;
         }
-        let cl = root.left-w + root.arrow-crop-left;
+        let cl = root.arrow-crop-left;
         let cm = cl + root.arrow-crop-width / 2;
         if (root.strip-arrow-clears(cm + 12px)) { return cm + 12px; }
         if (root.strip-arrow-clears(cm - 52px)) { return cm - 52px; }
@@ -6716,7 +6727,7 @@ export component App inherits Window {
                 // it runs its progress under it: the grid covers the
                 // status plate. Ctrl+Shift+I reaches the same sheet.
                 // Card/catalog import progress (when running).
-                if root.grid-open && (root.import-running || root.lr-running || root.import-status != "" || root.lr-status != ""): VerticalLayout {
+                if root.grid-open: VerticalLayout {
                     vertical-stretch: 0;
                     spacing: 2px;
                     // One button for the ways in: a click opens a menu
@@ -7362,14 +7373,14 @@ export component App inherits Window {
                 horizontal-stretch: 1;
                 spacing: 4px;
                 alignment: end;
-                IconButton {
+                undo-button := IconButton {
                     icon: @image-url("icons/glass/undo.svg");
                     words: @tr("Undo");
                     enabled: root.can-undo && !root.frozen;
                     y: (parent.height - self.height) / 2;
                     clicked => { root.undo-edit(); keys.focus(); }
                 }
-                IconButton {
+                redo-button := IconButton {
                     icon: @image-url("icons/glass/redo.svg");
                     words: @tr("Redo");
                     enabled: root.can-redo && !root.frozen;

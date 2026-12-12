@@ -2196,7 +2196,20 @@ fn the_strip_arrow_stays_put_while_a_crop_handle_is_held() {
     app.set_crop_left(size.width / 2.0 - 100.0);
     app.set_crop_top(0.0);
     app.set_crop_width(200.0);
-    let start = size.height - 100.0;
+    // The foot the drag ends on: the strip's arrow line, where the
+    // arrow steps aside (the viewport is the whole window now, so
+    // its own foot is at the window's, below the dock's top). The
+    // drag starts 100px above it, out of the arrow's band, so the
+    // arrow begins at rest.
+    let foot = app
+        .window()
+        .size()
+        .to_logical(app.window().scale_factor())
+        .height
+        - app.get_strip_h()
+        - 8.0
+        - app.get_crop_top();
+    let start = foot - 100.0;
     app.set_crop_height(start);
     // The crop follows the handle, as the render step would set it.
     {
@@ -2230,8 +2243,8 @@ fn the_strip_arrow_stays_put_while_a_crop_handle_is_held() {
     // Down past the foot and back up over it, through the band where
     // the arrow steps aside, a few pixels at a time.
     let mut path: Vec<f32> = (0..=30).map(|k| start + 4.0 * k as f32).collect();
-    path.extend((0..=20).map(|k| size.height + 20.0 - 4.0 * k as f32));
-    path.extend((0..=10).map(|k| size.height - 60.0 + 6.0 * k as f32));
+    path.extend((0..=20).map(|k| foot + 20.0 - 4.0 * k as f32));
+    path.extend((0..=10).map(|k| foot - 60.0 + 6.0 * k as f32));
     for &y in &path {
         app.window()
             .dispatch_event(WindowEvent::PointerMoved { position: at(y) });
@@ -2243,9 +2256,10 @@ fn the_strip_arrow_stays_put_while_a_crop_handle_is_held() {
         button,
     });
     assert!(
-        (app.get_crop_height() - size.height).abs() < 1.0,
+        (app.get_crop_height() - foot).abs() < 1.0,
         "the drag ended at the foot"
     );
+    crate::testing::settle(&app);
     assert_ne!(arrow_x(), rest, "let go, the arrow steps off the handle");
 }
 
@@ -2278,7 +2292,17 @@ fn handles_leave_mid_drag(trigger: &str) {
     app.set_crop_left(size.width / 2.0 - 100.0);
     app.set_crop_top(0.0);
     app.set_crop_width(200.0);
-    let start = size.height - 100.0;
+    // Above the strip's arrow line, where the arrow rests: the
+    // viewport is the window now, so its foot would be in the band.
+    let start = app
+        .window()
+        .size()
+        .to_logical(app.window().scale_factor())
+        .height
+        - app.get_strip_h()
+        - 8.0
+        - app.get_crop_top()
+        - 100.0;
     app.set_crop_height(start);
     let pressed = Rc::new(RefCell::new(0));
     let released = Rc::new(RefCell::new(0));
@@ -2326,7 +2350,16 @@ fn handles_leave_mid_drag(trigger: &str) {
         "{trigger}: the drag ended once, with the handles"
     );
     // The crop's foot onto the strip's arrow: it steps aside.
-    app.set_crop_height(size.height);
+    // The crop's foot at the strip's top line: the arrow steps
+    // aside. (The viewport is the whole window now, so a crop to
+    // the window's bottom puts the foot well past the strip.)
+    let win_h = app
+        .window()
+        .size()
+        .to_logical(app.window().scale_factor())
+        .height;
+    app.set_crop_height(win_h - app.get_strip_h() - 8.0 - app.get_crop_top());
+    crate::testing::settle(&app);
     assert_ne!(
         arrow_x(),
         rest,
@@ -2516,8 +2549,7 @@ fn a_geometry_control_develops_a_fill_once_its_change_is_over() {
     // Held, moved, paused past the develop's wait, moved again. The
     // slider is looked up again: the panel is longer than its view, and
     // the wheel may have scrolled it.
-    let (place, size) = crate::testing::by_id(&app, id);
-    let y = place.y + size.height / 2.0;
+    let y = crate::testing::track_middle(&app, id).1;
     let at = |x: f32| slint::LogicalPosition::new(x, y);
     app.window()
         .dispatch_event(WindowEvent::PointerMoved { position: at(x) });

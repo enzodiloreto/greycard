@@ -1356,9 +1356,9 @@ fn a_pane_rebuilt_by_timers_alone_keeps_its_foot() {
     assert_eq!(now, foot, "kept with timers alone");
 }
 
-/// Into the lightbox and back out, the grid open before and after:
-/// the right pane's scroll is where it was, at the foot and short
-/// of it.
+/// Into the lightbox and back out: out lands in the grid, where
+/// the panel is not built; back in the loupe the right pane's
+/// scroll is where it was, at the foot and short of it.
 #[test]
 fn the_lightbox_in_and_out_keeps_the_panels_scroll() {
     use crate::testing::{panel_scroll_and_end, panel_to_end, settle};
@@ -1371,7 +1371,6 @@ fn the_lightbox_in_and_out_keeps_the_panels_scroll() {
             let app = window(3);
             app.window().set_size(slint::LogicalSize::new(w, h));
             let (_state, _worker) = crate::testing::state_for(&app, Vec::new());
-            app.set_grid_open(true);
             for (_, _, set) in FOLDS {
                 set(&app, false);
             }
@@ -1387,6 +1386,10 @@ fn the_lightbox_in_and_out_keeps_the_panels_scroll() {
             for ms in [1, 1, 16, 16] {
                 step(ms);
             }
+            // Out of the lightbox is into the grid, where the
+            // panel is not built; back to the loupe to read it.
+            app.set_grid_open(false);
+            settle(&app);
             let (now, _) = panel_scroll_and_end(&app);
             assert_eq!(now, kept, "{w}x{h} {part}: back from the lightbox");
         }

@@ -2340,7 +2340,9 @@ fn alt_left_after_a_clicked_button_goes_back() {
     assert!(app.get_grid_open());
     alt(&app, Key::LeftArrow);
     assert_eq!(*visits.borrow(), [true]);
-    assert!(app.global::<crate::ButtonKeys>().get_passed() >= passed + 2);
+    // G passed through the button; in the grid (its panel unbuilt) the
+    // keys scope holds the focus, so Alt+← went back from there.
+    assert!(app.global::<crate::ButtonKeys>().get_passed() > passed);
 }
 
 /// The way back moved to another key goes by it, and Alt+← is then
