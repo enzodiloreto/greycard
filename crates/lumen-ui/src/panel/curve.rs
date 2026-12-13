@@ -1890,17 +1890,32 @@ mod tests {
             "the white point's"
         );
         // Across the selected point from its center out: white, then
-        // the accent, two pixels or more of it all but whole (its edges
-        // are anti-aliased into the white and the ground), then not.
+        // the accent (Charcoal's amber #F2A33A), two pixels or more of
+        // it all but whole (its edges are anti-aliased into the white
+        // and the ground), then not.
         let c = (0.5 * (n - 1) as f32).round() as usize;
         let accent = (0..(8.0 * scale) as usize)
+            .filter(|&dx| {
+                let [r, _, b] = at(c + dx, c);
+                r >= 0xe0 && b <= 0x60
+            })
+            .count();
+        assert_eq!(at(c, c), [0xff; 3], "the selected point's middle");
+        assert!(accent >= 2, "{accent} pixels of the accent ring");
+        // Under Grey's blue accent (#6ea8ff), the ring is blue.
+        app.global::<crate::Theme>().set_name("Grey".into());
+        let picture = draw_curve(&app, None).to_rgba8().unwrap();
+        let at = |x: usize, y_up: usize| {
+            let p = picture.as_slice()[(n - 1 - y_up) * n + x];
+            [p.r, p.g, p.b]
+        };
+        let blue = (0..(8.0 * scale) as usize)
             .filter(|&dx| {
                 let [r, _, b] = at(c + dx, c);
                 b >= 0xe0 && r <= 0x90
             })
             .count();
-        assert_eq!(at(c, c), [0xff; 3], "the selected point's middle");
-        assert!(accent >= 2, "{accent} pixels of the accent ring");
+        assert!(blue >= 2, "{blue} pixels of Grey's ring");
         // Under Lambda's orange accent, the ring is orange.
         app.global::<crate::Theme>().set_name("Lambda".into());
         let picture = draw_curve(&app, None).to_rgba8().unwrap();

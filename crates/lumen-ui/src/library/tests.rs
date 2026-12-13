@@ -1821,11 +1821,12 @@ fn a_plain_wheel_scrolls_a_long_facet_row_sideways() {
     let pressed = Rc::new(RefCell::new(Vec::new()));
     let seen = pressed.clone();
     app.on_filter_facet_toggled(move |_, key, _| seen.borrow_mut().push(key.to_string()));
-    // With no camera or lens row, the short facets take the
-    // first row's place: the header's third, under the selection's
-    // line and the meta chips with the words; the sheet starts at
-    // the left pane's edge, 240 in.
-    let (x, y) = (440.0, 92.0);
+    crate::testing::settle(&app);
+    let chip = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&app, "200")
+        .find(|e| e.size().width > 0.0)
+        .expect("the 200 chip is shown");
+    let (at, size) = (chip.absolute_position(), chip.size());
+    let (x, y) = (at.x + size.width / 2.0, at.y + size.height / 2.0);
     crate::testing::click(&app, x, y);
     let position = slint::LogicalPosition::new(x, y);
     app.window().dispatch_event(WindowEvent::PointerScrolled {

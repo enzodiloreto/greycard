@@ -3,12 +3,12 @@
 The glass redesign (0.26.0) landed with the lumen-ui bin suite at
 309 failures. Most were tests reading the old layout; a few were real
 bugs the new layout exposed. This repair brings the bin suite to
-2383 passed / 19 failed, against a 0.25 baseline of 23 failures: the
-3 that remain from before (two keys tests and the deliver cancel
-test, verified failing on the 0.25 tree unchanged), the rest
-parallel-run flakes under the shared mock clock that pass serially.
-The lib suite is clean (390 passed), including one latent engine
-panic fixed on the way.
+2394 passed / 8 failed (9 ignored), against a 0.25 baseline of 23
+failures: all 8 remaining failures are verified pre-existing on the
+0.25 tree unchanged (two keys tests, deliver cancel, assets bin
+sweep, original backslash, two schema-version-19 sidecar tests, and
+rows unreadable batch rating). The lib suite is clean (390 passed),
+including one latent engine panic fixed on the way.
 
 Production bugs found and fixed in the glass code:
 
@@ -31,6 +31,15 @@ Production bugs found and fixed in the glass code:
 - Two fields had no accessible name (the panel search and the
   presets filter), and four texts duplicated their controls' names
   to a screen reader; labels added, roles none'd.
+- Double-clicking a section header's reset icon folded the section
+  on the second click once the icon disappeared; `reset-slot` now
+  keeps its touch area swallowing clicks for a 400 ms cooldown
+  (`section.slint`).
+- At 1366 px with the left pane at its widest (455 px), the grid
+  header's added Open folder / Import buttons and Rejects button
+  could be squeezed by a few pixels; header `PanelButton`s now pin
+  `min-width: self.preferred-width` and eliding header texts set
+  `min-width: 0px` so the selection name yields instead (`grid.slint`).
 
 Test adaptations, each to the glass shape rather than weakened
 assertions: the tabbed left stack (`testing::left_tab`), slider

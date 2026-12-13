@@ -951,8 +951,10 @@ fn a_roots_count_changing_moves_nothing_in_the_left_pane() {
     writer.index_tree(&a, &mut |_| {}).unwrap();
     writer.index_tree(&archive, &mut |_| {}).unwrap();
     let app = window(0);
+    // Short enough that Roots + Folders overflow the floating left pane
+    // (Collections sits in its own tab now), so both pane and tree scroll.
     app.window()
-        .set_size(slint::LogicalSize::new(1200.0, 640.0));
+        .set_size(slint::LogicalSize::new(1200.0, 540.0));
     app.set_grid_open(true);
     let (state, worker) = state_for(&app, Vec::new());
     {
@@ -1025,7 +1027,9 @@ fn a_roots_count_changing_moves_nothing_in_the_left_pane() {
     );
     let tree_top = tree_rows();
     let pane = held[3].absolute_position();
-    wheel(pane.x + 40.0, pane.y + 10.0, 69.0);
+    // Three rows plus 6 px (matching 3 * 21 + 6 = 69 on the old 21 px
+    // pitch) so s02 sits at the top without landing on identical y's.
+    wheel(pane.x + 40.0, pane.y + 10.0, 75.0);
     let tree_before = tree_rows();
     assert_eq!(places(), before, "the tree's wheel scrolled the pane");
     assert_ne!(tree_before, tree_top, "the tree did not scroll");

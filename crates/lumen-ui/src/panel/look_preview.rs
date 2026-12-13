@@ -633,11 +633,13 @@ mod tests {
     #[test]
     fn a_sweep_goes_from_look_to_look() {
         let s = setup("sweep");
-        point_at(&s.app, row(&s.app, "Neon"));
+        let neon = row(&s.app, "Neon");
+        let none = row(&s.app, lumen_edit::look::NONE);
+        point_at(&s.app, neon);
         rest();
         arrive(&s.state, &s.app);
         assert_eq!(drawn_now(&s), NEON);
-        point_at(&s.app, row(&s.app, lumen_edit::look::NONE));
+        point_at(&s.app, none);
         assert_eq!(drawn_now(&s), NEON);
         rest();
         assert_eq!(drawn_now(&s), None);

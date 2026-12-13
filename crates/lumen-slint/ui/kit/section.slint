@@ -387,6 +387,15 @@ export component Section inherits VerticalLayout {
             // the header's row under it takes the press.
             if root.has-reset: reset-slot := Rectangle {
                 property <bool> live: root.reset-live && !root.superseded;
+                // Keep the touch area swallowing clicks briefly after a
+                // reset so the fast second click of a double-click never
+                // falls through to fold the header.
+                property <bool> cooled: false;
+                Timer {
+                    interval: 400ms;
+                    running: reset-slot.cooled;
+                    triggered => { reset-slot.cooled = false; }
+                }
                 width: root.reset-width;
                 if reset-slot.live: reset-button := Rectangle {
                     border-radius: Theme.radius-sm;
@@ -411,10 +420,15 @@ export component Section inherits VerticalLayout {
                 // section reaches its defaults (an undo by a key, say)
                 // goes down with its words rather than staying up.
                 reset-area := TipArea {
-                    enabled: reset-slot.live;
+                    enabled: reset-slot.live || reset-slot.cooled;
                     words: reset-slot.live ? @tr("Reset") : "";
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => { if (reset-slot.live) { root.reset-clicked(); } }
+                    mouse-cursor: reset-slot.live ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if (reset-slot.live) {
+                            reset-slot.cooled = true;
+                            root.reset-clicked();
+                        }
+                    }
                 }
             }
             if root.switchable: header-switch := Switch {

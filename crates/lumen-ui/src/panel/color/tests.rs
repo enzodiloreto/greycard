@@ -1103,7 +1103,11 @@ fn a_screen_reader_hears_the_white_balance() {
                 .next()
                 .expect("the undo button");
         assert_eq!(heard(&undo).0, Some(Button));
-        assert_eq!(heard(&undo).1, undo_words.as_str(), "named Undo by its words");
+        assert_eq!(
+            heard(&undo).1,
+            undo_words.as_str(),
+            "named Undo by its words"
+        );
 
         app.set_panel_tab("Masks".into());
         app.invoke_tab_changed("Masks".into());

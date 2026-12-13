@@ -469,7 +469,7 @@ fn a_drag_starts_smoothly_and_shift_makes_it_fine() {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
     let (app, _state, _worker) = exposure_focused();
     let (at, size) = crate::testing::by_id(&app, EXPOSURE);
-    let y = std::cell::Cell::new(at.y + size.height / 2.0);
+    let y = std::cell::Cell::new(crate::testing::track_middle(&app, EXPOSURE).1);
     // On the track, well left of the handle at zero.
     let x0 = at.x + size.width * 0.35;
     let pointer = |kind: &str, x: f32| {
@@ -498,8 +498,7 @@ fn a_drag_starts_smoothly_and_shift_makes_it_fine() {
     // Not a double click.
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(2));
     // The focus scrolled the panel: where the slider is now.
-    let (at, size) = crate::testing::by_id(&app, EXPOSURE);
-    y.set(at.y + size.height / 2.0);
+    y.set(crate::testing::track_middle(&app, EXPOSURE).1);
     pointer("move", x0);
 
     // Grabbed where it now sits: a press and a move inside the

@@ -1490,15 +1490,19 @@ fn the_tiles_shift_the_cells_and_the_keys_skip_them() {
     assert_eq!(seen.borrow().last().map(|r| (r.2, r.3)), Some((6, top)));
     // The tile at the sheet's first place: under the header (as tall
     // as its filter bar wraps in the machine's font) and the padding,
-    // at the pane's edge (240), the padding and the slack beside six
-    // cells in 1,260.
-    let slack = crate::grid::slack(1260.0, 176.0, 6);
-    let header =
+    // at the sheet's left edge, the padding and the slack beside six
+    // cells in the sheet's width.
+    let sheet =
         i_slint_backend_testing::ElementHandle::find_by_element_id(&app, "GridSheet::grid-sheet")
             .next()
-            .map(|e| e.absolute_position().y)
             .expect("the sheet");
-    let (x0, y0) = (240.0 + crate::grid::PAD + slack, header + crate::grid::PAD);
+    let sheet_at = sheet.absolute_position();
+    let sheet_w = sheet.size().width;
+    let slack = crate::grid::slack(sheet_w, 176.0, 6);
+    let (x0, y0) = (
+        sheet_at.x + crate::grid::PAD + slack,
+        sheet_at.y + crate::grid::PAD,
+    );
     let (at, size) = crate::testing::by_key(&app, FOLDER_TILE, "export");
     assert_eq!((at.x, at.y), (x0, y0));
     assert_eq!((size.width, size.height), (176.0, 88.0));
@@ -1975,7 +1979,9 @@ fn found(dir: &Path, root: &Path, name: &str, state: &Rc<Shared>, app: &App, wor
 fn a_folder_found_above_moves_no_mark_across_the_rows() {
     let dir = scratch("marks");
     let root = dir.join("archive");
-    for i in 0..12 {
+    // Enough folders to overflow the glass left pane's tree so the
+    // list actually scrolls (Collections sits in its own tab now).
+    for i in 0..24 {
         frames(&root.join(format!("s{i:02}")), &["x.tif"]);
     }
     let (app, state, worker) = open_root(&dir, &root, Some((1200.0, 700.0)));
@@ -1994,7 +2000,7 @@ fn a_folder_found_above_moves_no_mark_across_the_rows() {
         .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
             position: slint::LogicalPosition::new(at.x + 40.0, at.y + 10.0),
             delta_x: 0.0,
-            delta_y: -21.0,
+            delta_y: -24.0,
         });
     crate::testing::settle(&app);
     assert!(line(&app, &above).is_some(), "s04 in sight");

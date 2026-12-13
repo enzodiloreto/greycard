@@ -568,15 +568,31 @@ fn the_header_keeps_its_words_beside_the_slider_at_1366() {
             Some(p) if l.ends_with(" px") => format!("{}\u{b7} N px", &l[..p]),
             _ => l.to_string(),
         };
-        // The header's top row's words, right of the left pane: each
-        // as `sized` names it, its words, its left, and its width.
-        let header_texts = |app: &App| -> Vec<(String, String, f32, f32)> {
+        // The header's top row's words, inside the grid sheet below the
+        // floating glass top bar: each as `sized` names it, its words,
+        // its left, and its width.
+        let sheet_bounds = |app: &App| -> (f32, f32, f32) {
             crate::testing::settle(app);
-            let sheet = app.window().size().to_logical(1.0).width - app.get_grid_w();
+            let sheet = ElementHandle::find_by_element_id(app, "GridSheet::grid-sheet")
+                .next()
+                .expect("grid-sheet");
+            let count = ElementHandle::find_by_element_id(app, "GridSheet::count-line")
+                .next()
+                .expect("count-line");
+            (
+                sheet.absolute_position().x,
+                sheet.absolute_position().x + sheet.size().width,
+                count.absolute_position().y,
+            )
+        };
+        let header_texts = |app: &App| -> Vec<(String, String, f32, f32)> {
+            let (sheet_left, sheet_right, header_y) = sheet_bounds(app);
             ElementHandle::find_by_element_type_name(app, "Text")
                 .filter(|e| {
                     let p = e.absolute_position();
-                    p.y < 40.0 && p.x >= sheet - 0.5
+                    (p.y - header_y).abs() < 20.0
+                        && p.x >= sheet_left - 0.5
+                        && p.x <= sheet_right + 0.5
                 })
                 .filter_map(|e| {
                     e.accessible_label().map(|l| {
@@ -641,7 +657,7 @@ fn the_header_keeps_its_words_beside_the_slider_at_1366() {
             };
             at_1366(&app);
             let narrow = header_texts(&app);
-            let sheet = 1366.0 - app.get_grid_w();
+            let (sheet_left, sheet_right, _) = sheet_bounds(&app);
             for (label, ..) in &wide {
                 let Some((_, words, x, w)) = narrow.iter().find(|(l, ..)| l == label).cloned()
                 else {
@@ -649,8 +665,8 @@ fn the_header_keeps_its_words_beside_the_slider_at_1366() {
                 };
                 // Inside the header, right of the left pane.
                 assert!(
-                    x >= sheet - 0.5 && x + w <= 1366.0 + 0.5,
-                    "{lang} at {left}: {words:?} at {x}+{w}, the header {sheet}..1366"
+                    x >= sheet_left - 0.5 && x + w <= sheet_right + 0.5,
+                    "{lang} at {left}: {words:?} at {x}+{w}, the header {sheet_left}..{sheet_right}"
                 );
                 // Not cut: as wide as the same words with room to spare.
                 let whole = natural(&app, &words);

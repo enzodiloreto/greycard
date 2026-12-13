@@ -436,6 +436,7 @@ export component GridSheet inherits Rectangle {
                         font-size: Theme.font-md;
                         font-weight: Theme.weight-medium;
                         vertical-alignment: center;
+                        min-width: 0px;
                         overflow: elide;
                         // Cut short, the whole line at the pointer.
                         chosen-ta := TouchArea {
@@ -460,11 +461,13 @@ export component GridSheet inherits Rectangle {
                     PanelButton {
                         text: @tr("Open folder...");
                         icon: @image-url("../icons/glass/folder.svg");
+                        min-width: self.preferred-width;
                         clicked => { root.focus-keys(); root.open-folder(); }
                     }
                     PanelButton {
                         text: @tr("Import...");
                         icon: @image-url("../icons/glass/plus.svg");
+                        min-width: self.preferred-width;
                         clicked => { root.focus-keys(); root.import-asked(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -485,6 +488,7 @@ export component GridSheet inherits Rectangle {
                         color: Theme.text-secondary;
                         font-size: Theme.font-xs;
                         vertical-alignment: center;
+                        min-width: 0px;
                         overflow: elide;
                         TouchArea {
                             clicked => { root.sync-retry(); }
@@ -495,6 +499,7 @@ export component GridSheet inherits Rectangle {
                         color: Theme.text-secondary;
                         font-size: Theme.font-xs;
                         vertical-alignment: center;
+                        min-width: 0px;
                         overflow: elide;
                     }
                     if root.queue-view: queue-run-button := PanelButton {
@@ -573,6 +578,7 @@ export component GridSheet inherits Rectangle {
                         text: root.reject-count == 0 ? @tr("Rejects")
                             : @tr("{n} reject" | "{n} rejects" % root.reject-count);
                         icon: @image-url("../icons/folder-open.svg");
+                        min-width: self.preferred-width;
                         clicked => {
                             root.focus-keys();
                             rejects-menu.show({ x: 0, y: self.height });
@@ -626,6 +632,7 @@ export component GridSheet inherits Rectangle {
                     lightbox-button := PanelButton {
                         text: @tr("Lightbox");
                         icon: @image-url("../icons/glass/lightbox.svg");
+                        min-width: self.preferred-width;
                         clicked => { root.focus-keys(); root.lightbox-asked(); }
                     }
                     // The bar put away: its Sort button here instead,
@@ -1017,6 +1024,7 @@ export component GridSheet inherits Rectangle {
                         font-size: Theme.font-xs;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                        min-width: 0px;
                         overflow: elide;
                         // Cut short, the whole name at the pointer.
                         NameTip {
@@ -1476,6 +1484,7 @@ export component GridSheet inherits Rectangle {
                         font-size: Theme.font-sm;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                        min-width: 0px;
                         overflow: elide;
                     }
                     bar-size := SizeSlider {

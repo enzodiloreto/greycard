@@ -375,14 +375,15 @@ fn a_tile_is_marked_while_its_picture_is_behind_its_edit_and_where_it_failed() {
     assert!((grid.brightness(2) - camera2).abs() < 1.0, "the camera's");
     let failed = grid.tip_over(UNMADE, 0);
     assert!(!failed.is_empty() && failed != waiting, "{failed:?}");
-    // The grid draws the same marks on its cells.
+    // The grid draws the same marks on its cells (the floating strip
+    // hides while the grid is open).
     grid.app.set_grid_open(true);
     crate::testing::settle(&grid.app);
-    assert_eq!(grid.count(UNMADE), 2, "the strip's and the grid's");
-    let tips: Vec<String> = (0..2).map(|nth| grid.tip_over(UNMADE, nth)).collect();
-    assert!(
-        tips.contains(&failed),
-        "the grid's cell has the tip too: {tips:?}"
+    assert_eq!(grid.count(UNMADE), 1, "the grid's cell");
+    assert_eq!(
+        grid.tip_over(UNMADE, 0),
+        failed,
+        "the grid's cell has the tip too"
     );
     grid.end();
 }

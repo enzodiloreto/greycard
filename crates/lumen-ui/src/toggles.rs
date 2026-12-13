@@ -62,7 +62,7 @@ const SWITCH: f32 = 34.0;
 const GAP: f32 = 8.0;
 const ROW_X: f32 = 20.0;
 const ROW_Y: f32 = 10.0;
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = 30.0;
 
 const LONG: &str = "Traiter un JPEG à côté de son raw comme une image distincte";
 
