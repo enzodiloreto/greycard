@@ -29,7 +29,7 @@ fn gpu_reduce_matches_cpu_box_average() {
                 f32_rgb.extend_from_slice(&[r.to_f32(), g.to_f32(), b.to_f32()]);
             }
         }
-        let tex = ctx.viewport_texture(w, h);
+        let tex = ctx.viewport_texture(w, h).unwrap();
         ctx.queue().write_texture(
             lumen_gpu::wgpu::TexelCopyTextureInfo {
                 texture: &tex,

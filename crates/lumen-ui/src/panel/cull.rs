@@ -23,8 +23,7 @@ use crate::panel::viewport::{sync_display, zoom_label};
 use crate::render::{self, View};
 use crate::worker::Worker;
 use crate::{
-    App, CompareTile, FacetChip, FacetRow, FilterChip, STATE, Shared, State, cull, filter,
-    placeholder,
+    App, CompareTile, FilterChip, FilterState, STATE, Shared, State, cull, filter, placeholder,
 };
 
 // The status line's words for a picture and its zoom, in the library
@@ -105,21 +104,62 @@ pub(crate) struct Cull {
     /// file's frame. By cell, not by row, so a filter that moves the
     /// rows does not move the set. Gone with the note.
     pub(crate) set: Option<Vec<usize>>,
+    /// The frame kept on the left of two, and the one beside it, while
+    /// one is kept (`keep_pair`, which alone sets it). Never with a
+    /// `set`.
+    pub(crate) pair: Option<Pair>,
+}
+
+/// Two frames compared with one of them kept: by cell, not by row, so a
+/// filter that moves the rows moves neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pair {
+    /// On the left, where it stays while the arrows go by.
+    pub(crate) kept: usize,
+    /// On the right: the frame the arrows move, and the open one but
+    /// while a click has opened the kept one where it is.
+    pub(crate) beside: usize,
 }
 
 impl Cull {
     /// The browser rows the view shows, in tile order: a versions
-    /// compare's own cells where they are listed, else the run of
-    /// `compare` rows from the anchor. `shown` is the browser's rows.
-    /// The one place the compare's rows are made.
+    /// compare's own cells where they are listed, a kept frame and the
+    /// one beside it, else the run of `compare` rows from the anchor.
+    /// `shown` is the browser's rows. The one place the compare's rows
+    /// are made.
     pub(crate) fn rows(&self, shown: &[usize]) -> Vec<usize> {
-        match &self.set {
-            Some(set) => set
+        let listed = |cells: &[usize]| {
+            cells
                 .iter()
                 .filter_map(|c| shown.binary_search(c).ok())
-                .collect(),
-            None => cull::compare_rows(self.anchor, self.compare, shown.len()),
+                .collect()
+        };
+        match (&self.set, self.pair) {
+            (Some(set), _) => listed(set),
+            (None, Some(pair)) => listed(&[pair.kept, pair.beside]),
+            (None, None) => cull::compare_rows(self.anchor, self.compare, shown.len()),
         }
+    }
+
+    /// The pair kept, or none, with the window's pin lit to match. The
+    /// status line's word for a kept frame goes with it.
+    pub(crate) fn keep_pair(&mut self, app: &App, pair: Option<Pair>) {
+        if self.pair.is_some() {
+            self.note = None;
+        }
+        self.pair = pair;
+        app.set_frame_kept(pair.is_some());
+    }
+
+    /// The pair as the frame open now, `current`, makes it: the frame
+    /// beside is the open one, which a pick waiting on its sidecar is
+    /// before the view is placed on it, but while the kept one is open.
+    fn pair_at(&self, current: Option<usize>) -> Option<Pair> {
+        let pair = self.pair?;
+        Some(Pair {
+            beside: current.filter(|&c| c != pair.kept).unwrap_or(pair.beside),
+            ..pair
+        })
     }
 
     /// The frames held whole at 1:1, in the order they are asked for:
@@ -237,6 +277,7 @@ impl Cull {
             versions_of: None,
             stack_of: None,
             set: None,
+            pair: None,
         }
     }
 }
@@ -263,6 +304,10 @@ pub(crate) fn enter_cull(st: &mut State, app: &App, compare: usize) {
     put_tools_down(st, app);
     // Cull draws no develop: the Original's kept pictures go.
     crate::panel::original::forget(st);
+    // The view goes off with it, and lets its renderer go.
+    crate::panel::beside::off(st, app);
+    crate::panel::beside::left_frame(st);
+    crate::panel::beside::let_picture_go(st, app);
     app.set_original_on(false);
     if st.current.is_some() {
         let outgoing = read_edit(app, &st.develop.edit, st.develop.target);
@@ -276,6 +321,7 @@ pub(crate) fn enter_cull(st: &mut State, app: &App, compare: usize) {
     st.develop.save_timer.stop();
     st.develop.debounce.stop();
     crate::panel::mask::held_let_go(st);
+    crate::panel::edit::hold_dropped(app);
     st.develop.peek = None;
     st.develop.status_kept = None;
     st.develop.view_kept = None;
@@ -358,6 +404,7 @@ pub(crate) fn leave_cull(st: &mut State, app: &App, worker: &Worker, with: Optio
     // The camera's picture is kept until the develop lands; only the
     // one frame's is needed for that.
     cull.compare = 1;
+    cull.keep_pair(app, None);
     let dropped = cull.cache.keep_full(&[c]);
     cull.let_go(dropped);
     cull.full_asked.retain(|f| *f == c);
@@ -758,7 +805,26 @@ pub(crate) fn cull_select(st: &mut State, app: &App, cell: usize) {
     show_frame_tags(st, app);
     let count = st.views.shown.len();
     if let Some(cull) = st.culling.cull.as_mut() {
-        cull.forward = was.is_none_or(|w| cell >= w);
+        // A step of the frame beside a kept one is from the one that
+        // stood there, not from the kept one.
+        let from = cull.pair.map(|p| p.beside).or(was);
+        if cull.pair.is_none_or(|p| p.kept != cell) {
+            cull.forward = from.is_none_or(|w| cell >= w);
+        }
+        // A kept frame is let go with its row, under a filter; the one
+        // beside it gives way to the nearest shown.
+        if let Some(pair) = cull.pair_at(Some(cell)) {
+            let shown = &st.views.shown;
+            let beside = if shown.binary_search(&pair.beside).is_ok() {
+                Some(pair.beside)
+            } else {
+                cull::nearest_beside(shown, pair.beside, pair.kept).map(|r| shown[r])
+            };
+            let pair = beside
+                .filter(|_| shown.binary_search(&pair.kept).is_ok())
+                .map(|beside| Pair { beside, ..pair });
+            cull.keep_pair(app, pair);
+        }
         // A versions compare holds while the focus is one of its cells,
         // wherever they stand in the list; off them it is no longer the
         // file's compare, and the view is placed again as V's views are,
@@ -767,7 +833,7 @@ pub(crate) fn cull_select(st: &mut State, app: &App, cell: usize) {
         if in_set == Some(false) {
             cull.leave_versions(app);
         }
-        if in_set != Some(true) {
+        if in_set != Some(true) && cull.pair.is_none() {
             cull.anchor = cull::anchor_for(cull.anchor, row, cull.compare, count);
         }
         cull.switched = Some(std::time::Instant::now());
@@ -793,6 +859,133 @@ pub(crate) fn cull_select(st: &mut State, app: &App, cell: usize) {
     app.window().request_redraw();
 }
 
+/// C and the pin in Cull: the open frame kept on the left of two, the
+/// frame beside it open in its place, or the one kept let go, and the
+/// compare back to frames that stand together. The frame beside is the
+/// other of two compared already, else the next one shown, else the one
+/// before. Nothing with no other frame shown. A versions or a stack's
+/// compare is ended, as V ends it.
+pub(crate) fn keep_or_let_go(st: &mut State, app: &App, worker: &Worker) {
+    let Some(c) = st.current else {
+        return;
+    };
+    let Some(row) = row_of(st, c) else {
+        return;
+    };
+    let count = st.views.shown.len();
+    let Some(cull) = st.culling.cull.as_mut() else {
+        return;
+    };
+    if cull.pair.is_some() {
+        cull.keep_pair(app, None);
+        cull.anchor = cull::anchor_for(cull.anchor, row, cull.compare, count);
+        cull_refresh(st);
+        app.window().request_redraw();
+        return;
+    }
+    let rows = cull.rows(&st.views.shown);
+    let other = rows
+        .iter()
+        .position(|&r| r == row)
+        .and_then(|at| {
+            rows.get(at + 1)
+                .or(if rows.len() == 2 { rows.first() } else { None })
+        })
+        .copied()
+        .filter(|&r| r != row)
+        .or_else(|| cull::nearest_beside(&st.views.shown, c, c));
+    let Some(other) = other else {
+        return;
+    };
+    cull.leave_versions(app);
+    let beside = st.views.shown[other];
+    cull.keep_pair(app, Some(Pair { kept: c, beside }));
+    if cull.compare != 2 {
+        cull.compare = 2;
+        app.set_compare(2);
+        app.set_compare_text("2".into());
+        // The tiles are another size: fitted afresh.
+        st.develop.zoom = 0.0;
+        st.develop.image_size = (0, 0);
+    }
+    crate::panel::browser::open_row(st, app, worker, other as i32, false);
+}
+
+/// The up and the down arrow with a frame kept. Down (`on` false) swaps
+/// the two; up keeps the one beside and brings in the next frame shown
+/// after it, or, at the last, the one kept before, as down does.
+pub(crate) fn move_kept(st: &mut State, app: &App, worker: &Worker, on: bool) {
+    let Some(pair) = st
+        .culling
+        .cull
+        .as_ref()
+        .and_then(|cull| cull.pair_at(st.current))
+    else {
+        return;
+    };
+    let Some(at) = row_of(st, pair.beside) else {
+        return;
+    };
+    let beside = match st.views.shown.get(at + 1) {
+        Some(&next) if on => next,
+        _ => pair.kept,
+    };
+    let Some(row) = row_of(st, beside) else {
+        return;
+    };
+    if let Some(cull) = st.culling.cull.as_mut() {
+        let kept = pair.beside;
+        cull.keep_pair(app, Some(Pair { kept, beside }));
+    }
+    crate::panel::browser::open_row(st, app, worker, row as i32, false);
+}
+
+/// The row an open asked for at `row` goes to: its own, but when the
+/// open frame has just left the list, and the nearest to it is the kept
+/// one, the row nearest the frame that stood beside that.
+pub(crate) fn row_to_open(st: &State, row: usize) -> usize {
+    let gone = st.current.is_none_or(|c| row_of(st, c).is_none());
+    st.culling
+        .cull
+        .as_ref()
+        .and_then(|cull| cull.pair)
+        .filter(|p| gone && st.views.shown.get(row) == Some(&p.kept))
+        .and_then(|p| cull::nearest_beside(&st.views.shown, p.beside, p.kept))
+        .unwrap_or(row)
+}
+
+/// Whether the open frame is the one kept in Cull: a click opened it to
+/// be rated where it is.
+pub(crate) fn kept_is_open(st: &State) -> bool {
+    let pair = st.culling.cull.as_ref().and_then(|cull| cull.pair);
+    pair.is_some_and(|p| Some(p.kept) == st.current)
+}
+
+/// The row Home or End goes to, `row`, but the next one in where a kept
+/// frame stands at that end.
+pub(crate) fn end_beside(st: &State, row: i32) -> i32 {
+    let Some(pair) = st.culling.cull.as_ref().and_then(|cull| cull.pair) else {
+        return row;
+    };
+    let shown = &st.views.shown;
+    match usize::try_from(row) {
+        Ok(r) if shown.get(r) == Some(&pair.kept) => {
+            cull::nearest_beside(shown, pair.kept, pair.kept).map_or(row, |r| r as i32)
+        }
+        _ => row,
+    }
+}
+
+/// The row a step `by` lands on and whether it moves, with a frame kept
+/// in Cull: the frame beside it steps, past the kept one, also while the
+/// kept one is the open one. None with none kept.
+pub(crate) fn step_kept(st: &State, by: i32) -> Option<(usize, bool)> {
+    let pair = st.culling.cull.as_ref()?.pair_at(st.current)?;
+    let from = row_of(st, pair.beside)?;
+    let to = cull::step_beside(&st.views.shown, from, by.into(), pair.kept);
+    Some((to, to != from))
+}
+
 /// The decodes wanted now, in order: the compared frames first, then
 /// the window about the selection outward, the way the arrow went
 /// first; a full-size copy of the frame at 1:1 before any of them.
@@ -809,6 +1002,12 @@ pub(crate) fn cull_refresh(st: &mut State) {
     let Some(cull) = st.culling.cull.as_mut() else {
         return;
     };
+    // With a frame kept the arrows go on from the one beside it, also
+    // while the kept one is open.
+    let row = cull
+        .pair
+        .and_then(|p| cull::row_of_shown(&st.views.shown, p.beside))
+        .unwrap_or(row);
     let rows = cull.rows(&st.views.shown);
     let whole = cull.whole(c, &st.views.shown);
     let mut order: Vec<usize> = rows.clone();
@@ -847,6 +1046,10 @@ pub(crate) fn cull_refresh(st: &mut State) {
         .into_iter()
         .flatten()
         .filter(|&r| r < st.views.shown.len())
+        .map(|r| match cull.pair {
+            Some(p) => cull::step_beside(&st.views.shown, row, r as i64 - row as i64, p.kept),
+            None => r,
+        })
         .map(|r| st.views.shown[r])
         .collect();
     let mut wants = Vec::new();
@@ -1564,6 +1767,7 @@ pub(crate) fn tile_view(
         pixel: scale,
         blocks: how.blocks,
         center: (center.0 * scale, center.1 * scale),
+        on_grid: true,
         matrix: geometry.matrix(),
         plane: geometry.plane_size(tw, th),
         frame_origin: frame.origin,
@@ -2215,6 +2419,7 @@ fn draw_cull(st: &mut State, app: &App, state: &Rc<Shared>) {
             )
             .into(),
             on: file == c,
+            kept: cull.pair.is_some_and(|p| p.kept == file),
             rating: meta.rating.min(meta::STARS) as i32,
             flag: meta.flag.code(),
             label: meta.label.code(),
@@ -2309,6 +2514,15 @@ fn draw_cull(st: &mut State, app: &App, state: &Rc<Shared>) {
     }
     // The status: what is on screen and how, or why not yet.
     if !holding {
+        // The kept frame is named after the open one's words.
+        let kept = cull.pair.map(|p| {
+            let cell = &st.cells[p.kept];
+            let name = version_name_of(&st.sidecars, &st.cells, p.kept);
+            tile_name(&st.files[cell.file], cell.version.as_ref(), name.as_deref())
+        });
+        if let Some(name) = kept {
+            cull.note = Some(tr!("{name} kept on the left", name = name));
+        }
         let status = cull_status(cull, c, st.develop.zoom, shown_now, &names);
         if shown_now && let Some(said) = cull.said.take() {
             app.set_status(tr!("{said}; {status}", said = said, status = status).into());
@@ -2705,6 +2919,10 @@ pub(crate) fn ask_rejects(st: &State, app: &App) {
         app.set_status(tr!("a delete is still under way").into());
         return;
     }
+    if st.sheets.moving.is_some() {
+        app.set_status(tr!("a move is still under way").into());
+        return;
+    }
     let n = reject_count(st);
     if n == 0 {
         app.set_status(tr!("no frames are flagged reject").into());
@@ -2730,6 +2948,10 @@ pub(crate) fn ask_rejects(st: &State, app: &App) {
 pub(crate) fn move_rejects(st: &mut State, app: &App, worker: &Worker) {
     if st.sheets.deleting.is_some() {
         app.set_status(tr!("a delete is still under way").into());
+        return;
+    }
+    if st.sheets.moving.is_some() {
+        app.set_status(tr!("a move is still under way").into());
         return;
     }
     // A batch of sidecars still out lands first, or its renames would
@@ -2930,6 +3152,10 @@ pub(crate) fn show_back(st: &State, app: &App) {
 pub(crate) fn move_back(st: &mut State, app: &App, worker: &Worker) {
     if st.sheets.deleting.is_some() {
         app.set_status(tr!("a delete is still under way").into());
+        return;
+    }
+    if st.sheets.moving.is_some() {
+        app.set_status(tr!("a move is still under way").into());
         return;
     }
     let frames = back_frames(st);
@@ -3204,7 +3430,12 @@ pub(crate) fn show_filter(st: &State, app: &App) {
         .iter()
         .enumerate()
         .map(|(n, f)| FilterChip {
-            text: crate::i18n::text(f.name()).into(),
+            text: match f {
+                meta::Flag::None => tr!("Unflagged"),
+                meta::Flag::Pick => tr!("Picked"),
+                meta::Flag::Reject => tr!("Rejected"),
+            }
+            .into(),
             count: counts.flags[n] as i32,
             on: st.views.filter.flags.contains(f),
             out: st.views.filter.not_flags.contains(f),
@@ -3233,42 +3464,62 @@ pub(crate) fn show_filter(st: &State, app: &App) {
     // the filter on the window again at each batch, and lists made
     // again would make every chip and facet row again at each, a facet
     // row scrolled sideways snapping back to its start.
-    keep_rows(app.get_filter_stars(), |m| app.set_filter_stars(m), stars);
-    keep_rows(app.get_filter_flags(), |m| app.set_filter_flags(m), flags);
-    keep_rows(
-        app.get_filter_labels(),
-        |m| app.set_filter_labels(m),
-        labels,
-    );
-    app.set_filter_exact(exact);
-    app.set_filter_shown(counts.shown as i32);
-    app.set_filter_total(counts.total as i32);
-    app.set_filter_on(!st.views.filter.is_empty());
-    // The facets: the EXIF's counted by the index, none until it has
-    // rows for the folder; the keyword's and the kind's counted from
-    // the frames in hand. The note beside them says how the index is
-    // getting on, or why there are none; a row shown disabled (one
-    // kind) is none.
-    let rows = crate::library::facet_rows(st);
-    let note = crate::library::facet_note(st, rows.iter().any(|r| !r.inert));
-    let (long, short) = crate::library::split_facet_rows(&rows);
-    // ISO and the focal length are the CULLING section's ranges over
-    // the folder's values, and chips nowhere.
-    let mut ranges = crate::library::facet_ranges(st).into_iter();
-    app.set_filter_iso_range(ranges.next().unwrap_or_default());
-    app.set_filter_focal_range(ranges.next().unwrap_or_default());
-    keep_facets(app.get_filter_facets(), |m| app.set_filter_facets(m), rows);
-    keep_facets(
-        app.get_filter_facets_long(),
-        |m| app.set_filter_facets_long(m),
-        long,
-    );
-    keep_facets(
-        app.get_filter_facets_short(),
-        |m| app.set_filter_facets_short(m),
-        short,
-    );
-    app.set_filter_facet_note(note.into());
+    let store = app.global::<FilterState>();
+    keep_rows(store.get_stars(), |m| store.set_stars(m), stars);
+    keep_rows(store.get_flags(), |m| store.set_flags(m), flags);
+    keep_rows(store.get_labels(), |m| store.set_labels(m), labels);
+    show_kind(&st.views.filter, &store);
+    store.set_exact(exact);
+    store.set_shown(counts.shown as i32);
+    store.set_total(counts.total as i32);
+    store.set_on(!st.views.filter.is_empty());
+    // The facets, for the Metadata columns, which are all that shows
+    // them: the EXIF's counted by the index, none until it has rows
+    // for the folder; the keyword's and the kind's counted from the
+    // frames in hand. Counted only while a Metadata section is open,
+    // the grid's or the CULLING section's: the count is a pass over
+    // the folder and a query a facet, at every key that rates a frame
+    // and every word of an index pass. Opening a section counts
+    // (`filter_columns::install`). The note beside the tabs says how
+    // the index is getting on, or, with the columns up, why there are
+    // none; a row shown disabled (one kind) is none.
+    let rows = crate::panel::filter_columns::shown(app).then(|| {
+        let rows = crate::library::facet_rows(st);
+        crate::panel::filter_columns::show(st, app, &rows, counts.total);
+        rows.iter().any(|r| !r.inert)
+    });
+    crate::panel::filter_columns::show_in_force(st, app);
+    let note = crate::library::facet_note(st, rows.unwrap_or(true));
+    store.set_facet_note(note.into());
+}
+
+/// The Attribute section's Type menu as the File type chips stand:
+/// its choice, its words, and the formats it offers, each kind this
+/// build reads but a raw.
+fn show_kind(filter: &filter::Filter, store: &FilterState) {
+    let choice = filter.kind_choice();
+    let label = match choice.as_str() {
+        // The Attribute section's Type menu: every file type shown
+        "" => tr!("All"),
+        // The Attribute section's Type menu: every file but a raw shown
+        "!raw" => tr!("Not raw"),
+        // The Attribute section's Type menu: File type chips set in Metadata that it has no name for
+        "mixed" => tr!("Mixed"),
+        kind => filter::facet_chip_text(filter::Facet::Kind, kind),
+    };
+    store.set_kind_current(choice.into());
+    store.set_kind_label(label.into());
+    if store.get_kind_formats().row_count() == 0 {
+        let formats: Vec<crate::MenuOption> = lumen_library::filter::kinds()
+            .into_iter()
+            .filter(|k| *k != lumen_library::filter::RAW)
+            .map(|k| crate::MenuOption {
+                key: k.into(),
+                label: filter::facet_chip_text(filter::Facet::Kind, k).into(),
+            })
+            .collect();
+        store.set_kind_formats(ModelRc::new(VecModel::from(formats)));
+    }
 }
 
 /// `rows` into the window's list `now`, in place when it is one this
@@ -3282,40 +3533,6 @@ fn keep_rows<T: Clone + PartialEq + 'static>(
         Some(model) => sync_rows(model, rows),
         None => set(ModelRc::new(VecModel::from(rows))),
     }
-}
-
-/// [`keep_rows`] for facet rows, each with its chips: a row that is
-/// still the same facet keeps its chips' list and has the chips put
-/// into it in place, so the row is not made again either; the rest of
-/// the row is the new one's.
-fn keep_facets(now: ModelRc<FacetRow>, set: impl FnOnce(ModelRc<FacetRow>), rows: Vec<FacetRow>) {
-    let Some(model) = now.as_any().downcast_ref::<VecModel<FacetRow>>() else {
-        set(ModelRc::new(VecModel::from(rows)));
-        return;
-    };
-    let rows: Vec<FacetRow> = rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let Some(was) = model
-                .row_data(i)
-                .filter(|was| was.name == row.name && was.code == row.code)
-            else {
-                return row;
-            };
-            match was.chips.as_any().downcast_ref::<VecModel<FacetChip>>() {
-                Some(chips) => {
-                    sync_rows(chips, row.chips.iter().collect());
-                    FacetRow {
-                        chips: was.chips,
-                        ..row
-                    }
-                }
-                None => row,
-            }
-        })
-        .collect();
-    sync_rows(model, rows);
 }
 
 /// The browser has nothing left to show and the filter is why, which
@@ -3352,16 +3569,13 @@ fn apply_filter_typed(state: &Rc<Shared>, app: &App) {
 
 /// The filter's text put by a control rather than typed: a range's
 /// terms. The field holds its own text, so it is given the new one;
-/// `settled` as for [`apply_filter_said`].
-fn set_filter_text(state: &Rc<Shared>, app: &App, text: String, settled: bool) {
-    {
-        let mut st = state.borrow_mut();
-        if st.views.filter.text == text {
-            return;
-        }
-        st.views.filter.text = text.clone();
-    }
-    app.set_filter_text(text.into());
+/// `settled` as for [`apply_filter_said`]. Applied whether or not the
+/// text moved: a control that changed the picks alone (a column's All,
+/// a Ctrl+click) leaves the text as it was and still changes what
+/// shows.
+pub(crate) fn set_filter_text(state: &Rc<Shared>, app: &App, text: String, settled: bool) {
+    state.borrow_mut().views.filter.text = text.clone();
+    app.global::<FilterState>().set_text(text.into());
     apply_filter_said(state, app, settled, true);
 }
 
@@ -3411,37 +3625,6 @@ fn apply_filter_said(state: &Rc<Shared>, app: &App, settled: bool, say_errors: b
 pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
     // Culling mode: in and out, the compare view, the browser's
     // filter, and the rejects moved out.
-    {
-        let (state, worker, app_weak) = (state.clone(), worker.clone(), app.as_weak());
-        // C: from Library (not the lightbox, a view of its own) the
-        // Loupe in Cull, since Cull is a mode of the Loupe; in the Loupe
-        // Cull and Develop in turn.
-        app.on_cull_toggled(move || {
-            let Some(app) = app_weak.upgrade() else {
-                return;
-            };
-            let library = app.get_grid_open() && !app.get_lightbox();
-            // In the Loupe's Cull (or the lightbox over it) C leaves,
-            // with a frame or without one.
-            if !library && cull_mode(&state.borrow()) {
-                to_develop(&mut state.borrow_mut(), &app, &worker);
-                return;
-            }
-            if state.borrow().current.is_none() {
-                app.set_status(tr!("nothing to cull: open a folder").into());
-                return;
-            }
-            if library {
-                app.set_grid_open(false);
-            }
-            // A Cull already on under the grid stays as it is: a
-            // compare it holds is not ended.
-            let mut st = state.borrow_mut();
-            if !cull_mode(&st) {
-                to_cull(&mut st, &app, &worker);
-            }
-        });
-    }
     // Develop: Return or Escape in Cull, the CULLING section's Develop,
     // the Loupe's Develop and the Develop button's way from Library.
     {
@@ -3508,6 +3691,11 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             let Some(cull) = st.culling.cull.as_mut() else {
                 return;
             };
+            // Two with a frame kept is two already: the kept one stays.
+            if n == 2 && cull.pair.is_some() {
+                return;
+            }
+            cull.keep_pair(&app, None);
             cull.compare = n;
             cull.anchor = cull::anchor_for(cull.anchor, row, n, count);
             cull.note = None;
@@ -3519,6 +3707,24 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             st.develop.image_size = (0, 0);
             cull_refresh(&mut st);
             app.window().request_redraw();
+        });
+    }
+    // C and the pin: the open frame kept on the left, or let go; and
+    // with one kept, the two arrows that change which it is.
+    {
+        let (state, worker, app_weak) = (state.clone(), worker.clone(), app.as_weak());
+        app.on_keep_asked(move || {
+            if let Some(app) = app_weak.upgrade() {
+                keep_or_let_go(&mut state.borrow_mut(), &app, &worker);
+            }
+        });
+    }
+    {
+        let (state, worker, app_weak) = (state.clone(), worker.clone(), app.as_weak());
+        app.on_kept_moved(move |on| {
+            if let Some(app) = app_weak.upgrade() {
+                move_kept(&mut state.borrow_mut(), &app, &worker, on);
+            }
         });
     }
     // The section's switch: kept in the settings as it is flipped,
@@ -3542,7 +3748,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
     // kept or handed on — so they all end at `apply_filter`.
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_star_picked(move |chip| {
+        app.global::<FilterState>().on_star_picked(move |chip| {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
@@ -3562,47 +3768,49 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
     }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_flag_toggled(move |chip, out| {
-            let Some(app) = app_weak.upgrade() else {
-                return;
-            };
-            let Some(&flag) = meta::Flag::ALL.get(chip.max(0) as usize) else {
-                return;
-            };
-            {
-                let filter = &mut state.borrow_mut().views.filter;
-                if out {
-                    filter.exclude_flag(flag);
-                } else {
-                    filter.toggle_flag(flag);
+        app.global::<FilterState>()
+            .on_flag_toggled(move |chip, out| {
+                let Some(app) = app_weak.upgrade() else {
+                    return;
+                };
+                let Some(&flag) = meta::Flag::ALL.get(chip.max(0) as usize) else {
+                    return;
+                };
+                {
+                    let filter = &mut state.borrow_mut().views.filter;
+                    if out {
+                        filter.exclude_flag(flag);
+                    } else {
+                        filter.toggle_flag(flag);
+                    }
                 }
-            }
-            apply_filter(&state, &app);
-        });
+                apply_filter(&state, &app);
+            });
     }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_label_toggled(move |chip, out| {
-            let Some(app) = app_weak.upgrade() else {
-                return;
-            };
-            let Some(&label) = meta::Label::ALL.get(chip.max(0) as usize) else {
-                return;
-            };
-            {
-                let filter = &mut state.borrow_mut().views.filter;
-                if out {
-                    filter.exclude_label(label);
-                } else {
-                    filter.toggle_label(label);
+        app.global::<FilterState>()
+            .on_label_toggled(move |chip, out| {
+                let Some(app) = app_weak.upgrade() else {
+                    return;
+                };
+                let Some(&label) = meta::Label::ALL.get(chip.max(0) as usize) else {
+                    return;
+                };
+                {
+                    let filter = &mut state.borrow_mut().views.filter;
+                    if out {
+                        filter.exclude_label(label);
+                    } else {
+                        filter.toggle_label(label);
+                    }
                 }
-            }
-            apply_filter(&state, &app);
-        });
+                apply_filter(&state, &app);
+            });
     }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_exact_toggled(move || {
+        app.global::<FilterState>().on_exact_toggled(move || {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
@@ -3616,27 +3824,38 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
     }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_facet_toggled(move |code, value, out| {
+        app.global::<FilterState>()
+            .on_facet_toggled(move |code, value, out| {
+                let Some(app) = app_weak.upgrade() else {
+                    return;
+                };
+                let Some(&facet) = filter::Facet::ALL.get(code.max(0) as usize) else {
+                    return;
+                };
+                {
+                    let filter = &mut state.borrow_mut().views.filter;
+                    if out {
+                        filter.exclude_facet(facet, &value);
+                    } else {
+                        filter.toggle_facet(facet, &value);
+                    }
+                }
+                apply_filter(&state, &app);
+            });
+    }
+    {
+        let (state, app_weak) = (state.clone(), app.as_weak());
+        app.global::<FilterState>().on_kind_picked(move |key| {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
-            let Some(&facet) = filter::Facet::ALL.get(code.max(0) as usize) else {
-                return;
-            };
-            {
-                let filter = &mut state.borrow_mut().views.filter;
-                if out {
-                    filter.exclude_facet(facet, &value);
-                } else {
-                    filter.toggle_facet(facet, &value);
-                }
-            }
+            state.borrow_mut().views.filter.choose_kind(&key);
             apply_filter(&state, &app);
         });
     }
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_text_edited(move |text| {
+        app.global::<FilterState>().on_text_edited(move |text| {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
@@ -3650,42 +3869,9 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             apply_filter_typed(&state, &app);
         });
     }
-    // A range's end moved, or the whole range asked for: the terms it
-    // stands for written into the text, which the field shows, and the
-    // filter applied and logged. The slider asks once a move is done,
-    // on a drag's release or an arrow's, so each ask was meant.
     {
         let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_range_moved(move |code, end, low, high| {
-            let Some(app) = app_weak.upgrade() else {
-                return;
-            };
-            let Some(&facet) = filter::Facet::ALL.get(code.max(0) as usize) else {
-                return;
-            };
-            let text = {
-                let st = state.borrow();
-                filter::with_range(&st.views.filter.text, facet, end == 0, &low, &high)
-            };
-            set_filter_text(&state, &app, text, true);
-        });
-    }
-    {
-        let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_range_reset(move |code| {
-            let Some(app) = app_weak.upgrade() else {
-                return;
-            };
-            let Some(&facet) = filter::Facet::ALL.get(code.max(0) as usize) else {
-                return;
-            };
-            let text = filter::without_range(&state.borrow().views.filter.text, facet);
-            set_filter_text(&state, &app, text, true);
-        });
-    }
-    {
-        let (state, app_weak) = (state.clone(), app.as_weak());
-        app.on_filter_cleared(move || {
+        app.global::<FilterState>().on_cleared(move || {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
@@ -3698,7 +3884,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             }
             // The field holds its own text, so emptying the filter
             // has to empty it too.
-            app.set_filter_text("".into());
+            app.global::<FilterState>().set_text("".into());
             apply_filter(&state, &app);
         });
     }
@@ -3742,7 +3928,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             let app_weak = app.as_weak();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 if let Some(app) = app_weak.upgrade() {
-                    app.set_filter_focus(true);
+                    app.global::<FilterState>().set_focus(true);
                 }
             });
         });

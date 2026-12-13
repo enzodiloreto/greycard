@@ -3,6 +3,34 @@
 What's new in each version, newest first. Each item links to the
 design note behind it.
 
+## 0.27.0
+
+### Interface
+
+- After a lost graphics card puts a run on the processor, a banner in the top bar says so and offers one restart on the GPU
+  ([§917](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/917-the-gpu-offered-again-after-a-loss.md)).
+- A Jobs button in the top bar lists the running exports, imports, merges, backups, downloads, and index passes, with their progress and a Stop (issue 242)
+  ([§913](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/913-the-jobs-list-in-the-top-bar.md)).
+- Focus peaking paints little or nothing on a frame with nothing sharp in it, and its paint holds still as the picture is panned
+  ([§911](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/911-focus-peaking-on-the-pixel-grid-at-a-fixed-level.md)).
+- The picture is drawn on the screen's pixel grid, so 1:1 shows the frame's own pixels and a pan moves by whole pixels
+  ([§911](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/911-focus-peaking-on-the-pixel-grid-at-a-fixed-level.md)).
+- Library, Develop, and Settings are tabs at the foot of the left pane, with Help beside them, in the glass panes
+  ([§924](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/924-merging-upstream-into-the-glass-tree.md)).
+- Metadata has a place of its own, **Info** (**I**), with a card for the frame in hand, in Develop and beside the grid
+  ([§888](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/888-strips-and-a-top-bar-around-the-workspace.md)).
+- The grid, Cull, and Develop each remember which of their sidebars are put away
+  ([§888](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/888-strips-and-a-top-bar-around-the-workspace.md)).
+- **Y** shows the Original beside the edit, side by side or split (**Shift+Y**), at one zoom and pan
+  ([§893](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/893-the-original-beside-the-edit.md)).
+- The Noise section picks Off, Profiled, or Learned at the top and shows only that denoiser's controls
+  ([§891](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/891-the-noise-sections-mode-row.md)).
+- The sheets share one look for their fields, choices, and buttons, with clearer words throughout
+  ([pull request 465](https://github.com/jessolmstead/lumen/pull/465)).
+- **Turn left** and **Turn right**, the frame's own quarter turn, move from the Crop tab to the frame's right-click menu
+  ([§895](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/895-the-frames-turn-in-the-frame-menu.md)).
+- With the brush in hand, **Shift** and the scroll wheel change its feather, as **Shift+[** and **Shift+]** do.
+
 ## 0.26.0
 
 ### Develop
@@ -191,6 +219,104 @@ design note behind it.
 
 ### Develop
 
+- Dragging a slider records one history step, a moment after it is let go, however long it is held still on the way
+  ([§888](https://github.com/jessolmstead/greycard/blob/master/docs/notes/888-one-drag-one-step.md)).
+- The user guide has a reference for the `.gcp` preset format: every section, part, field, default, and range
+  ([§885](https://github.com/jessolmstead/greycard/blob/master/docs/notes/885-the-preset-file-format.md)).
+- A new LENS BLUR section blurs by depth around a chosen focus, with Pick focus and Show focus, on the GPU where there is one
+  ([§875](https://github.com/jessolmstead/greycard/blob/master/docs/notes/875-lens-blur-in-the-develop.md),
+  [§877](https://github.com/jessolmstead/greycard/blob/master/docs/notes/877-lens-blur-on-the-gpu.md)).
+- A new EFFECTS section adds Bloom, Halation, and Diffusion: a lens's glow, a film's red fringe, and a mist filter's veil
+  ([§874](https://github.com/jessolmstead/greycard/blob/master/docs/notes/874-bloom-halation-and-diffusion.md)).
+- On integrated graphics that share the machine's memory, the generative remove keeps to half of it and no longer runs the machine out
+  ([§871](https://github.com/jessolmstead/greycard/blob/master/docs/notes/871-the-generative-remove-on-any-unified-memory.md)).
+- Moving a mask's Opacity no longer switches Show mask off; the mask's other sliders still do (issue 471).
+- In a build with `nikon-he`, a Nikon High Efficiency raw is decoded by the curve its own file states, and about ten times quicker
+  ([§867](https://github.com/jessolmstead/greycard/blob/master/docs/notes/867-nikon-high-efficiency-by-the-streams-own-curve.md)).
+
+### Library
+
+- The Library filter is laid out in sections and columns with a count beside every value, and Alt-click excludes one
+  ([§893](https://github.com/jessolmstead/greycard/blob/master/docs/notes/893-the-library-filter-in-sections-and-columns.md)).
+- In Cull's compare, C or the pin keeps the open frame on the left while the arrows change the frame beside it (issue 507)
+  ([§892](https://github.com/jessolmstead/greycard/blob/master/docs/notes/892-one-frame-kept-in-compare.md)).
+- A number term in the filter takes several values, as in `focal:35,85` or `iso:400,800,1600`, and `!=` for none of them
+  ([§882](https://github.com/jessolmstead/greycard/blob/master/docs/notes/882-several-values-in-a-number-term.md)).
+- Editing, rating, and undo no longer stutter on a network share: a frame's save is written off the window's thread
+  ([§872](https://github.com/jessolmstead/greycard/blob/master/docs/notes/872-a-frames-save-off-the-windows-thread.md)).
+- A JPEG, TIFF, or DNG shows the title, caption, keywords, rating, and label another program saved inside it
+  ([§868](https://github.com/jessolmstead/greycard/blob/master/docs/notes/868-words-read-from-inside-a-picture.md)).
+- Switching between a photo and its versions no longer drops the version's cached pictures mid-settle
+  ([§862](https://github.com/jessolmstead/greycard/blob/master/docs/notes/862-a-frames-key-settled-under-one-lock.md)).
+- Adding a folder that is already in the library scans that folder again at once, a rescan without a new control
+  ([§860](https://github.com/jessolmstead/greycard/blob/master/docs/notes/860-a-folder-walked-on-request-and-a-stuck-share-left-behind.md)).
+- A network share that comes back after a read on it hung is scanned afresh, where it waited for a restart
+  ([§860](https://github.com/jessolmstead/greycard/blob/master/docs/notes/860-a-folder-walked-on-request-and-a-stuck-share-left-behind.md)).
+
+### Camera match
+
+- The camera match reads a Ricoh GR's Image Control, so GR III, IIIx, and IV frames group by style; Standard, Positive Film, and Negative Film so far (issue 377)
+  ([§891](https://github.com/jessolmstead/greycard/blob/master/docs/notes/891-the-ricoh-grs-image-control.md)).
+- Fujifilm DR200, DR400, and D-Range Priority frames are fitted with the lift the editor opens them with; refit looks made from such frames
+  ([§890](https://github.com/jessolmstead/greycard/blob/master/docs/notes/890-camera-match-applies-a-frames-capture-lift.md)).
+- A Fujifilm frame shot with Color, Color Chrome Effect, or Color Chrome FX Blue set no longer counts toward a camera match; fit a Fujifilm look again
+  ([§879](https://github.com/jessolmstead/greycard/blob/master/docs/notes/879-fujifilm-color-settings-are-not-fixed.md)).
+
+### Export
+
+- `greycard export --filter` exports only the frames whose rating, flag, label, name, keywords, or kind pass a filter in the filter bar's syntax (issue 572)
+  ([§884](https://github.com/jessolmstead/greycard/blob/master/docs/notes/884-export-filter-on-the-sidecars-meta.md)).
+- `greycard export --all --version-name NAME` exports the frames that have the version and leaves out the rest, exiting 2 (issue 548)
+  ([§880](https://github.com/jessolmstead/greycard/blob/master/docs/notes/880-all-with-a-version-name-leaves-out-the-rest.md)).
+- `{num}` in an import's or export's Name keeps the camera's file number: `IMG_0042.CR3` becomes `2026-09-24-0042.CR3` (issue 382)
+  ([§876](https://github.com/jessolmstead/greycard/blob/master/docs/notes/876-the-cameras-number-in-a-name.md)).
+- The export queue writes the title, caption, keywords, rating, and label of an `.xmp` beside a frame it had not opened: they were left out (issue 382).
+- Exported JPEG, TIFF, and PNG files now say 300 pixels per inch, where viewers showed their own 72 or 96 (issue 555).
+
+## 0.14.1, 2026-12-12
+
+The first release with a signed Windows installer, with fixes for
+0.14.0 and what was ready beside them. A graphics card out
+of memory no longer fails the develop, and a Mac catches a learned
+denoise that came back wrong. Texture, Clarity, Structure, Heal, and
+frames with many Fills develop quicker. Frames move between folders
+with their sidecars, GoPro `.GPR` raws open, a **Depth** mask selects
+by distance, the Windows installer asks where to install, and the AI
+models can be kept on another drive. Plus many fixes for network
+shares, and a dozen changes from contributors.
+
+### Develop
+
+- On a Mac, a learned denoise whose answer comes back wrong in part of the picture is caught and run again, not shown as blocks of wrong pixels
+  ([§857](https://github.com/jessolmstead/greycard/blob/master/docs/notes/857-an-fp16-denoiser-tile-checked-before-it-is-kept.md)).
+- **Output sharpen** has a **Show mask**, as Sharpen does: red where it acts, clear where the Threshold leaves the picture alone
+  ([§856](https://github.com/jessolmstead/greycard/blob/master/docs/notes/856-the-output-sharpens-mask-in-the-viewport.md)).
+- Focus peaking keeps its paint under a **Show mask**, Sharpen's or an adjustment's, wherever the mask's red is too faint to see: it was wiped across the picture.
+- A graphics card out of memory no longer fails the develop with "the worker panicked" or closes greycard: that picture is
+  developed on the processor, and shown smaller when the card has no room for it
+  (issue 195, [§851](https://github.com/jessolmstead/greycard/blob/master/docs/notes/851-a-card-out-of-memory-steps-down.md)).
+- **Texture**, **Clarity**, and **Structure** run about twice as quick on the graphics card
+  ([pull request 392](https://github.com/jessolmstead/greycard/pull/392),
+  [§850](https://github.com/jessolmstead/greycard/blob/master/docs/notes/850-gpu-local-contrast-specialized-box.md)).
+- A thumbnail or preview of a turned, tilted, or sheared picture shows the crop the export shows; thumbnails of such
+  edits are made again once.
+- One bad pixel no longer spreads into a square under the **Color mixer**, and the profiled denoise
+  no longer leaves a white speck where a deep black overflowed.
+- A **Heal** develops about six times quicker, its blur on every core
+  ([pull request 526](https://github.com/jessolmstead/greycard/pull/526),
+  [§847](https://github.com/jessolmstead/greycard/blob/master/docs/notes/847-the-heal-blur-on-every-core.md)).
+- A frame with many **Fill**s develops quicker, most under a crop: kept fills are served without a copy and looked up faster
+  ([pull request 527](https://github.com/jessolmstead/greycard/pull/527), [pull request 528](https://github.com/jessolmstead/greycard/pull/528),
+  [§848](https://github.com/jessolmstead/greycard/blob/master/docs/notes/848-kept-fills-at-half-precision.md),
+  [§849](https://github.com/jessolmstead/greycard/blob/master/docs/notes/849-kept-fills-looked-up-quicker.md)).
+- A crop dragged on a turned, tilted, or sheared picture follows the pointer and slides along the edge; it stuck or jumped before
+  ([issue 439](https://github.com/jessolmstead/greycard/issues/439)).
+- GoPro `.GPR` raws open, decoded to the same samples as GoPro's own tools
+  ([§846](https://github.com/jessolmstead/greycard/blob/master/docs/notes/846-gopro-gpr-through-a-vc-5-decoder.md)).
+- A Fujifilm X-T100 no longer takes the X100T's lens corrections; several Nikon 1 and early Canon EOS bodies are matched right too
+  ([§845](https://github.com/jessolmstead/greycard/blob/master/docs/notes/845-a-body-is-matched-in-order.md)).
+- **Past the edge** in Crop lets a crop reach past the picture after a turn or a perspective; the uncovered corners export black
+  ([§844](https://github.com/jessolmstead/greycard/blob/master/docs/notes/844-a-crop-past-the-pictures-edge.md)).
 - Texture reaches fur, grass, and other strong fine detail: about twice the lift at +100, with grain lifted no more than before
   ([§841](https://github.com/jessolmstead/greycard/blob/master/docs/notes/841-textures-edge-guard-loosened.md)).
 - A Samsung Galaxy Expert RAW DNG opens at its meant brightness, by its own gain table, where it
@@ -219,6 +345,8 @@ design note behind it.
   Chrome, Classic Neg., Reala Ace, Nostalgic Neg., Forte Chrome, Astia, Dramatic BlockBuster-S, Smoky Color-S,
   Bloom, Backlight-N, Nisebeni — the readings unchanged ([§848](https://github.com/jessolmstead/greycard/blob/master/docs/notes/848-the-eleven-newest-presets-go-by-their.md)).
 - A Black & White picture in the viewport matches its export on a Mac and on Windows under DX12
+- A Black & White picture in the viewport matches its export on a Mac and on Windows under DX12, and
+  lumen starts again where the window is drawn in software (issue 531)
   ([§829](https://github.com/jessolmstead/greycard/blob/master/docs/notes/829-viewport-wide-mean-f16-rounding.md)).
 - Chromatic aberration correction at the edge of clipped highlights matches the reference on a Mac
   and under DX12 ([§830](https://github.com/jessolmstead/greycard/blob/master/docs/notes/830-gpu-ca-green-interpolation-pin.md)).
@@ -236,6 +364,8 @@ design note behind it.
 
 ### Camera match
 
+- **Fit this camera's look** lays each camera JPEG over its frame on every core, about a fifth quicker a frame
+  ([§855](https://github.com/jessolmstead/greycard/blob/master/docs/notes/855-the-camera-matchs-search-on-every-core.md)).
 - A Fujifilm frame shot with Dynamic Range on Auto, where the camera chose 100%, now counts toward a
   camera match ([§832](https://github.com/jessolmstead/greycard/blob/master/docs/notes/832-fujifilm-dr-auto-at-100-is-fixed.md)).
 
@@ -250,9 +380,13 @@ design note behind it.
   carries the title and caption ([issue 498](https://github.com/jessolmstead/greycard/issues/498)).
 - The export's Subfolder refuses a name with `{` or `}` and says tokens go in Name; it made folders
   named `{yyyy}` ([issue 297](https://github.com/jessolmstead/greycard/issues/297)).
+- An export names the lens from the file's own lens specification when the camera wrote no lens name
+  ([§852](https://github.com/jessolmstead/greycard/blob/master/docs/notes/852-lens-model-from-lens-specification.md), [pull request 504](https://github.com/jessolmstead/greycard/pull/504)).
 
 ### Install
 
+- The Windows installer and programs are signed, through SignPath Foundation's certificate for open source
+  ([§732](https://github.com/jessolmstead/greycard/blob/master/docs/notes/732-the-windows-builds-signed-through-signpath.md)).
 - The Windows installer asks where to install greycard, so it can go on another drive
   ([issue 451](https://github.com/jessolmstead/greycard/issues/451)).
 - Choose where the AI models are kept in Settings, Models, and move the downloaded ones there
@@ -260,14 +394,25 @@ design note behind it.
 
 ### Interface
 
+- The status line's word for a finished action, such as a preset applied or a chooser canceled, goes down after four seconds,
+  or at once at an undo, a redo, or a reset ([issue 509](https://github.com/jessolmstead/greycard/issues/509)).
 - The options of a segmented row hold still when the choice changes: the chosen one's bolder label no longer shifts its neighbors
   ([pull request 521](https://github.com/jessolmstead/greycard/pull/521)).
 - **Support greycard** in Settings, About opens the project's Ko-fi page.
 - The keyword suggestions show in Develop: at the foot of the panel the list opened out of view
   ([discussion 59](https://github.com/jessolmstead/greycard/discussions/59)).
+- **V** in Develop turns **Black & White** on and off ([pull request 533](https://github.com/jessolmstead/greycard/pull/533)).
+- An arrow by the file name, or **Shift+I**, folds the frame details and scopes away
+  ([pull request 519](https://github.com/jessolmstead/greycard/pull/519)).
+- **Hide panel arrows until hovered** in Settings draws the panels' arrows only while the pointer is over them
+  ([§854](https://github.com/jessolmstead/greycard/blob/master/docs/notes/854-the-panels-arrows-quiet-by-choice.md)).
 
 ### Library
 
+- A network share that was away when greycard started is rescanned once it is back, and the log says when a scan starts, goes on, or is skipped
+  ([§859](https://github.com/jessolmstead/greycard/blob/master/docs/notes/859-a-share-away-at-the-start-walked-when-it-is-back.md)).
+- Frames move between folders and roots with their sidecars: drag them onto a folder in the tree, or choose **Move to folder...**
+  ([§853](https://github.com/jessolmstead/greycard/blob/master/docs/notes/853-moving-frames-between-folders.md)).
 - Resting the pointer on a picture in the grid or the filmstrip shows its capture data in a tooltip
   ([§842](https://github.com/jessolmstead/greycard/blob/master/docs/notes/842-a-pictures-capture-data-at-the-pointer.md)).
 - The filter bar wraps in a narrow window, so every color label stays in view beside the search field
@@ -292,15 +437,23 @@ design note behind it.
   earliest pictures were moved is no longer refused ([issue 497](https://github.com/jessolmstead/greycard/issues/497)).
 - A Sony A7 V or a7R VI raw names its own lens: every full-frame lens read as a Sigma 24-70mm
   ([issue 455](https://github.com/jessolmstead/greycard/issues/455), [dnglab pull request 1021](https://github.com/dnglab/dnglab/pull/1021)).
+- An import to a network share starts sooner, and Stop ends its look over the destination at once
+  ([issue 538](https://github.com/jessolmstead/greycard/issues/538)).
+- On a Mac, a backup, an import, or a merge to a network share no longer fails at the end of each
+  copy ([issue 510](https://github.com/jessolmstead/greycard/issues/510)).
 
 ### Merge
 
 - A focus stack or panorama made in the Library merges its frames in the order they were taken, not top of the stack first.
 - A focus stack is written as `<first frame>-stack.dng`, with no space in its name, as an HDR's and a
   panorama's are.
+- `greycard stack --dump-weights DIR` writes each level's blend weights as images, to see which frame
+  a focus stack took each area from.
 
 ### Masks
 
+- A Subject, Background, or Sky whose model download is declined is taken back out, not left in the mask masking nothing
+  ([pull request 517](https://github.com/jessolmstead/greycard/pull/517)).
 - A shape's **Invert** tooltip goes away when the pointer leaves after a click
   ([pull request 520](https://github.com/jessolmstead/greycard/pull/520)).
 - With more than 16 masks, the viewport and an export on the processor sharpen by the same 16 as the
@@ -321,6 +474,8 @@ Transform panel, with Stretch and Shear to hold it. HEIC and a camera's
 `.HIF` open, by the system's decoder on a Mac and an installed libheif
 elsewhere. Plus many fixes for slow disks and network shares, a dozen
 of them from contributors.
+- A new mask shows its red until its first slider moves, the red follows **Opacity**, and pointing at a
+  shape's row shows that shape alone ([pull request 516](https://github.com/jessolmstead/greycard/pull/516)).
 
 ### Develop
 

@@ -1019,7 +1019,9 @@ fn a_roots_count_changing_moves_nothing_in_the_left_pane() {
     // Scrolled partway, the pane and the tree's list in it: each holds
     // more than it shows.
     let top = places();
-    wheel(100.0, 300.0, 40.0);
+    // Over All roots, not a list that scrolls itself.
+    let all = held[0].absolute_position();
+    wheel(all.x + 40.0, all.y + 10.0, 40.0);
     let before = places();
     assert!(
         before[0] < top[0] - 10.0,

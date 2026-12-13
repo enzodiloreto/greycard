@@ -107,7 +107,9 @@ pub(crate) fn open_loaded(
         cull.clear_failures();
         cull.anchor = 0;
         // A versions compare is of the last list's cells: not this one's.
+        // Nor is the frame kept.
         cull.leave_versions(app);
+        cull.keep_pair(app, None);
     }
     // Another folder's files, and the pictures kept are keyed by the
     // last one's numbering.
@@ -396,10 +398,10 @@ pub(crate) fn current_moved(st: &mut State) {
 pub(crate) fn open_row(st: &mut State, app: &App, worker: &Worker, row: i32, extend: bool) {
     // The window's rows are the browser's list, which the
     // filter may have shortened; the file is what is opened.
-    let Some(&i) = usize::try_from(row)
+    let row = usize::try_from(row)
         .ok()
-        .and_then(|r| st.views.shown.get(r))
-    else {
+        .map(|r| crate::panel::cull::row_to_open(st, r));
+    let Some((row, i)) = row.and_then(|r| Some((r as i32, *st.views.shown.get(r)?))) else {
         return;
     };
     if st.current != Some(i) {
@@ -532,6 +534,8 @@ fn pick_pending(st: &mut State, app: &App, i: usize, row: i32) {
 pub(crate) fn open_frame(st: &mut State, app: &App, worker: &Worker, i: usize) {
     let row = row_of(st, i).map_or(-1, |r| r as i32);
     crate::panel::merge::left(app);
+    // A slider held as the frame changes was the last frame's.
+    crate::panel::edit::hold_dropped(app);
     // A look previewed from the list was the last frame's.
     crate::panel::look_preview::end(st, app);
     // So was a history row's.
@@ -769,6 +773,7 @@ pub(crate) fn open_frame(st: &mut State, app: &App, worker: &Worker, i: usize) {
     app.set_busy(true);
     show_history(st, app);
     worker.send(open_job(st, i, edit));
+    crate::panel::beside::let_picture_go(st, app);
     // The frames the arrow keys reach from here and beyond, deeper the
     // way the strip is being walked, for the worker to make their bases
     // while it waits on the user.
@@ -798,6 +803,7 @@ pub(crate) fn open_job(st: &mut State, i: usize, edit: Edit) -> Job {
     // Whatever the Original kept of the frame before goes, its texture
     // with it: culling's switches open by here too.
     crate::panel::original::forget(st);
+    crate::panel::beside::left_frame(st);
     let path = st.path_of(i).clone();
     let file = st.file_of(i);
     crate::panel::mask::learned_for(st, &path);

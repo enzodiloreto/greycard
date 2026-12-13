@@ -254,7 +254,10 @@ impl Checks {
             .iter()
             .map(|&s| {
                 if self.offered(s) {
-                    block_lines(s, self.masks.len())
+                    let lines = block_lines(s, self.masks.len());
+                    // A section with parts sits on a card, which keeps
+                    // half a line clear above its rows and below.
+                    lines + usize::from(lines > 1)
                 } else {
                     0
                 }
@@ -269,7 +272,9 @@ impl Checks {
             }
             let col = usize::from(i >= split);
             let state = self.state(i);
+            let card = heights[i] > 1;
             let at = |line: usize, sub: usize, kind: i32| CarryRow {
+                card,
                 col: col as i32,
                 line: line as i32,
                 sub: sub as i32,
@@ -283,6 +288,7 @@ impl Checks {
                     a11y: text(s.title()).into(),
                     key: s.name().into(),
                     state: state.number(),
+                    span: if card { heights[i] as i32 } else { 0 },
                     ..at(line[col], 0, HEADING)
                 },
             ));
@@ -323,6 +329,7 @@ impl Checks {
                 ));
                 line[col] += 1;
             }
+            line[col] += usize::from(card);
         }
         (rows, line[0].max(line[1]) as i32)
     }
@@ -433,7 +440,7 @@ fn split_at(heights: &[usize]) -> usize {
 
 /// lumen-edit's section and part titles, which the sheet shows
 /// through `text`, marked here for the catalog.
-const _MARK_SECTIONS: [&str; 22] = [
+const _MARK_SECTIONS: [&str; 24] = [
     // Sync sheet: a section of the edit
     crate::marked::tr!("Light"),
     crate::marked::tr!("Display curve"),
@@ -453,6 +460,8 @@ const _MARK_SECTIONS: [&str; 22] = [
     crate::marked::tr!("Lens"),
     crate::marked::tr!("Vignette"),
     crate::marked::tr!("Grain"),
+    crate::marked::tr!("Effects"),
+    crate::marked::tr!("Lens blur"),
     crate::marked::tr!("Demosaic"),
     crate::marked::tr!("Camera profile"),
     crate::marked::tr!("Crop"),
@@ -460,7 +469,7 @@ const _MARK_SECTIONS: [&str; 22] = [
 ];
 
 /// The parts' titles, each once.
-const _MARK_PARTS: [&str; 43] = [
+const _MARK_PARTS: [&str; 46] = [
     crate::marked::tr!("Exposure"),
     crate::marked::tr!("Contrast"),
     crate::marked::tr!("Highlights"),
@@ -508,6 +517,10 @@ const _MARK_PARTS: [&str; 43] = [
     // Sync sheet: the grain's kind
     crate::marked::tr!("Type"),
     crate::marked::tr!("Structure"),
+    // Sync sheet: the effects' parts
+    crate::marked::tr!("Bloom"),
+    crate::marked::tr!("Halation"),
+    crate::marked::tr!("Diffusion"),
 ];
 
 #[cfg(test)]

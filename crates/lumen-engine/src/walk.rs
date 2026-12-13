@@ -81,7 +81,9 @@ pub enum Place {
 /// (`FrameKept::on_gpu`) for the samples' log and the tests to say.
 pub fn base_on_device(steps: &Steps, places: &[Place]) -> bool {
     steps.steps.iter().zip(places).any(|(s, p)| {
-        *p == Place::Gpu && matches!(s, Step::Op(stage) if stage.in_memory_on_device())
+        *p == Place::Gpu
+            && matches!(s, Step::Op(stage)
+                if stage.in_memory_on_device() && !matches!(stage, Stage::LensBlur(_)))
     })
 }
 
@@ -204,6 +206,29 @@ pub struct Meta {
     /// picture ([`Models::stepped_down`]): carried with it, so an export
     /// that starts past the retouch still knows.
     pub stepped_down: bool,
+    /// The depth the stages that read it were given, carried with the
+    /// picture, so a walk that starts past them still knows what it was
+    /// made with: none where no stage read it.
+    pub depth: Option<DepthRead>,
+}
+
+/// What a stage that reads the frame's depth was given.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DepthRead {
+    /// The map ([`crate::stages::DepthRef`]).
+    Given(crate::stages::DepthRef),
+    /// None: the stage drew without it.
+    Without,
+}
+
+impl DepthRead {
+    /// What a stage given `depth` read.
+    pub fn of(depth: Option<&crate::stages::DepthRef>) -> Self {
+        match depth {
+            Some(d) => Self::Given(d.clone()),
+            None => Self::Without,
+        }
+    }
 }
 
 impl Meta {
@@ -225,6 +250,7 @@ impl Meta {
             eight_bit: false,
             own_curve: None,
             stepped_down: false,
+            depth: None,
         }
     }
 
@@ -785,6 +811,10 @@ pub struct Kept {
     /// The dehaze's reduced copy on the device's picture, with the
     /// steps to the picture it was read off.
     haze: Option<(Vec<Step>, Arc<dehaze::Reduced>)>,
+    /// What the lens blur's prepare made on the device, with the very
+    /// picture it was made from: a viewport's Amount drag blurs again
+    /// from it.
+    blurred: Option<crate::lens_blur::Prepared>,
     /// The refined masks' picture, with the steps to the picture it
     /// was tapped from.
     mask_picture: Option<(Vec<Step>, Arc<lumen_render::refine::MaskPicture>)>,
@@ -1130,6 +1160,7 @@ impl Kept {
         self.sharpen = None;
         self.uploaded = None;
         self.haze = None;
+        self.blurred = None;
         self.points = points;
         Some(self.points.len() - 1)
     }
@@ -1153,6 +1184,9 @@ impl Kept {
         if self.uploaded.as_ref().is_some_and(|(from, _)| !held(from)) {
             self.uploaded = None;
             self.haze = None;
+        }
+        if self.blurred.as_ref().is_some_and(|b| !b.held_by(&held)) {
+            self.blurred = None;
         }
     }
 
@@ -1183,6 +1217,16 @@ impl Kept {
         self.points.retain(|p| !matches!(p.buf, KeptBuf::Device(_)));
         self.uploaded = None;
         self.haze = None;
+        self.blurred = None;
+    }
+
+    /// The picture on screen rests ([`lumen_gpu::Context::at_rest`]):
+    /// the lens blur's planes, kept through a drag, go where `ctx` keeps
+    /// none at rest (off a discrete card).
+    pub fn at_rest(&mut self, ctx: &lumen_gpu::Context) {
+        if !ctx.keeps_lens_blur_planes() {
+            self.blurred = None;
+        }
     }
 
     /// What a frame left behind keeps: the learned pair, the base, and
@@ -1662,8 +1706,13 @@ fn walk_held(
         steps = steps.without_learned();
         stood_in = Some(why);
     }
+    // Whether the card has already been tried again for want of room.
+    let mut retried = false;
     loop {
-        match attempt(&steps, &mut plan, input, kept, models, gpu, hold, &stood_in) {
+        let tried = attempt(
+            &steps, &mut plan, input, kept, models, gpu, hold, &stood_in, retried,
+        );
+        match tried {
             Ok(mut out) => {
                 let mut walked = out.walked;
                 if let Some(job) = out.planes.take() {
@@ -1710,6 +1759,31 @@ fn walk_held(
                 plan = replan(&steps, &plan);
                 steps = steps.without_learned();
                 stood_in = Some(why);
+            }
+            // The attempt's pictures on the card are gone with it; what
+            // the walk and the ops keep there goes too, before the
+            // second try.
+            Err(Retry::Again(short)) => {
+                retried = true;
+                // The lens blur's planes held when the card ran short:
+                // none kept at that size for a while, or a drag would
+                // make them and run short again on every frame.
+                if let (Some(b), Some(ctx)) = (&kept.blurred, gpu.as_ref()) {
+                    let (w, h) = b.size();
+                    let wait = ctx.lens_blur_planes_dropped(w, h);
+                    log::info!(
+                        "the lens blur's planes let go to fit; none kept for a {w}x{h} picture \
+                         for {} s",
+                        wait.as_secs()
+                    );
+                }
+                kept.forget_device();
+                let freed = gpu.as_ref().map_or(0, |ctx| ctx.free());
+                log::info!(
+                    "{short}; the walk's pictures on the card let go, and the ops' kept working \
+                     sets ({} MB), the card tried once more",
+                    freed / 1_000_000
+                );
             }
             Err(Retry::Cpu { from, keep_context }) => {
                 if !keep_context && let Some(ctx) = gpu.take() {
@@ -1867,7 +1941,58 @@ enum Retry {
         from: (usize, usize),
         keep_context: bool,
     },
+    /// The card had no room for a run's work, the first time in this
+    /// walk: what the walk keeps on it is let go and the walk made again
+    /// as planned. What ran short, for the log.
+    Again(String),
     Stop(Stopped),
+}
+
+/// The size of the picture `buf` holds.
+fn buf_size(buf: &Buf) -> (usize, usize) {
+    match buf {
+        Buf::Mosaic(p) | Buf::Camera { prepared: p, .. } | Buf::CameraPair { prepared: p, .. } => {
+            (p.width, p.height)
+        }
+        Buf::Pair { model, .. } => (model.width, model.height),
+        Buf::Working(image) => (image.width, image.height),
+        Buf::Device(image) => (image.width() as usize, image.height() as usize),
+        Buf::Texture(t) => (t.width() as usize, t.height() as usize),
+    }
+}
+
+/// The card had no room for the `name`'s work on a `w` by `h` picture.
+/// The first time in a walk, the walk is made again once what it keeps
+/// on the card is let go: [`Retry::Again`]. The second, the context is
+/// told, so a picture as large goes to the CPU for a while without
+/// asking the card, and the caller runs this work there: `None`. The
+/// lens blur's prepare needs several times any other op's room, so its
+/// shortage is its own (`lens_blur`): its lens blur alone goes to the
+/// CPU for the while, and the other ops keep the card.
+fn short_of_memory(
+    name: &str,
+    e: &lumen_gpu::Error,
+    (w, h): (usize, usize),
+    ctx: &lumen_gpu::Context,
+    retried: bool,
+    lens_blur: bool,
+) -> Option<Retry> {
+    if !retried {
+        return Some(Retry::Again(format!(
+            "the GPU's {name}: no room on the card for a {w}x{h} picture ({e})"
+        )));
+    }
+    let (wait, what) = if lens_blur {
+        (ctx.lens_blur_short_of_memory(w, h), "its lens blur")
+    } else {
+        (ctx.short_of_memory(w, h), "a picture as large")
+    };
+    log::warn!(
+        "the GPU's {name}: no room on the card for a {w}x{h} picture, after letting go of what \
+         it kept ({e}); this on the CPU, and {what} there for {} s",
+        wait.as_secs()
+    );
+    None
 }
 
 fn failed(e: impl std::fmt::Display) -> Retry {
@@ -1943,7 +2068,11 @@ fn start(
             places,
         ));
     }
+    // A fresh start: the lens blur's planes, and the picture they hold,
+    // are no later point's, and would sit on the card through the walk
+    // to the base.
     kept.points.clear();
+    kept.blurred = None;
     let (buf, meta) = match input {
         Input::Raw(frame) => (
             // Made by the prepare, which reads the frame itself.
@@ -1964,6 +2093,7 @@ fn start(
                 eight_bit: false,
                 own_curve: frame.own_curve(),
                 stepped_down: false,
+                depth: None,
             },
         ),
         Input::Picture { image, meta } => (
@@ -1984,6 +2114,7 @@ fn start(
                 eight_bit: meta.bits == 8,
                 own_curve: None,
                 stepped_down: false,
+                depth: None,
             },
         ),
     };
@@ -2013,6 +2144,7 @@ fn attempt(
     gpu: &mut Option<lumen_gpu::Context>,
     hold: &dyn Hold,
     stood_in: &Option<NoLearned>,
+    retried: bool,
 ) -> Result<Out, Retry> {
     let (begin, mut st, from, mut places) = start(steps, plan, input, kept, models)?;
     // Said afresh on every walk: the stand-in's list is the one an
@@ -2206,8 +2338,10 @@ fn attempt(
                             | Stage::Denoise(_)
                             | Stage::Lens(_)
                             | Stage::Defringe(_)
+                            | Stage::LensBlur(_)
                     )
                 );
+                let size = buf_size(&st.buf);
                 let run = device_run(
                     steps,
                     i..end,
@@ -2217,6 +2351,7 @@ fn attempt(
                     &mut places,
                     &mut walked,
                     hold,
+                    retried,
                 );
                 match run {
                     Ok(()) => i = end,
@@ -2226,23 +2361,38 @@ fn attempt(
                     Err(lumen_gpu::Error::GaveWay) => {
                         return Err(Retry::Stop(Stopped::GaveWay(steps_name(steps, i))));
                     }
-                    // The CA, the demosaic, the denoise, the lens, and the
-                    // defringe
-                    // read a picture still in hand: their run again on
-                    // the CPU is the stage itself.
+                    // The CA, the demosaic, the denoise, the lens, the
+                    // defringe, and the lens blur read a picture still in
+                    // hand: their run again on the CPU is the stage
+                    // itself.
                     Err(e) if inline => {
                         let Step::Op(stage) = step else {
                             unreachable!()
                         };
                         // The demosaic's working set is made for its
                         // run and is the largest of any op's, and the
-                        // denoise's, the defringe's, and the X-Trans
-                        // CA's are made for their runs too.
+                        // denoise's, the defringe's, the lens blur's, and
+                        // the X-Trans CA's are made for their runs too.
                         let own = matches!(
                             stage,
-                            Stage::Demosaic(..) | Stage::Denoise(_) | Stage::Defringe(_)
+                            Stage::Demosaic(..)
+                                | Stage::Denoise(_)
+                                | Stage::Defringe(_)
+                                | Stage::LensBlur(_)
                         ) || (matches!(stage, Stage::Ca(_)) && on_xtrans(&st));
-                        device_failed(stage.name(), e, own, hold, gpu, kept, &mut plan[i..]);
+                        // Short of room: tried once more, else this
+                        // stage on the CPU and the context kept.
+                        if matches!(e, lumen_gpu::Error::OutOfMemory { .. }) {
+                            let lens_blur = matches!(stage, Stage::LensBlur(_));
+                            if let Some(retry) =
+                                short_of_memory(stage.name(), &e, size, ctx, retried, lens_blur)
+                            {
+                                return Err(retry);
+                            }
+                            ctx.release();
+                        } else {
+                            device_failed(stage.name(), e, own, hold, gpu, kept, &mut plan[i..]);
+                        }
                         places.push(Place::Cpu);
                         let started = Instant::now();
                         cpu_op(stage, input, &mut st, models, &mut walked, hold, None)?;
@@ -2251,8 +2401,21 @@ fn attempt(
                             .push((stage.name(), started.elapsed().as_secs_f64()));
                         i += 1;
                     }
+                    // Short of room: tried once more, else the run on
+                    // the CPU and the context kept.
+                    Err(e @ lumen_gpu::Error::OutOfMemory { .. }) => {
+                        let name = steps_name(steps, i);
+                        if let Some(retry) = short_of_memory(name, &e, size, ctx, retried, false) {
+                            return Err(retry);
+                        }
+                        ctx.release();
+                        return Err(Retry::Cpu {
+                            from: (i, end),
+                            keep_context: true,
+                        });
+                    }
                     Err(lumen_gpu::Error::Unsupported(why)) => {
-                        log::info!("the {} on the CPU: {why}", steps_name(steps, i));
+                        on_the_cpu(steps_name(steps, i), &why);
                         ctx.release();
                         return Err(Retry::Cpu {
                             from: (i, end),
@@ -2358,6 +2521,8 @@ fn run_end(steps: &Steps, plan: &[Place], i: usize) -> usize {
     }
     // The CA, the demosaic, the denoise, the lens, and the defringe run
     // on pictures in memory, one at a time.
+    // The CA, the demosaic, the denoise, the lens, the defringe, and
+    // the lens blur run on pictures in memory, one at a time.
     if matches!(
         steps.steps[i],
         Step::Op(
@@ -2366,6 +2531,7 @@ fn run_end(steps: &Steps, plan: &[Place], i: usize) -> usize {
                 | Stage::Denoise(_)
                 | Stage::Lens(_)
                 | Stage::Defringe(_)
+                | Stage::LensBlur(_)
         )
     ) {
         return end;
@@ -2379,6 +2545,7 @@ fn run_end(steps: &Steps, plan: &[Place], i: usize) -> usize {
                 | Stage::Denoise(_)
                 | Stage::Lens(_)
                 | Stage::Defringe(_)
+                | Stage::LensBlur(_)
                 | Stage::Finish(_),
             ) => {
                 break;
@@ -2567,6 +2734,17 @@ impl<'a> Lent<'a> {
     }
 }
 
+/// Say the `name` declined the device for `why` and runs on the CPU: at
+/// debug where the card's shortage declined it, which was said once as
+/// the card ran short, so a drag does not say it every frame.
+fn on_the_cpu(name: &str, why: &str) {
+    if lumen_gpu::declined_for_room(why) {
+        log::debug!("the {name} on the CPU: {why}");
+    } else {
+        log::info!("the {name} on the CPU: {why}");
+    }
+}
+
 /// What a device's failure in the stage `name` leaves the walk. A
 /// decline is the stage's and costs nothing. A card too small for a
 /// working set made for the run (`own`) says so with an error of its
@@ -2585,7 +2763,14 @@ fn device_failed(
 ) {
     match e {
         lumen_gpu::Error::Unsupported(why) => {
-            log::info!("the {name} on the CPU: {why}");
+            on_the_cpu(name, &why);
+        }
+        // A card short of room keeps its context whatever the stage.
+        e @ lumen_gpu::Error::OutOfMemory { .. } => {
+            log::warn!("the GPU's {name}: {e}; the CPU's for this frame");
+            if let Some(ctx) = gpu.as_ref() {
+                ctx.release();
+            }
         }
         e @ lumen_gpu::Error::Gpu { .. } if own => {
             log::warn!("the GPU's {name}: {e}; the CPU's for this frame");
@@ -2630,7 +2815,7 @@ fn plain_for_pair(
                 return Ok(rgb);
             }
             Err(lumen_gpu::Error::Unsupported(why)) => {
-                log::info!("the learned pair's plain demosaic on the CPU: {why}");
+                on_the_cpu("learned pair's plain demosaic", &why);
             }
             Err(e) => lent.failed = Some(e),
         }
@@ -3007,6 +3192,22 @@ fn cpu_op(
             });
             st.buf = Buf::Working(Arc::new(image));
         }
+        Stage::LensBlur(stage) => {
+            // Reads the depth it was given; without it the picture is
+            // left as it is, and what it was made with says so.
+            let image = working(&mut st.buf);
+            let blurred = crate::lens_blur::apply(&image, stage, st.meta.clip_level);
+            st.buf = Buf::Working(blurred.map_or(image, Arc::new));
+            st.meta.depth = Some(DepthRead::of(stage.depth.as_ref()));
+        }
+        Stage::Effects(options) => {
+            // The sharpen's guide, where there is one, is left as it
+            // was: the spread light is smooth at the sharpen's scale,
+            // and what is flat there is the scene's.
+            let mut image = owned(working(&mut st.buf));
+            lumen_core::develop::effects::effects(&mut image, options);
+            st.buf = Buf::Working(Arc::new(image));
+        }
         Stage::Sharpen(options, Delta::Only) => {
             // The picture as it was; the delta of what the sharpen
             // would have done, for the masks' Sharpen.
@@ -3037,6 +3238,15 @@ fn cpu_op(
             st.buf = Buf::Working(Arc::new(image));
         }
         Stage::Finish(_) => unreachable!("the finish is the caller's"),
+        // Reads the depth it was given and leaves the picture as it is.
+        #[cfg(any(test, feature = "testing"))]
+        Stage::DepthProbe(depth) => {
+            debug_assert!(
+                matches!(st.buf, Buf::Working(_)),
+                "the depth's stages read a picture in memory"
+            );
+            st.meta.depth = Some(DepthRead::of(depth.as_ref()));
+        }
     }
     Ok(())
 }
@@ -3065,9 +3275,10 @@ fn lens_in_camera(
 /// picture between, a run ending at the shader writing its texture and
 /// one ending at the CPU's finish read back in full floats. The
 /// viewport's sharpen asks `hold` between its submissions whether to
-/// give way inside it.
+/// give way inside it. `retried`: the card is tried again for want of
+/// room, and the run keeps nothing more on it.
 // The steps and the run, the device, what the walk carries and keeps,
-// and the hold.
+// the hold, and whether the card is tried again.
 #[allow(clippy::too_many_arguments)]
 fn device_run(
     steps: &Steps,
@@ -3078,6 +3289,7 @@ fn device_run(
     places: &mut Vec<Place>,
     walked: &mut Walked,
     hold: &dyn Hold,
+    retried: bool,
 ) -> lumen_gpu::Result<()> {
     match &steps.steps[i] {
         Step::Op(Stage::Ca(options)) => {
@@ -3327,6 +3539,41 @@ fn device_run(
             places.push(Place::Gpu);
             return Ok(());
         }
+        Step::Op(Stage::LensBlur(stage)) => {
+            let started = Instant::now();
+            let Buf::Working(input) = &st.buf else {
+                return Err(lumen_gpu::Error::Unsupported(
+                    "a lens blur of a picture not in memory".into(),
+                ));
+            };
+            // The viewport's walk keeps what the focus made for an
+            // Amount drag (off a discrete card only until the picture
+            // rests, [`Kept::at_rest`]); an export's keeps nothing on the
+            // device, nor a walk made again for want of room, whose
+            // later ops would run short again for the planes it kept,
+            // nor one at a size whose planes lately had to go to fit.
+            let viewport = steps
+                .steps
+                .iter()
+                .any(|s| matches!(s, Step::Op(Stage::Finish(crate::stages::Finish::Shader))));
+            let keeps =
+                viewport && !retried && ctx.may_keep_lens_blur_planes(input.width, input.height);
+            if !keeps {
+                kept.blurred = None;
+            }
+            let held = keeps.then_some(&mut kept.blurred);
+            let blurred =
+                crate::lens_blur::apply_on_device(ctx, input, stage, st.meta.clip_level, held)?;
+            if let Some(image) = blurred {
+                st.buf = Buf::Working(Arc::new(image));
+            }
+            st.meta.depth = Some(DepthRead::of(stage.depth.as_ref()));
+            walked
+                .seconds
+                .push(("lens blur", started.elapsed().as_secs_f64()));
+            places.push(Place::Gpu);
+            return Ok(());
+        }
         _ => {}
     }
     let shader = matches!(
@@ -3387,7 +3634,9 @@ fn device_run(
     {
         began = Some((picture.clone(), image.clone()));
     }
-    let texture = shader.then(|| ctx.viewport_texture(image.width(), image.height()));
+    let texture = shader
+        .then(|| ctx.viewport_texture(image.width(), image.height()))
+        .transpose()?;
     // Once the texture is written there is no picture to keep.
     let mut written = None;
     let run_started = Instant::now();
@@ -3467,6 +3716,19 @@ fn device_run(
                 }
                 places.push(Place::Gpu);
             }
+            Step::Op(Stage::Effects(options)) => {
+                match texture.as_ref().filter(|_| j == last) {
+                    Some(out) => {
+                        ctx.effects_to_viewport(&image, options, out)?;
+                        written = Some(out.clone());
+                    }
+                    None => {
+                        image = Arc::new(ctx.effects(&image, options)?);
+                        unchanged = None;
+                    }
+                }
+                places.push(Place::Gpu);
+            }
             Step::Op(Stage::Sharpen(options, delta)) if texture.is_none() && download => {
                 let (radius, clip) = (st.meta.radius, st.meta.clip_level);
                 let guide = match st.taps.sharpen_guide.take() {
@@ -3502,7 +3764,7 @@ fn device_run(
             Step::Op(stage @ Stage::Sharpen(options, delta)) => {
                 let out = match &texture {
                     Some(out) => out.clone(),
-                    None => ctx.viewport_texture(image.width(), image.height()),
+                    None => ctx.viewport_texture(image.width(), image.height())?,
                 };
                 let (radius, clip) = (st.meta.radius, st.meta.clip_level);
                 let guide = match st.taps.sharpen_guide.take() {
@@ -4687,6 +4949,116 @@ mod tests {
         assert!(picture(&failed).data == picture(&cpu).data);
     }
 
+    /// A count of the errors that reach the device's uncaptured
+    /// handler, whose default panics.
+    fn uncaptured(ctx: &lumen_gpu::Context) -> Arc<std::sync::atomic::AtomicUsize> {
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+        ctx.device().on_uncaptured_error(Arc::new(move |e| {
+            eprintln!("uncaptured: {e}");
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        count
+    }
+
+    /// A card out of memory short of losing the device (issue 195): the
+    /// walk the viewport waits on lets go of what the card keeps and
+    /// tries once more, then finishes on the CPU with the reference's
+    /// picture, the device kept. The same size again does not ask the
+    /// card, and a smaller frame is the card's.
+    #[test]
+    fn a_card_out_of_memory_steps_down_to_the_cpu_and_keeps_the_device() {
+        let Some(mut gpu) = device() else {
+            return;
+        };
+        let count = uncaptured(gpu.as_ref().unwrap());
+        let (w, h) = (640, 480);
+        let large = Input::Raw(frame_of(w, h, [1.0, 1.0]));
+        let e = edit();
+        let purpose = Purpose::Export(Box::default());
+        let go = |input: &Input, gpu: &mut Option<lumen_gpu::Context>| {
+            let steps = stages::stages(&e, &purpose, &input.facts(0), None);
+            let plan = plan(&steps, &purpose, gpu.is_some());
+            assert_eq!(plan.contains(&Place::Gpu), gpu.is_some());
+            walk(
+                &steps,
+                &plan,
+                input,
+                &mut Kept::new(),
+                &mut NoModels,
+                gpu,
+                &NoHold,
+            )
+            .expect("the develop goes on")
+        };
+        let reference = go(&large, &mut None);
+        gpu.as_ref().unwrap().fail_memory_from(Some((w * h) as u64));
+        // The shortage's while is wall clock: held, so a slow develop
+        // between the asks does not outlast it.
+        gpu.as_ref().unwrap().hold_shortage();
+
+        let short = go(&large, &mut gpu);
+        assert!(gpu.is_some(), "the device is kept");
+        assert!(short.places.iter().all(|p| *p == Place::Cpu));
+        assert!(picture(&short).data == picture(&reference).data);
+        let ctx = gpu.as_ref().unwrap();
+        assert_eq!(ctx.memory_failures(), 2, "the card is tried once more");
+        assert!(!ctx.is_lost());
+
+        let again = go(&large, &mut gpu);
+        assert!(picture(&again).data == picture(&reference).data);
+        let ctx = gpu.as_ref().unwrap();
+        assert_eq!(
+            ctx.memory_failures(),
+            2,
+            "the same size does not ask the card"
+        );
+
+        let small = go(&Input::Raw(frame_of(w / 2, h / 2, [1.0, 1.0])), &mut gpu);
+        assert!(
+            small.places.contains(&Place::Gpu),
+            "a smaller frame is the card's"
+        );
+        assert_eq!(gpu.as_ref().unwrap().memory_failures(), 2);
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// The viewport's walk, which ends at the shader's texture, steps
+    /// down the same way: the texture itself is made in a scope.
+    #[test]
+    fn the_viewport_s_walk_out_of_memory_finishes_on_the_cpu() {
+        let Some(mut gpu) = device() else {
+            return;
+        };
+        let count = uncaptured(gpu.as_ref().unwrap());
+        let input = Input::Raw(frame_of(640, 480, [1.0, 1.0]));
+        let mut e = edit();
+        e.lens.defringe = false;
+        let steps = stages::stages(&e, &Purpose::Viewport, &input.facts(0), None);
+        let on_device = plan(&steps, &Purpose::Viewport, true);
+        let mut kept = Kept::new();
+        gpu.as_ref().unwrap().fail_memory_from(Some(640 * 480));
+        let walked = walk(
+            &steps,
+            &on_device,
+            &input,
+            &mut kept,
+            &mut NoModels,
+            &mut gpu,
+            &NoHold,
+        )
+        .expect("the develop goes on");
+        assert!(gpu.is_some(), "the device is kept");
+        // The finish is the shader's still; every op before it the CPU's.
+        let ops = steps.steps.iter().zip(&walked.places);
+        for (step, place) in ops.filter(|(s, _)| !matches!(s, Step::Op(Stage::Finish(_)))) {
+            assert_eq!(*place, Place::Cpu, "{step:?}");
+        }
+        assert!(matches!(walked.buf, Buf::Working(_)));
+        assert_eq!(gpu.as_ref().unwrap().memory_failures(), 2);
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
     /// A base whose denoise alone ran on the device ran there, as one
     /// whose CA, demosaic, or lens did; one whose only stage there was
     /// past the base, or none, did not.
@@ -5057,6 +5429,466 @@ mod tests {
             );
             assert!(worst <= 1e-4, "{worst:.3e}");
         }
+    }
+
+    /// The effects run on a device: in an export, before the sharpen
+    /// and as the run's last op, its picture within rounding of the
+    /// same walk with the device's ops on the CPU; and in the viewport,
+    /// where with no sharpen after them they write its texture.
+    #[test]
+    fn the_effects_run_on_a_device_and_match_the_cpu() {
+        let Some(mut gpu) = device() else {
+            return;
+        };
+        let input = Input::Raw(frame());
+        for sharpen in [true, false] {
+            let mut e = edit();
+            e.lens.defringe = false;
+            e.sharpen.enabled = sharpen;
+            e.effects.bloom.amount = 0.6;
+            e.effects.bloom.threshold = 0.1;
+            e.effects.halation.amount = 0.5;
+            e.effects.diffusion.amount = 0.3;
+            let purpose = Purpose::Export(Box::default());
+            let steps = stages::stages(&e, &purpose, &input.facts(0), None);
+            let at = steps
+                .steps
+                .iter()
+                .position(|s| matches!(s, Step::Op(Stage::Effects(_))))
+                .expect("the effects are a step");
+            let lent = plan(&steps, &purpose, true);
+            assert_eq!(lent[at], Place::Gpu);
+            let mut go = |plan: &[Place]| {
+                walk(
+                    &steps,
+                    plan,
+                    &input,
+                    &mut Kept::new(),
+                    &mut NoModels,
+                    &mut gpu,
+                    &NoHold,
+                )
+                .expect("the export walks")
+            };
+            let walked = go(&lent);
+            assert_eq!(walked.places[at], Place::Gpu, "sharpen {sharpen}");
+            let device = picture(&walked);
+            let mut cpu_plan = lent.clone();
+            for (s, p) in steps.steps.iter().zip(&mut cpu_plan) {
+                if matches!(
+                    s,
+                    Step::Op(
+                        Stage::LocalContrast(_)
+                            | Stage::Dehaze(_)
+                            | Stage::Effects(_)
+                            | Stage::Sharpen(..)
+                    )
+                ) {
+                    *p = Place::Cpu;
+                }
+            }
+            let cpu = picture(&go(&cpu_plan));
+            let mut moved = 0f32;
+            for (a, b) in cpu.data.iter().zip(&device.data) {
+                let r = (a - b).abs() / a.abs().max(1e-2);
+                assert!(
+                    r <= 1e-3,
+                    "sharpen {sharpen}: {a} on the CPU, {b} on the device"
+                );
+                moved = moved.max(r);
+            }
+            println!("sharpen {sharpen}: {moved:.3e} relative at worst");
+
+            let viewport = stages::stages(&e, &Purpose::Viewport, &input.facts(0), None);
+            let at = viewport
+                .steps
+                .iter()
+                .position(|s| matches!(s, Step::Op(Stage::Effects(_))))
+                .unwrap();
+            let vplan = plan(&viewport, &Purpose::Viewport, true);
+            let walked = walk(
+                &viewport,
+                &vplan,
+                &input,
+                &mut Kept::new(),
+                &mut NoModels,
+                &mut gpu,
+                &NoHold,
+            )
+            .expect("the viewport walks");
+            assert_eq!(walked.places[at], Place::Gpu);
+            assert!(matches!(walked.buf, Buf::Texture(_)));
+        }
+    }
+
+    /// A depth step at the model's size: the left half at the near
+    /// plane, the right half five times as far.
+    fn step_depth() -> crate::stages::DepthRef {
+        let (w, h) = (24, 16);
+        crate::stages::DepthRef {
+            key: 5,
+            map: Arc::new(lumen_ai::Mask::new(
+                w,
+                h,
+                (0..w * h)
+                    .map(|i| if i % w < w / 2 { 1.0 } else { 0.2 })
+                    .collect(),
+            )),
+            af: None,
+        }
+    }
+
+    /// An edit with the lens blur on at `amount` (0 to 100), focused on
+    /// `focus`.
+    fn blurring(amount: f32, focus: f32) -> Edit {
+        let mut e = Edit::default();
+        e.lens_blur.enabled = true;
+        e.lens_blur.amount = amount / 100.0;
+        e.lens_blur.focus = Some(focus);
+        e.lens_blur.boost = 0.5;
+        e
+    }
+
+    /// A bound on a walk's picture with the lens blur on the device
+    /// against the walk's with it on the CPU: within 1e-3 of the peak on
+    /// the mean absolute difference, 2e-2 at the 99.9th percentile. The
+    /// op itself is held tighter by its twin's tests (`greycard-gpu`'s
+    /// `tests/lens_blur.rs`); this asks only that the walk hands it the
+    /// same picture and settings.
+    fn within_the_twins_bound(what: &str, cpu: &WorkingImage, device: &WorkingImage) {
+        assert_eq!((cpu.width, cpu.height), (device.width, device.height));
+        let peak = cpu.data.iter().fold(1e-6f32, |m, v| m.max(v.abs()));
+        let mut d: Vec<f32> = cpu
+            .data
+            .iter()
+            .zip(&device.data)
+            .map(|(a, b)| (a - b).abs())
+            .collect();
+        let mean = d.iter().map(|&v| v as f64).sum::<f64>() / d.len() as f64;
+        d.sort_by(f32::total_cmp);
+        let p999 = d[((d.len() as f64 * 0.999) as usize).min(d.len() - 1)];
+        println!("{what}: mean {mean:.2e}, 99.9th {p999:.2e} of a peak {peak:.3}");
+        assert!(mean <= 1e-3 * peak as f64, "{what}: mean {mean:.3e}");
+        assert!(p999 <= 2e-2 * peak, "{what}: 99.9th {p999:.3e}");
+    }
+
+    /// The lens blur runs on a device: in an export, its blurred picture
+    /// and the export's picture are the same walk's with the lens blur on
+    /// the CPU within the twin's bound, and nothing of it stays on the
+    /// device; in the viewport, a move of the Amount blurs again from
+    /// the planes the focus made, the very ones, to the picture a fresh
+    /// walk at that Amount draws, and a move of the focus makes them
+    /// again.
+    #[test]
+    fn the_lens_blur_runs_on_a_device_and_matches_the_cpu() {
+        let Some(mut gpu) = device() else {
+            return;
+        };
+        let input = Input::Raw(frame_of(480, 320, [1.0, 1.0]));
+        let map = step_depth();
+        let purpose = Purpose::Export(Box::default());
+        let mut steps = stages::stages(&blurring(100.0, 1.0), &purpose, &input.facts(0), None);
+        steps.given_depth(Some(&map));
+        let at = steps
+            .steps
+            .iter()
+            .position(|s| matches!(s, Step::Op(Stage::LensBlur(_))))
+            .expect("the lens blur is a step");
+        let lent = plan(&steps, &purpose, true);
+        assert_eq!(lent[at], Place::Gpu);
+        let mut go = |plan: &[Place]| {
+            let mut kept = Kept::new();
+            let walked = walk(
+                &steps,
+                plan,
+                &input,
+                &mut kept,
+                &mut NoModels,
+                &mut gpu,
+                &NoHold,
+            )
+            .expect("the export walks");
+            (walked, kept)
+        };
+        let (walked, kept) = go(&lent);
+        assert_eq!(walked.places[at], Place::Gpu);
+        assert!(
+            kept.blurred.is_none(),
+            "an export keeps nothing on the device"
+        );
+        let device_blurred = kept.picture(Keep::Blurred).expect("kept").clone();
+        let mut cpu_plan = lent.clone();
+        cpu_plan[at] = Place::Cpu;
+        let (cpu_walked, cpu_kept) = go(&cpu_plan);
+        assert_eq!(cpu_walked.places[at], Place::Cpu);
+        let cpu_blurred = cpu_kept.picture(Keep::Blurred).expect("kept").clone();
+        let patched = cpu_kept.picture(Keep::Patched).expect("kept").clone();
+        assert!(
+            cpu_blurred.data != patched.data,
+            "the blur moved the picture"
+        );
+        within_the_twins_bound("blurred", &cpu_blurred, &device_blurred);
+        within_the_twins_bound("exported", &picture(&cpu_walked), &picture(&walked));
+
+        // The viewport: an Amount drag from the planes kept.
+        let viewport = |e: &Edit, kept: &mut Kept, gpu: &mut Option<lumen_gpu::Context>| {
+            let mut steps = stages::stages(e, &Purpose::Viewport, &input.facts(0), None);
+            steps.given_depth(Some(&map));
+            let plan = plan(&steps, &Purpose::Viewport, true);
+            let at = steps
+                .steps
+                .iter()
+                .position(|s| matches!(s, Step::Op(Stage::LensBlur(_))))
+                .unwrap();
+            assert_eq!(plan[at], Place::Gpu);
+            let walked = walk(&steps, &plan, &input, kept, &mut NoModels, gpu, &NoHold)
+                .expect("the viewport walks");
+            assert_eq!(walked.places[at], Place::Gpu);
+            walked.from
+        };
+        let ctx = gpu.as_ref().unwrap();
+        assert_eq!(
+            ctx.keeps_lens_blur_planes(),
+            ctx.device().adapter_info().device_type == lumen_gpu::wgpu::DeviceType::DiscreteGpu,
+            "a discrete card keeps the planes at rest, another not"
+        );
+        // As an integrated or unified card: kept through the drag, let
+        // go at rest.
+        ctx.keep_lens_blur_planes(false);
+        let planes = |kept: &Kept| kept.blurred.as_ref().map(|b| b.planes_ptr());
+        let mut kept = Kept::new();
+        viewport(&blurring(100.0, 1.0), &mut kept, &mut gpu);
+        let first = planes(&kept).expect("the viewport keeps the planes");
+        let from = viewport(&blurring(60.0, 1.0), &mut kept, &mut gpu);
+        assert_eq!(from, Some(Keep::Patched));
+        assert_eq!(
+            planes(&kept),
+            Some(first),
+            "an Amount move keeps the planes"
+        );
+        let dragged = kept.picture(Keep::Blurred).unwrap().clone();
+        let mut fresh = Kept::new();
+        viewport(&blurring(60.0, 1.0), &mut fresh, &mut gpu);
+        assert!(
+            fresh.picture(Keep::Blurred).unwrap().data == dragged.data,
+            "the drag's picture is a fresh walk's"
+        );
+        viewport(&blurring(60.0, 0.5), &mut kept, &mut gpu);
+        assert_ne!(planes(&kept), Some(first), "a focus move makes them again");
+        kept.at_rest(gpu.as_ref().unwrap());
+        assert!(
+            kept.blurred.is_none(),
+            "off a discrete card, let go at rest"
+        );
+        // As a discrete card: kept at rest too.
+        gpu.as_ref().unwrap().keep_lens_blur_planes(true);
+        viewport(&blurring(60.0, 1.0), &mut kept, &mut gpu);
+        assert!(kept.picture(Keep::Blurred).unwrap().data == dragged.data);
+        let held = planes(&kept).expect("kept");
+        kept.at_rest(gpu.as_ref().unwrap());
+        assert_eq!(
+            planes(&kept),
+            Some(held),
+            "a discrete card keeps them at rest"
+        );
+
+        // Out of memory with the planes kept: an Amount move's blur
+        // from them runs short once, the walk lets them go and is made
+        // again, and that walk blurs on the card from planes made
+        // afresh and keeps none, so the ops after it have the room.
+        viewport(&blurring(100.0, 1.0), &mut kept, &mut gpu);
+        assert_eq!(planes(&kept), Some(held), "a cache hit");
+        let ctx = gpu.as_ref().unwrap();
+        let failures = ctx.memory_failures();
+        // However slow the walks, the planes' shortage outlasts them.
+        ctx.hold_shortage();
+        ctx.fail_memory_next(1);
+        viewport(&blurring(60.0, 1.0), &mut kept, &mut gpu);
+        let ctx = gpu.as_ref().unwrap();
+        assert_eq!(
+            ctx.memory_failures(),
+            failures + 1,
+            "the blur ran short once"
+        );
+        assert_eq!(
+            ctx.memory_failed_last(),
+            Some("the lens blur"),
+            "what ran short was the blur from the kept planes"
+        );
+        assert!(kept.blurred.is_none(), "a walk made again keeps no planes");
+        assert!(kept.picture(Keep::Blurred).unwrap().data == dragged.data);
+        // Planes let go to fit are not kept at that size for a while: the
+        // next walk with the blur to run makes them for itself alone, and
+        // runs nothing short.
+        viewport(&blurring(70.0, 1.0), &mut kept, &mut gpu);
+        assert!(kept.blurred.is_none(), "none kept at that size");
+        assert_eq!(gpu.as_ref().unwrap().memory_failures(), failures + 1);
+        kept.forget_device();
+        assert!(kept.blurred.is_none());
+    }
+
+    /// An edit upstream of the base, the focus the same: the walk
+    /// starts afresh and lets go of the planes kept at once, before the
+    /// base is made (a walk given way at its first stage holds none),
+    /// and the lens blur prepares again from the new picture, to a fresh
+    /// walk's picture.
+    #[test]
+    fn an_upstream_edit_lets_the_lens_blurs_planes_go_and_prepares_again() {
+        let Some(mut gpu) = device() else {
+            return;
+        };
+        let input = Input::Raw(frame_of(240, 160, [1.0, 1.0]));
+        let map = step_depth();
+        let viewport =
+            |e: &Edit, kept: &mut Kept, gpu: &mut Option<lumen_gpu::Context>, hold: &dyn Hold| {
+                let mut steps = stages::stages(e, &Purpose::Viewport, &input.facts(0), None);
+                steps.given_depth(Some(&map));
+                let plan = plan(&steps, &Purpose::Viewport, true);
+                walk(&steps, &plan, &input, kept, &mut NoModels, gpu, hold)
+            };
+        let mut kept = Kept::new();
+        viewport(&blurring(100.0, 1.0), &mut kept, &mut gpu, &NoHold).expect("walks");
+        // Held here so the planes made next cannot take their address.
+        let old = kept.blurred.clone().expect("the planes kept");
+        // The white balance, ahead of the base (the exposure is the
+        // finish's, after the lens blur, and runs nothing of it again).
+        let mut warmer = blurring(100.0, 1.0);
+        warmer.white_balance = lumen_edit::WhiteBalance::Custom {
+            temperature: 3500.0,
+            tint: 10.0,
+        };
+
+        struct First;
+        impl Hold for First {
+            fn give_way(&self, _next: &Stage) -> bool {
+                true
+            }
+        }
+        let stopped = viewport(&warmer, &mut kept, &mut gpu, &First);
+        assert!(matches!(stopped, Err(Stopped::GaveWay(_))), "given way");
+        assert!(kept.points.is_empty(), "a fresh start");
+        assert!(kept.blurred.is_none(), "the planes let go at the start");
+
+        viewport(&warmer, &mut kept, &mut gpu, &NoHold).expect("walks");
+        let new = kept.blurred.as_ref().expect("the planes kept");
+        assert_ne!(new.planes_ptr(), old.planes_ptr(), "prepared again");
+        let mut fresh = Kept::new();
+        viewport(&warmer, &mut fresh, &mut gpu, &NoHold).expect("walks");
+        assert!(
+            kept.picture(Keep::Blurred).unwrap().data == fresh.picture(Keep::Blurred).unwrap().data,
+            "the blur is the new picture's"
+        );
+    }
+
+    /// A card with no room for the lens blur steps down as every op does
+    /// (§851): the walk lets go of what it keeps there and tries once
+    /// more, then blurs on the CPU to the reference's picture with the
+    /// device kept; the same size again does not ask the card for its
+    /// lens blur, a smaller frame is the card's again, and the other ops
+    /// keep the card at the large size: the shortage is the lens blur's.
+    #[test]
+    fn a_card_out_of_memory_for_the_lens_blur_steps_down_to_the_cpu() {
+        let Some(mut gpu) = device() else {
+            return;
+        };
+        let count = uncaptured(gpu.as_ref().unwrap());
+        let map = step_depth();
+        let purpose = Purpose::Export(Box::default());
+        let go = |input: &Input, gpu: &mut Option<lumen_gpu::Context>, device: bool| {
+            let mut steps = stages::stages(&blurring(100.0, 1.0), &purpose, &input.facts(0), None);
+            steps.given_depth(Some(&map));
+            // The lens blur alone on the card: the rest asks it nothing.
+            let plan: Vec<Place> = steps
+                .steps
+                .iter()
+                .map(|s| match s {
+                    Step::Op(Stage::LensBlur(_)) if device => Place::Gpu,
+                    _ => Place::Cpu,
+                })
+                .collect();
+            let at = plan.iter().position(|p| *p == Place::Gpu);
+            let walked = walk(
+                &steps,
+                &plan,
+                input,
+                &mut Kept::new(),
+                &mut NoModels,
+                gpu,
+                &NoHold,
+            )
+            .expect("the develop goes on");
+            (walked, at)
+        };
+        let (w, h) = (320, 240);
+        let large = Input::Raw(frame_of(w, h, [1.0, 1.0]));
+        let (reference, _) = go(&large, &mut gpu, false);
+        let ctx = gpu.as_ref().unwrap();
+        ctx.fail_memory_from(Some((w * h) as u64));
+        ctx.hold_shortage();
+
+        let (short, at) = go(&large, &mut gpu, true);
+        let at = at.expect("the lens blur on the card");
+        assert!(gpu.is_some(), "the device is kept");
+        assert_eq!(short.places[at], Place::Cpu);
+        assert!(picture(&short).data == picture(&reference).data);
+        let ctx = gpu.as_ref().unwrap();
+        assert_eq!(ctx.memory_failures(), 2, "the card is tried once more");
+        assert!(!ctx.is_lost());
+
+        let (again, _) = go(&large, &mut gpu, true);
+        assert!(picture(&again).data == picture(&reference).data);
+        assert_eq!(
+            gpu.as_ref().unwrap().memory_failures(),
+            2,
+            "the same size does not ask the card"
+        );
+
+        let (small, at) = go(
+            &Input::Raw(frame_of(w / 2, h / 2, [1.0, 1.0])),
+            &mut gpu,
+            true,
+        );
+        assert_eq!(
+            small.places[at.unwrap()],
+            Place::Gpu,
+            "a smaller frame is the card's"
+        );
+        assert_eq!(gpu.as_ref().unwrap().memory_failures(), 2);
+
+        // The shortage is the lens blur's own: with the card's room back,
+        // a walk at the large size with every op the card has where the
+        // plan puts it blurs on the CPU, held back without asking, and
+        // the others run on the card.
+        gpu.as_ref().unwrap().fail_memory_from(None);
+        let mut steps = stages::stages(&blurring(100.0, 1.0), &purpose, &large.facts(0), None);
+        steps.given_depth(Some(&map));
+        let lent = plan(&steps, &purpose, true);
+        let at = steps
+            .steps
+            .iter()
+            .position(|s| matches!(s, Step::Op(Stage::LensBlur(_))))
+            .unwrap();
+        assert_eq!(lent[at], Place::Gpu);
+        let others: Vec<usize> = (0..lent.len())
+            .filter(|&j| j != at && lent[j] == Place::Gpu)
+            .collect();
+        assert!(!others.is_empty(), "the walk has other ops on the card");
+        let walked = walk(
+            &steps,
+            &lent,
+            &large,
+            &mut Kept::new(),
+            &mut NoModels,
+            &mut gpu,
+            &NoHold,
+        )
+        .expect("the develop goes on");
+        assert_eq!(walked.places[at], Place::Cpu, "the lens blur held back");
+        for j in others {
+            assert_eq!(walked.places[j], Place::Gpu, "step {j} keeps the card");
+        }
+        assert_eq!(gpu.as_ref().unwrap().memory_failures(), 2);
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     /// An export lent a device runs the Detail section, the dehaze, and

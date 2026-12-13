@@ -273,6 +273,12 @@ fn the_first_launch_offer_opens_the_sheet_once() {
     assert!(app.get_fetch_open(), "offered");
     assert_eq!(state.borrow().sheets.fetch, Some(Fetch::Lenses));
     assert!(app.get_fetch_text().starts_with(&lenses_why()));
+    // Where the download comes from is said, by its host.
+    assert!(
+        app.get_fetch_text().contains("KB from lensfun.github.io."),
+        "{}",
+        app.get_fetch_text()
+    );
 
     // Not now: remembered, and the next picture asks nothing.
     app.invoke_fetch_answered(false);
@@ -359,9 +365,19 @@ fn the_bin_asks_and_the_remove_removes() {
     // the list is one of the first things in it with the
     // navigator folded, so a short sweep finds the first row's
     // bin well short of anything below the list.
+    let (pres_at, pres_sz) = crate::testing::by_id(&app, "App::presets-section");
     let mut bin = None;
-    'sweep: for y in (60..280).step_by(3) {
-        for x in (150..240).step_by(6) {
+    // From the right, where the bin is the row's last thing: the
+    // star before it, clicked first, would file the row under
+    // Favorites and move the list. §924: the merged glass right
+    // pane sits at the window's right (the sweep's old left-pane
+    // columns are theirs stacked-pane geometry); sweep the bin
+    // strip of the section as built.
+    let x1 = (pres_at.x + pres_sz.width - 6.0) as i32;
+    let x0 = (pres_at.x + pres_sz.width - 90.0) as i32;
+    let y0 = (pres_at.y + 24.0) as i32;
+    'sweep: for y in (y0..(y0 + 240)).step_by(3) {
+        for x in (x0..x1).step_by(6).rev() {
             crate::testing::click(&app, x as f32, y as f32);
             // A section header in the way folds its section:
             // unfolded again, so the layout holds still.
@@ -392,30 +408,22 @@ fn the_bin_asks_and_the_remove_removes() {
     crate::testing::click(&app, bx, by);
     assert_eq!(app.get_preset_confirm_remove(), 0);
     let last = state.borrow().develop.presets.len() as i32 - 1;
-    let (mut row_step, mut last_row_y) = (None, None);
-    // Far enough to find the second row; widened by the measured
-    // step once it is known, so the last row is reached however
-    // many presets are shipped.
-    let mut limit = by as i32 + 400;
+    // Pointer-crawl down the column only until the second row's bin:
+    // §924 — the merged presets list scrolls in its own box, so rows
+    // below its height are not pointer-reachable; the last row's bin
+    // is computed from the measured step.
+    let mut row_step = None;
     let mut y = by as i32 + 1;
-    while y < limit {
+    while y < by as i32 + 400 {
         crate::testing::click(&app, bx, y as f32);
-        match app.get_preset_confirm_remove() {
-            1 if row_step.is_none() => {
-                let step = y - by as i32;
-                limit = by as i32 + step * (last + 2);
-                row_step = Some(step);
-            }
-            i if i == last => {
-                last_row_y = Some(y);
-                break;
-            }
-            _ => {}
+        if app.get_preset_confirm_remove() == 1 {
+            row_step = Some((y - by as i32) as f32);
+            break;
         }
         y += 1;
     }
-    let row_step = row_step.expect("a second row's bin below the first") as f32;
-    let last_row_y = last_row_y.expect("the last row's bin below the first") as f32;
+    let row_step = row_step.expect("a second row's bin below the first");
+    let last_row_y = by + row_step * last as f32;
     // One more row's worth past the last clears the box.
     let list_bottom = last_row_y + row_step;
 
@@ -429,8 +437,18 @@ fn the_bin_asks_and_the_remove_removes() {
     assert_eq!(app.get_preset_confirm_remove(), 0);
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(150));
     let mut removed = false;
-    'remove: for y in (list_bottom as i32..list_bottom as i32 + 150).step_by(3) {
-        for x in (0..240).step_by(6) {
+    // §924: the step is measured from the first row's bin to where
+    // the second row's bin first answers, a little more than the
+    // rows' pitch, so the computed list bottom overshoots the
+    // Cancel/Remove row (measured: 52px over 13 rows in the merged
+    // pane). Start the sweep two steps above the computed bottom
+    // and run 220px: it still lands only on the list, the question
+    // or the buttons.
+    let sweep_top = list_bottom as i32 - 2 * row_step as i32;
+    'remove: for y in (sweep_top..sweep_top + 220).step_by(3) {
+        // §924: the presets section is in the right pane now; sweep
+        // its own width, not the window's left edge.
+        for x in (pres_at.x as i32..(pres_at.x + pres_sz.width) as i32).step_by(6) {
             crate::testing::click(&app, x as f32, y as f32);
             if !first.path.exists() {
                 removed = true;
@@ -548,14 +566,21 @@ fn presets_imported_in_the_window_come_into_the_list_and_report_once() {
         .iter()
         .map(|l| l.to_string())
         .collect();
+    // The preset that came in whole, then the one that came in part
+    // with what of it was left out.
+    assert_eq!(lines, ["Fine Grain (1 section)"]);
+    let part: Vec<(String, String)> = app
+        .get_preset_report_part()
+        .iter()
+        .map(|p| (p.text.to_string(), p.left.to_string()))
+        .collect();
     assert_eq!(
-        lines,
-        [
-            "Soft Matte (2 sections); no place here for ColorNoiseReduction, RedHue, masks",
-            "Fine Grain (1 section)",
-        ]
+        part,
+        [(
+            "Soft Matte (2 sections)".to_string(),
+            "\u{2022} ColorNoiseReduction\n\u{2022} RedHue\n\u{2022} masks".to_string()
+        )]
     );
-    assert!(app.get_preset_report_note().contains("Lightroom"));
     // Shown once: closed, it is not put up again by anything.
     app.set_preset_report_open(false);
     refresh_presets(&mut state.borrow_mut(), &app);
@@ -589,7 +614,6 @@ fn presets_imported_in_the_window_come_into_the_list_and_report_once() {
         refusals[2]
     );
     assert_eq!(app.get_preset_report_lines().row_count(), 0);
-    assert_eq!(app.get_preset_report_note(), "");
     assert_eq!(app.get_preset_names().row_count(), 2);
     assert_eq!(
         std::fs::read_to_string(store.join("soft-matte.gcp")).unwrap(),
@@ -658,7 +682,7 @@ fn an_import_report_takes_the_status_line_only_when_it_fits() {
     };
     assert_eq!(
         import_report(&[one(&["masks"])]),
-        Report::Status("imported Soft Matte (3 sections); no place here for masks".into())
+        Report::Status("imported Soft Matte (3 sections); not supported: masks".into())
     );
     let long = &[
         "ColorNoiseReduction",
@@ -672,13 +696,13 @@ fn an_import_report_takes_the_status_line_only_when_it_fits() {
             title,
             refusals,
             lines,
-            note,
+            part,
         } => {
             assert_eq!(title, "Imported Soft Matte");
             assert!(refusals.is_empty());
-            assert_eq!(lines.len(), 1);
-            assert!(lines[0].ends_with("Camera Portrait, masks"));
-            assert!(!note.is_empty());
+            assert!(lines.is_empty());
+            assert_eq!(part.len(), 1);
+            assert!(part[0].1.ends_with("\u{2022} masks"));
         }
         other => panic!("{other:?}"),
     }
@@ -693,9 +717,8 @@ fn an_import_report_takes_the_status_line_only_when_it_fits() {
         other => panic!("{other:?}"),
     }
     match import_report(&[one(&[]), refused]) {
-        Report::Sheet { title, note, .. } => {
+        Report::Sheet { title, .. } => {
             assert_eq!(title, "Imported 1 of 2 presets");
-            assert_eq!(note, "", "nothing was passed over");
         }
         other => panic!("{other:?}"),
     }
@@ -2885,6 +2908,11 @@ fn find_a_lens_matches_are_reached_by_the_keys() {
     std::fs::create_dir_all(&dir).unwrap();
     let jpeg = dir.join("IMG_0001.JPG");
     let app = crate::testing::window(1);
+    // Tall enough that the matches open inside the panel's view: with
+    // the field near the panel's foot they are cut off until the panel
+    // is scrolled (in the backlog), and the rows are not there to find.
+    app.window()
+        .set_size(slint::LogicalSize::new(1500.0, 1300.0));
     let (state, _worker) = crate::testing::state_for(&app, vec![jpeg.clone()]);
     app.invoke_select(0);
     let generation = state.borrow().develop.generation;
@@ -2930,8 +2958,21 @@ fn find_a_lens_matches_are_reached_by_the_keys() {
     let other = makers.iter().position(|m| m == "Other").unwrap() as i32;
     app.set_lens_maker_index(hand);
     app.set_panel_tab("Develop".into());
+    // The field opened and brought to the view's top, so the matches
+    // that open under it are in view wherever the sections above leave
+    // it: a row clipped by the panel is not found.
+    let open_find = |app: &App| {
+        crate::testing::click_id(app, "LensSection::find-lens");
+        crate::testing::settle(app);
+        let field = crate::testing::by_id(app, "LensSection::find-lens").0;
+        let view =
+            i_slint_backend_testing::ElementHandle::find_by_element_id(app, "App::panel-view")
+                .next()
+                .expect("the panel's view");
+        app.set_panel_scroll(app.get_panel_scroll() - (field.y - view.absolute_position().y));
+    };
     crate::testing::settle(&app);
-    crate::testing::click_id(&app, "LensSection::find-lens");
+    open_find(&app);
     crate::testing::settle(&app);
 
     // Escape: the words cleared, the lens and the maker as they were.
@@ -2962,14 +3003,14 @@ fn find_a_lens_matches_are_reached_by_the_keys() {
         app.window()
             .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
     };
-    crate::testing::click_id(&app, "LensSection::find-lens");
+    open_find(&app);
     crate::testing::settle(&app);
     crate::testing::type_text(&app, "other");
     crate::testing::settle(&app);
     let third = row_at(&app, 2);
     crate::testing::press(&app, Key::Escape);
     crate::testing::settle(&app);
-    crate::testing::click_id(&app, "LensSection::find-lens");
+    open_find(&app);
     crate::testing::settle(&app);
     pointer(&app, third);
     crate::testing::type_text(&app, "other");
@@ -2978,7 +3019,7 @@ fn find_a_lens_matches_are_reached_by_the_keys() {
     crate::testing::settle(&app);
     assert_eq!(state.borrow().develop.edit.lens.chosen, options[1].choice);
 
-    crate::testing::click_id(&app, "LensSection::find-lens");
+    open_find(&app);
     crate::testing::settle(&app);
     crate::testing::type_text(&app, "other");
     crate::testing::settle(&app);
@@ -2990,7 +3031,7 @@ fn find_a_lens_matches_are_reached_by_the_keys() {
     assert_eq!(state.borrow().develop.edit.lens.chosen, options[1].choice);
 
     // Down twice, Up once, Down: the second match taken.
-    crate::testing::click_id(&app, "LensSection::find-lens");
+    open_find(&app);
     crate::testing::settle(&app);
     crate::testing::type_text(&app, "other");
     crate::testing::settle(&app);
@@ -3009,7 +3050,7 @@ fn find_a_lens_matches_are_reached_by_the_keys() {
     );
 
     // The pointer moved over the rows onto the third: Enter takes it.
-    crate::testing::click_id(&app, "LensSection::find-lens");
+    open_find(&app);
     crate::testing::settle(&app);
     crate::testing::type_text(&app, "other");
     crate::testing::settle(&app);

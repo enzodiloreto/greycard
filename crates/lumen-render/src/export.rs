@@ -1915,7 +1915,10 @@ pub fn write_seen(
     origin: &Origin,
     seen: impl FnOnce(&[u8]),
 ) -> Result<()> {
-    use image::codecs::{jpeg::JpegEncoder, png::PngEncoder};
+    use image::codecs::{
+        jpeg::{JpegEncoder, PixelDensity},
+        png::PngEncoder,
+    };
     use image::{ExtendedColorType, ImageEncoder};
     // A grey space's picture is one channel and a color space's three;
     // anything else was not rendered for these settings.
@@ -1991,6 +1994,7 @@ pub fn write_seen(
     match (&rendered.pixels, settings.format) {
         (Pixels::Eight(p), Format::Jpeg) => {
             let mut enc = JpegEncoder::new_with_quality(&mut bytes, settings.quality.clamp(1, 100));
+            enc.set_pixel_density(PixelDensity::dpi(exif::EXPORT_PPI));
             if let Some(icc) = icc {
                 enc.set_icc_profile(icc).context("a profile in a JPEG")?;
             }
@@ -2008,6 +2012,7 @@ pub fn write_seen(
                 enc.set_exif_metadata(exif).context("EXIF in a PNG")?;
             }
             enc.write_image(p, w, h, eight)?;
+            bytes = exif::with_png_resolution(bytes);
         }
         (Pixels::Sixteen(p), Format::Tiff) => {
             let mut cursor = std::io::Cursor::new(&mut bytes);
@@ -4783,6 +4788,8 @@ mod output_sharpen_tests;
 mod past_edge_tests;
 #[cfg(test)]
 mod prophoto_tests;
+#[cfg(test)]
+mod resolution_tests;
 #[cfg(test)]
 mod tiff8_tests;
 #[cfg(test)]

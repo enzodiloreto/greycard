@@ -583,8 +583,11 @@ fn midtones_sits_between_highlights_and_shadows_and_is_one_step() {
     use crate::testing;
     use slint::platform::Key;
     let app = testing::window(1);
+    // Taller than the glass build needed: the merged stack's
+    // sections above Light build higher, and the panel builds
+    // only what is in its view (§924).
     app.window()
-        .set_size(slint::LogicalSize::new(1500.0, 950.0));
+        .set_size(slint::LogicalSize::new(1500.0, 1500.0));
     let (state, _worker) = testing::state_for(&app, testing::folder(1));
     app.invoke_select(0);
     // The Light section in the first view.
@@ -831,8 +834,10 @@ fn period_keeps_the_keys_down_to_the_vignettes_amount() {
     // Tall enough for LIGHT to be built with the presets' picker
     // standing above LOOK (notes §847).
     let app = crate::testing::window(3);
-    app.window()
-        .set_size(slint::LogicalSize::new(1500.0, 1400.0));
+    app.window().set_size(slint::LogicalSize::new(
+        1500.0,
+        1500.0 + crate::testing::TOP_BAR,
+    ));
     let (_state, _worker) = crate::testing::state_for(&app, crate::testing::folder(3));
     app.invoke_select(0);
     frames(60);

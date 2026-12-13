@@ -72,8 +72,8 @@ Hasselblad X2D 100C, and GoPro HERO9 Black raws.
 - Nikon High Efficiency raws only open in a build from source with the
   `nikon-he` feature. The format is licensed, and shipping its decoder
   means royalties. I'm working on it.
-- The Windows installer and zip aren't signed yet, so you have to
-  click past a warning the first time.
+- The Windows installer and zip are signed from 0.14.1, but Windows
+  may still show a warning until the new signature is better known.
 - The Intel Mac build is new, and the generative remove is not
   available on it.
 - There is a Windows on ARM build and installer, though a release
@@ -134,7 +134,8 @@ prefilled GitHub issue in your browser and sends nothing itself.
 ## Feedback
 
 Bugs, feature requests, things you love or hate: please tell me. Use
-**Report a problem...** at the bottom of the left panel, or
+**Report a problem...** in the **Help** (**?**) menu at the right of
+the top bar, or
 [open an issue](https://github.com/jessolmstead/lumen/issues/new/choose).
 A raw that renders wrong, with the camera model, is the most useful
 thing you can send.

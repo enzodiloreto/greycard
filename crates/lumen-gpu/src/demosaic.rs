@@ -713,6 +713,7 @@ impl Context {
                 "a {width}x{height} mosaic is the CPU's"
             )));
         }
+        self.memory.room(width, height)?;
         self.band_rows(width, height)
     }
 

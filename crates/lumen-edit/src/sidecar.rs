@@ -1364,6 +1364,60 @@ impl Sidecar {
         base.meta.set_rating(stars);
     }
 
+    /// The words `inside` says (title, caption, keywords, label) as a
+    /// read found them, each where the meta says nothing for it, as
+    /// [`Self::rating_as_read`] lays a camera's stars: the packet a
+    /// picture embeds, laid as a frame with no `.gcd` and no XMP beside
+    /// it is loaded. They ride to the frame's next real save unstamped,
+    /// so the `.gcd` that save writes holds them as read, and a word
+    /// changed here after is stamped as set and stands.
+    pub fn words_as_read(&mut self, inside: &meta::Meta) {
+        let mut moved = false;
+        self.known_as_changed(|s| moved = s.meta.fill_words(inside));
+        if moved {
+            let base = self.baseline.get_or_insert_with(meta::Facts::default);
+            base.meta.fill_words(inside);
+        }
+    }
+
+    /// Whether any of the words a file's packet may give over a `.gcd`
+    /// is open ([`Self::open_words`]): said by nothing, and never set.
+    pub fn words_open(&self) -> bool {
+        let (m, t) = (&self.meta, &self.meta_at);
+        (m.title.is_empty() && t.title.is_unset())
+            || (m.caption.is_empty() && t.caption.is_unset())
+            || (m.keywords.is_empty() && t.keywords.is_unset())
+            || (m.label == meta::Label::None && t.label.is_unset())
+    }
+
+    /// The fields of `inside`'s words this sidecar may take from a
+    /// file's packet over a `.gcd` it was read from: each the meta says
+    /// nothing for and nobody ever set ([`Self::meta_at`] unset), so a
+    /// word cleared here stays clear and a `.gcd`'s own keywords stand
+    /// whole. Empty when none is open.
+    pub fn open_words(&self, inside: &meta::Meta) -> meta::Meta {
+        let t = &self.meta_at;
+        let mut open = meta::Meta::default();
+        if t.title.is_unset() {
+            open.title = inside.title.clone();
+        }
+        if t.caption.is_unset() {
+            open.caption = inside.caption.clone();
+        }
+        if t.keywords.is_unset() {
+            open.keywords = inside.keywords.clone();
+        }
+        if t.label.is_unset() {
+            open.label = inside.label;
+        }
+        let mut probe = self.meta.clone();
+        if probe.fill_words(&open) {
+            open
+        } else {
+            meta::Meta::default()
+        }
+    }
+
     /// Whether any state of any version has something a turn needs the
     /// frame's shape for: work placed on the picture ([`Edit::placed`]),
     /// or version 4's step still to do ([`Edit::needs_frame`]).
@@ -1844,49 +1898,23 @@ pub fn synced_writes() -> u64 {
 /// must be whole before it takes the old file's name, or a crash
 /// before the filesystem flushes could keep the rename and lose the
 /// data. The contents are what must land (`sync_data`); the directory
-/// entry goes with the rename. A volume that cannot sync at all, as
-/// some network shares on macOS cannot, is written without it
-/// ([`sync_is_unsupported`]); any other failure is the write's, and the
-/// file is removed.
+/// entry goes with the rename. A volume that refuses the full flush,
+/// as network shares on macOS do, gets the plain one
+/// ([`lumen_core::fs::sync_file`]); any other failure is the
+/// write's, and the file is removed.
 pub fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    static SAID: std::sync::Once = std::sync::Once::new();
     #[cfg(feature = "testing")]
     SYNCED.with(|n| n.set(n.get() + 1));
     let mut f = std::fs::File::create(path)?;
-    let written = f.write_all(bytes).and_then(|()| match f.sync_data() {
-        Err(e) if sync_is_unsupported(&e) => {
-            SAID.call_once(|| {
-                log::debug!(
-                    "{}: no sync on this volume ({e}); written without",
-                    path.display()
-                )
-            });
-            Ok(())
-        }
-        other => other,
-    });
+    let written = f
+        .write_all(bytes)
+        .and_then(|()| lumen_core::fs::sync_file(&f, path, false));
     drop(f);
     if written.is_err() {
         let _ = std::fs::remove_file(path);
     }
     written
-}
-
-/// Whether a sync failed because the volume or the file cannot be
-/// synced, rather than because the data did not land: `Unsupported`,
-/// or on unix `ENOTSUP`, `ENOTTY`, or `EINVAL`. On Apple's systems a
-/// sync is `F_FULLFSYNC`, with no fallback, which a volume without it
-/// (a network share, often) refuses with one of these.
-pub fn sync_is_unsupported(e: &std::io::Error) -> bool {
-    let unsupported = e.kind() == std::io::ErrorKind::Unsupported;
-    #[cfg(unix)]
-    let unsupported = unsupported
-        || matches!(
-            e.raw_os_error(),
-            Some(code) if code == libc::ENOTSUP || code == libc::ENOTTY || code == libc::EINVAL
-        );
-    unsupported
 }
 
 /// Mark a folder hidden where a leading dot does not do it. Windows
@@ -2005,32 +2033,11 @@ mod tests {
         assert_eq!(p.edit.light.tone, e.light.tone);
     }
 
-    /// A sync the volume cannot do is best effort; one that failed
-    /// for any other reason fails the write.
+    /// A write that goes through is whole; one that cannot begin
+    /// leaves nothing behind. The flush's fallback is
+    /// `lumen_core::fs`'s, tested there.
     #[test]
-    fn a_sync_the_volume_cannot_do_is_not_a_failed_write() {
-        use std::io::{Error, ErrorKind};
-        assert!(sync_is_unsupported(&Error::from(ErrorKind::Unsupported)));
-        assert!(!sync_is_unsupported(&Error::from(ErrorKind::Other)));
-        assert!(!sync_is_unsupported(&Error::from(
-            ErrorKind::PermissionDenied
-        )));
-        #[cfg(unix)]
-        {
-            for code in [libc::ENOTSUP, libc::ENOTTY, libc::EINVAL] {
-                assert!(
-                    sync_is_unsupported(&Error::from_raw_os_error(code)),
-                    "{code}"
-                );
-            }
-            for code in [libc::EIO, libc::ENOSPC, libc::EDQUOT, libc::EROFS] {
-                assert!(
-                    !sync_is_unsupported(&Error::from_raw_os_error(code)),
-                    "{code}"
-                );
-            }
-        }
-        // And a write that goes through is whole.
+    fn a_synced_write_is_whole_or_absent() {
         let dir = scratch("synced");
         let path = dir.join("a.json");
         write_synced(&path, b"{}").unwrap();

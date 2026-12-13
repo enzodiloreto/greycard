@@ -3,9 +3,9 @@
 // slider, and the chosen mask's own controls, its shapes, and the one
 // row that adds another to it, the first of those sections.
 
-import { LineEdit } from "std-widgets.slint";
+
 import { Theme, LabelColumn } from "../theme.slint";
-import { Tips, TipArea, Section, EditSlider, Steps, Toggle, PanelButton, Segmented, Typing, ScrollPane, ButtonKeys } from "../controls.slint";
+import { Tips, TipArea, Section, EditSlider, Steps, Toggle, PanelButton, Segmented, Typing, ScrollPane, ButtonKeys, TextField, MaskModels } from "../controls.slint";
 
 // The list: Global, then each mask with its switch, the chosen one
 // with its bin; then New mask. It never scrolls with the sections
@@ -55,17 +55,18 @@ export component AdjustmentsList inherits Section {
     // The height between the panel's tab bar and its footer. How many
     // rows show before the list scrolls follows it: as many as leave
     // the sections a view of at least 214 px, about six sliders, from
-    // one to six. On a window 800 px high that is one row, a view of
-    // 214 px where three rows left 154 (issue 157); from 1000 px up,
-    // six. The list gives up rows before the sections' view and the
+    // one to six. With 800 px under the top bar that is one row, a
+    // view of 214 px where three rows left 154 (issue 157); from
+    // 1000 px up, six. The list gives up rows before the sections' view and the
     // footer are squeezed.
     in property <length> room: 1000px;
     property <int> max-rows: 6;
     // What the list takes besides its rows: its block's padding (8 +
     // 8) and the line under it (1), the header (16) with its padding
     // (8 + 8), the box's padding round the body (8 + 8), the list's
-    // border (2), and New mask (28), right under it: 95 px.
-    property <length> chrome: Theme.space-2 * 2 + 1px + Theme.space-2 + Theme.icon + Theme.space-2 + Theme.space-2 * 2 + 2px + Theme.control-height;
+    // border (2), the air under it (4), and the button that adds a
+    // mask (an input's height, 32): 103 px.
+    property <length> chrome: Theme.space-2 * 2 + 1px + Theme.space-2 + Theme.icon + Theme.space-2 + Theme.space-2 * 2 + 2px + Theme.space-1 + Theme.input-height;
     // The least view of the sections a row is given up for.
     property <length> sections-view: 214px;
     // Set when the room changes, not bound: the window's height itself
@@ -277,8 +278,11 @@ export component AdjustmentsList inherits Section {
             }
         }
     }
+    // A little air between the masks and the button that adds one.
+    Rectangle { height: Theme.space-1; }
     new-mask-button := PanelButton {
-        text: @tr("New mask");
+        // Masks list: the button that adds a mask, after its plus
+        text: @tr("Mask");
         icon: @image-url("../icons/plus.svg");
         clicked => { root.new-mask(); }
     }
@@ -332,6 +336,11 @@ export component AdjustmentsSection inherits Section {
     in property <[bool]> shape-failed;
     callback retry-shape(int);
     in-out property <int> component;
+    // The shape whose row is under the pointer, or -1: the view shows
+    // it alone in red, whatever Show mask says.
+    in-out property <int> shape-lit: -1;
+    callback shape-lit-changed();
+    changed component-names => { root.shape-lit = -1; root.shape-lit-changed(); }
     in-out property <bool> placing-into;
     in-out property <string> component-kind;
     in property <string> component-heading;
@@ -404,11 +413,11 @@ export component AdjustmentsSection inherits Section {
             VerticalLayout {
                 padding: Theme.space-2;
                 spacing: Theme.space-2;
-                name-field := LineEdit {
+                name-field := TextField {
                     text <=> root.adjustment-name;
                     placeholder-text: @tr("Name");
                     // Spoken by a screen reader: the mask's name field
-                    accessible-label: @tr("Mask name");
+                    name: @tr("Mask name");
                     edited(t) => { root.renamed(); }
                     // Enter or Escape gives the keys back to the
                     // window.
@@ -464,18 +473,11 @@ export component AdjustmentsSection inherits Section {
                 }
             }
         }
-        Text {
-            text: @tr("Shapes");
-            color: Theme.text-secondary;
-            font-size: Theme.font-xs;
-            font-weight: Theme.weight-medium;
-            vertical-alignment: center;
-            height: Theme.control-height - Theme.space-2;
-        }
         VerticalLayout {
-            padding-left: Theme.space-2;
             spacing: Theme.space-2;
-            Rectangle {
+            // The shapes' list: not there while the mask has no shape,
+            // where it would be a line across the card and a gap.
+            if root.component-names.length > 0: Rectangle {
                 border-radius: Theme.radius-md;
                 background: Theme.base;
                 border-width: 1px;
@@ -504,6 +506,14 @@ export component AdjustmentsSection inherits Section {
                             accessible-action-default => { root.component-changed(i); }
                             mouse-cursor: MouseCursor.pointer;
                             clicked => { root.component-changed(i); }
+                            changed has-hover => {
+                                if (self.has-hover) {
+                                    root.shape-lit = i;
+                                } else if (root.shape-lit == i) {
+                                    root.shape-lit = -1;
+                                }
+                                root.shape-lit-changed();
+                            }
                         }
                         HorizontalLayout {
                             padding-left: Theme.space-2;
@@ -1037,6 +1047,7 @@ export component AdjustmentsSection inherits Section {
                     options: ["Add", "Subtract", "Erase"];
                     // Brush: what a stroke does
                     labels: [@tr("Add"), @tr("Subtract"), @tr("Erase")];
+                    icon: @image-url("../icons/brush.svg");
                     current <=> root.brush-op;
                 }
             }
@@ -1053,12 +1064,6 @@ export component AdjustmentsSection inherits Section {
                 height: Theme.control-height - Theme.space-2;
             }
             Rectangle {
-                // Dims while a chosen brush, sky or object is the one
-                // in hand, so the row it would otherwise duplicate
-                // reads as spoken for.
-                opacity: root.placing-into && root.placing == root.component-kind
-                    && (root.placing == "Brush" || root.placing == "Sky" || root.placing == "Object")
-                    ? 0.4 : 1.0;
                 VerticalLayout {
                     spacing: Theme.space-2;
                     // A mask with no shape yet has nothing to join,
@@ -1081,21 +1086,21 @@ export component AdjustmentsSection inherits Section {
                         PanelButton {
                             // Add a shape: the kinds
                             text: @tr("Linear");
-                            icon: @image-url("../icons/plus.svg");
+                            icon: @image-url("../icons/mask-linear.svg");
                             primary: root.placing == "Linear" && root.placing-into;
                             clicked => { root.add-shape("Linear", root.shape-mode); }
                         }
                         PanelButton {
                             // Add a shape: the kinds
                             text: @tr("Radial");
-                            icon: @image-url("../icons/plus.svg");
+                            icon: @image-url("../icons/mask-radial.svg");
                             primary: root.placing == "Radial" && root.placing-into;
                             clicked => { root.add-shape("Radial", root.shape-mode); }
                         }
                         brush-button := PanelButton {
                             // Add a shape: a brush; once one exists its button says Paint
                             text: root.component-kind == "Brush" ? @tr("Paint") : @tr("Brush");
-                            icon: root.component-kind == "Brush" ? @image-url("../icons/brush.svg") : @image-url("../icons/plus.svg");
+                            icon: @image-url("../icons/brush.svg");
                             primary: root.placing == "Brush" && root.placing-into;
                             clicked => { root.add-shape("Brush", root.shape-mode); }
                         }
@@ -1105,6 +1110,7 @@ export component AdjustmentsSection inherits Section {
                         shape-subject := PanelButton {
                             text: @tr("Subject");
                             icon: @image-url("../icons/user-round.svg");
+                            fetches: MaskModels.subject-missing;
                             clicked => { root.add-shape("Subject", root.shape-mode); }
                         }
                         // The Subject model's complement: everything a look
@@ -1112,6 +1118,7 @@ export component AdjustmentsSection inherits Section {
                         shape-background := PanelButton {
                             text: @tr("Background");
                             icon: @image-url("../icons/image.svg");
+                            fetches: MaskModels.subject-missing;
                             clicked => { root.add-shape("Background", root.shape-mode); }
                         }
                     }
@@ -1121,6 +1128,7 @@ export component AdjustmentsSection inherits Section {
                         PanelButton {
                             text: root.component-kind == "Sky" ? @tr("picker" => "Pick") : @tr("Sky");
                             icon: @image-url("../icons/cloud.svg");
+                            fetches: MaskModels.sky-missing;
                             primary: root.placing == "Sky" && root.placing-into;
                             clicked => { root.add-shape("Sky", root.shape-mode); }
                         }
@@ -1147,6 +1155,7 @@ export component AdjustmentsSection inherits Section {
                             }
                             text: @tr("Landscape");
                             icon: @image-url("../icons/mountain.svg");
+                            fetches: MaskModels.sky-missing;
                             clicked => { root.find-landscape(root.shape-mode); }
                             landscape-menu := ContextMenuArea {
                                 width: 0px;
@@ -1166,6 +1175,7 @@ export component AdjustmentsSection inherits Section {
                         PanelButton {
                             text: root.component-kind == "Object" ? @tr("picker" => "Pick") : @tr("Object");
                             icon: @image-url("../icons/mouse-pointer-click.svg");
+                            fetches: MaskModels.object-missing;
                             primary: root.placing == "Object" && root.placing-into;
                             clicked => { root.add-shape("Object", root.shape-mode); }
                         }
@@ -1185,6 +1195,7 @@ export component AdjustmentsSection inherits Section {
                             }
                             text: @tr("People");
                             icon: @image-url("../icons/users-round.svg");
+                            fetches: MaskModels.people-missing;
                             primary: root.placing == "Part";
                             clicked => {
                                 root.menu-opening();

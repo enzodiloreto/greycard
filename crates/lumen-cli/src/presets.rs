@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(
             e.to_string(),
             format!(
-                "{}: read-only: made with a newer lumen (it asks for schema 19 to write \
+                "{}: read-only: made with a newer lumen (it asks for schema 26 to write \
                  it), so Fine Grain was not applied",
                 raw.display()
             )
@@ -481,9 +481,9 @@ mod tests {
         lumen_core::testing::remove_dir_retry(&d);
     }
 
-    /// A sidecar a build at schema 19 wrote, past this build's write
+    /// A sidecar a build at schema 26 wrote, past this build's write
     /// floor.
-    const NEWER: &str = r#"{"floors": {"read": 10, "write": 19}, "current": {"version": 19, "light": {"exposure": 0.5, "sparkle": 1}}, "meta": {"rating": 2}}"#;
+    const NEWER: &str = r#"{"floors": {"read": 10, "write": 26}, "current": {"version": 26, "light": {"exposure": 0.5, "sparkle": 1}}, "meta": {"rating": 2}}"#;
 
     /// `--import` refuses a name the store has and says how to
     /// replace it, tries every file whatever is refused, and fails at

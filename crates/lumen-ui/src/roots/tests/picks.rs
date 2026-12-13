@@ -5,6 +5,7 @@ use lumen_edit::meta::Meta;
 use slint::Model;
 
 use super::*;
+use crate::FilterState;
 use crate::filter;
 use crate::panel::browser::rebuild_browser;
 
@@ -847,7 +848,7 @@ fn a_middle_click_while_the_last_waits_is_dropped() {
     assert!(!waiting.get(), "let go once it ran");
     assert!(state.borrow().from_row[1].read);
     let said = match &state.borrow().develop.status_after_develop {
-        Some((_, said)) => said.clone(),
+        Some((_, said)) => said.text().to_string(),
         None => app.get_status().to_string(),
     };
     assert!(
@@ -2016,10 +2017,12 @@ fn a_held_undo_meets(what: &str, mark_kept: bool, meanwhile: fn(&App, &Rc<Shared
 
 #[test]
 fn a_held_undo_in_cull_is_cull_s() {
-    let rating = a_held_undo_meets("cull", false, |app, _| app.invoke_cull_toggled());
+    let rating = a_held_undo_meets("cull", false, |app, _| crate::testing::cull_toggled(app));
     assert_eq!(rating, 0, "no mark left to undo");
     // With a mark to undo, Cull's undo takes it.
-    let rating = a_held_undo_meets("cull-mark", true, |app, _| app.invoke_cull_toggled());
+    let rating = a_held_undo_meets("cull-mark", true, |app, _| {
+        crate::testing::cull_toggled(app)
+    });
     assert_eq!(rating, 0, "the mark undone, by Cull's step");
 }
 
@@ -2088,7 +2091,7 @@ fn a_carry_outlives_a_merge_that_keeps_the_frame() {
         let (dir, files, writer, app, state, worker) =
             many_under_a_root(&format!("rows-carry-merge-{merge}"), 3);
         open_and_land(&state, &app, &worker, 0);
-        app.invoke_filter_flag_toggled(2, true);
+        app.global::<FilterState>().invoke_flag_toggled(2, true);
         assert!(crate::panel::browser::meta_on_selection(
             &state,
             &app,

@@ -17,6 +17,8 @@ rawler.workspace = true
 image.workspace = true
 rawcolor.workspace = true
 rayon.workspace = true
+# Half floats for the lens blur's kept planes.
+half.workspace = true
 thiserror.workspace = true
 # erf for the learned highlight fill's exact GELU; std has none.
 libm.workspace = true
@@ -43,6 +45,11 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 # for the same reason; ort already carries libloading.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 libloading = "0.9"
+
+# The errors a flush is refused with, and the plain `fsync` that
+# stands in for Apple's full one on a volume without it (`fs.rs`).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 # Deflate TIFF strips built in the tests.

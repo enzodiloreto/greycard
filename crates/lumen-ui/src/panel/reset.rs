@@ -142,6 +142,8 @@ pub(crate) fn reset_onto(
             st.develop.preset_preview = None;
             app.set_active_preset("".into());
             app.set_preset_amount_active(false);
+            // As an undo: a finished word up reports what was reset.
+            crate::panel::plate::take_down(st, app);
             take_current_with(st, app, worker, !written);
             moved.push(c);
             moved.sort_unstable();
@@ -193,6 +195,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             let recorded = record_panel(&mut st, &app);
             if reset_line(&mut st, c) || recorded {
                 st.develop.status_kept = None;
+                crate::panel::plate::take_down(&mut st, &app);
                 take_current(&mut st, &app, &worker);
             }
         });

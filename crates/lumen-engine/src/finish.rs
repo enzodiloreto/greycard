@@ -90,7 +90,7 @@ pub fn render(
         settings
     };
     let edit = &Edit {
-        geometry: edit.geometry.with_camera_frame(w, h, input.camera),
+        geometry: edit.geometry.decided_at(w, h, input.camera),
         ..edit.clone()
     };
     let framed;

@@ -3,7 +3,7 @@
 // to the crop, the masks' shapes, the repairs and the status plate.
 
 import { Theme } from "../theme.slint";
-import { SliderKeys } from "../controls.slint";
+import { SliderKeys, BrushFeather } from "../controls.slint";
 import { Pt, MaskBox, MaskPick, PersonBox, CompareTile } from "../structs.slint";
 import { CropHandle, ThumbBadges, PanelButton, TipArea } from "../controls.slint";
 
@@ -239,6 +239,10 @@ export component Viewport inherits Rectangle {
         && root.guide-mode == "";
     in property <bool> split-compare: false;
     in-out property <float> split-x: 0.5;
+    in property <bool> beside-split;
+    in property <image> beside;
+    in-out property <float> beside-at: 0.5;
+    property <bool> beside-shows: root.beside-split && !root.culling && root.beside.width > 0;
     callback split-x-changed();
     in property <length> crop-left;
     // The crop may reach past the picture's edge (`Geometry.past_edge`):
@@ -356,7 +360,7 @@ export component Viewport inherits Rectangle {
     // coordinates, from the picture's own area (`view`) or another.
     // Another button's release while it pans takes the window's hold
     // on the pan with it, and ends it.
-    function middle-event(e: PointerEvent, x: length, y: length, view: bool) {
+    public function middle-event(e: PointerEvent, x: length, y: length, view: bool) {
         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.middle) {
             root.focus-keys();
             root.mid-down = true;
@@ -431,6 +435,7 @@ export component Viewport inherits Rectangle {
         // The wheel's delta toward the next step of the brush's or
         // the patch's size, in px.
         property <float> size-acc: 0;
+        property <float> feather-acc: 0;
         // Where the press was, and whether it has become a drag.
         property <length> down-x;
         property <length> down-y;
@@ -751,6 +756,26 @@ export component Viewport inherits Rectangle {
             // A size is a value, not content, so under natural
             // scrolling the delta is turned back as a slider's is: the
             // brush grows with a swipe up.
+            // With Shift the brush's wheel feathers it instead, a
+            // twentieth a step, as Shift and a bracket do. A Mac, and
+            // some mice elsewhere, send Shift and the wheel sideways,
+            // so the larger of the two deltas is the step. The patch
+            // has no feather on the keys, so it keeps its sizing
+            // (§924: theirs branch, dropped in the splice).
+            if (root.placing == "Brush" && e.modifiers.shift) {
+                let d = abs(e.delta-x) > abs(e.delta-y) ? e.delta-x : e.delta-y;
+                let dy = SliderKeys.natural ? -d : d;
+                if (self.feather-acc * dy < 0) {
+                    self.feather-acc = 0;
+                }
+                self.feather-acc += dy / 1px;
+                if (abs(self.feather-acc) >= 60) {
+                    let steps = (self.feather-acc > 0 ? 1 : -1) * floor(abs(self.feather-acc) / 60);
+                    self.feather-acc -= steps * 60;
+                    root.brush-feather = BrushFeather.stepped(root.brush-feather, steps);
+                }
+                return accept;
+            }
             if (root.placing == "Brush" || root.retouch-mode != "") {
                 let dy = SliderKeys.natural ? -e.delta-y : e.delta-y;
                 if (self.size-acc * dy < 0) {
@@ -1772,6 +1797,21 @@ export component Viewport inherits Rectangle {
             }
         }
     }
+    if root.beside-shows: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width * root.beside-at;
+        height: 100%;
+        clip: true;
+        Image {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            image-fit: fill;
+            source: root.beside;
+        }
+    }
     // Before / After split-screen divider and draggable handle.
     if root.split-compare && !root.culling && !root.placeholder: Rectangle {
         x: 0;
@@ -1869,4 +1909,24 @@ export component Viewport inherits Rectangle {
             }
         }
     }
+    // The split's divider, over everything else, dragged across.
+        if root.beside-shows: Rectangle {
+            x: root.width * root.beside-at - 6px;
+            y: 0;
+            width: 12px;
+            height: 100%;
+            Rectangle {
+                width: 2px;
+                height: 100%;
+                background: Theme.over-text;
+            }
+            TouchArea {
+                mouse-cursor: MouseCursor.col-resize;
+                moved => {
+                    if (self.pressed) {
+                        root.beside-at = clamp((parent.x + self.mouse-x) / root.width, 0.02, 0.98);
+                    }
+                }
+            }
+        }
 }

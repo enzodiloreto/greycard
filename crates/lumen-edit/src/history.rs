@@ -190,6 +190,20 @@ fn changes(b: &Edit, a: &Edit) -> Vec<String> {
             "Grain".to_string()
         });
     }
+    if b.effects != a.effects {
+        out.push(if b.effects.enabled != a.effects.enabled {
+            switched("Effects", a.effects.enabled)
+        } else {
+            "Effects".to_string()
+        });
+    }
+    if b.lens_blur != a.lens_blur {
+        out.push(if b.lens_blur.enabled != a.lens_blur.enabled {
+            switched("Lens blur", a.lens_blur.enabled)
+        } else {
+            "Lens blur".to_string()
+        });
+    }
     if b.demosaic != a.demosaic {
         out.push("Demosaic".to_string());
     }
@@ -278,9 +292,19 @@ fn noise(b: &Edit, a: &Edit) -> String {
             && (skip == "learned_chroma_strength"
                 || x.learned_chroma_strength == y.learned_chroma_strength)
     };
+    // The panel's mode row moves both denoisers in one step: from the
+    // profiled to a learned tier, or back.
+    let mode_moved = x.profiled != y.profiled
+        && x.learned != y.learned
+        && x.enabled == y.enabled
+        && x.strength == y.strength
+        && x.learned_strength == y.learned_strength
+        && x.learned_chroma_strength == y.learned_chroma_strength;
     if x.enabled != y.enabled && rest_same("enabled") {
         switched("Noise", y.enabled)
-    } else if x.profiled != y.profiled && rest_same("profiled") {
+    } else if mode_moved && y.learned.tier().is_some() {
+        format!("Learned denoise {}", y.learned.name())
+    } else if x.profiled != y.profiled && (mode_moved || rest_same("profiled")) {
         switched("Denoise", y.profiled)
     } else if x.strength != y.strength && rest_same("strength") {
         format!("Denoise {:.1}", y.strength)
@@ -889,6 +913,19 @@ mod tests {
         e.noise.learned_chroma_strength = 0.4;
         assert_eq!(describe(&base, &e, &[]), "Learned denoise chroma 40%");
         assert_eq!(describe(&e, &base, &[]), "Learned denoise chroma 100%");
+        // The mode row: profiled to a learned tier and back, one step.
+        let mut profiled = base.clone();
+        profiled.noise.profiled = true;
+        let mut learned = base.clone();
+        learned.noise.learned = crate::Learned::Balanced;
+        assert_eq!(
+            describe(&profiled, &learned, &[]),
+            "Learned denoise balanced"
+        );
+        assert_eq!(
+            describe(&learned, &profiled, &[]),
+            describe(&base, &profiled, &[])
+        );
         let mut e = base.clone();
         e.detail.texture = 0.5;
         assert_eq!(describe(&base, &e, &[]), "Texture +50");
@@ -941,6 +978,18 @@ mod tests {
         let mut e = base.clone();
         e.grain.enabled = !e.grain.enabled;
         assert!(describe(&base, &e, &[]).starts_with("Grain o"));
+        let mut e = base.clone();
+        e.effects.halation.amount = 0.4;
+        assert_eq!(describe(&base, &e, &[]), "Effects");
+        let mut off = e.clone();
+        off.effects.enabled = false;
+        assert_eq!(describe(&e, &off, &[]), "Effects off");
+        let mut e = base.clone();
+        e.lens_blur.enabled = true;
+        assert_eq!(describe(&base, &e, &[]), "Lens blur on");
+        let mut moved = e.clone();
+        moved.lens_blur.focus = Some(0.4);
+        assert_eq!(describe(&e, &moved, &[]), "Lens blur");
         let mut e = base.clone();
         e.output_sharpen.amount = 0.6;
         assert_eq!(describe(&base, &e, &[]), "Output sharpen 60%");

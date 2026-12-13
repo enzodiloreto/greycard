@@ -149,6 +149,19 @@ SHA256SUMS` on a Mac).
 Your edits are saved as you go, in a `.gcd` file beside each raw. Copy
 those along with the raws to move a shoot.
 
+Work that takes a while (an export, an import, a backup, a merge, a
+model download, the library's index) runs in the background as a
+**job**. While there are jobs, the right of the top bar says what the
+first one is doing, such as "Exporting" or "Indexing", with how many
+more run or wait beside it, and a ring that fills as the work goes and
+turns while it can't say how far it is. Click it for the jobs list:
+each job's name, where it has got, and a bar. A square stops a job
+that can stop. A job waiting for another to finish, such as a second
+merge, is dimmed until it starts; a waiting index pass can be taken
+off with its **×**. A finished job leaves the list a few seconds
+later. A job where something did not go turns the ring and its words
+red, and stays on the list until its **×** dismisses it.
+
 The window opens no taller than your screen, so on a 13 or 14 inch
 laptop the buttons of a sheet such as Export stay in reach.
 
@@ -161,8 +174,9 @@ next start ([Scale](guide/settings.md#scale)).
 Working with your photos:
 
 - [Folders and the library](guide/library.md): opening folders, library
-  roots, the folder tree, filtering, sorting, collections, a raw's
-  camera JPEG, where edits are kept, RawTherapee profiles
+  roots, the folder tree, the filter and saved filters, sorting,
+  collections, a raw's camera JPEG, where edits are kept, RawTherapee
+  profiles
 - [Importing](guide/import.md): from a card, a folder where it is, or
   a Lightroom Classic catalog
 - [Culling and rating](guide/culling.md): ratings, flags, labels,
@@ -187,14 +201,15 @@ Finishing and reference:
 
 - [Exporting](guide/export.md)
 - [Settings](guide/settings.md)
+- [The preset format](guide/preset-format.md): the `.gcp` JSON reference
 
 ## Keys
 
-Press **?** in the editor, or choose **Help** > **Keys (?)** at the
-foot of the left pane, for these on a sheet you can search. The sheet
-is made from the table the editor reads its keys from, so it always
-matches the build you have. **Help** also opens this guide and the
-bug form.
+Press **?** in the editor, or choose **Keys (?)** from the **Help**
+(**?**) menu at the right of the top bar, for these on a sheet you can
+search. The sheet is made from the table the editor reads its keys from,
+so it always matches the build you have. The **Help** menu also opens
+this guide and the bug form.
 
 To change a key, open **Settings** (Ctrl+,) and choose **Keys**:
 click an action's key, then press the new one, modifiers and all;
@@ -226,6 +241,8 @@ shows your own.
 | ← → | Previous or next frame |
 | Shift+← → | Previous or next frame, added to the selection |
 | ↑ ↓ | In the grid, the frame above or below (with Shift, added) |
+| ↓ | In Cull, swap the frame kept on the left with the one beside it |
+| ↑ | In Cull, keep the frame beside the left one in its place, and bring in the next |
 | Home, End | The first or the last frame (with Shift, added) |
 | Alt+← → | In the grid, back or forward through the folders visited |
 | Ctrl+A | Select every frame shown |
@@ -241,22 +258,25 @@ again. In Cull, the mouse's buttons step the frames instead.
 
 | Key | Does |
 |---|---|
-| G | Library (the grid), and back to the Loupe as it was left |
-| E | The Loupe (one frame), in the mode it was left in: Cull or Develop |
+| G | Library (the grid), and back to Library's loupe |
+| E | In Library, the Loupe on one frame; in Develop, the Edit tool |
 | D | Develop: the Loupe with the edit panel |
+| Ctrl+1 or Ctrl+Alt+1 | Library, as it was left: the grid or Cull |
+| Ctrl+2 or Ctrl+Alt+2 | Develop, on the open frame |
+| I | Info: the frame's metadata, and back |
 | L | The lightbox, and back |
-| C | Cull; in the Loupe, Cull or Develop in turn |
-| V | In Cull, compare two or four frames |
+| V | In Cull, compare two or four frames; in Develop, black and white on and off |
 | Enter | Open the frame chosen in the grid or the lightbox; from Cull, Develop |
 | + − | Bigger or smaller tiles in the grid; fewer or more across the lightbox |
-| Tab | Hide the panels and the filmstrip, and bring them back (in the grid, the left pane) |
-| F6, F7, F8 | The filmstrip, the left pane or the develop panel alone |
+| Tab | Hide the panels and the filmstrip, and bring them back (in the grid, the sidebars; in the lightbox, the left pane) |
+| F6, F7, F8 | Toggle the filmstrip, the left pane, or the right sidebar alone |
 | F11 | Full screen, and back (on a Mac, the window's green button) |
 | Space | Fit or 1:1, where the camera focused when the raw says |
 | Z | Fit or 3:1, the same way |
 | F | A mat of the canvas around the picture at Fit, or none |
 | J | In the Loupe, shadow and highlight clipping warnings; in the lightbox, the badges |
 | Shift+J | In the Loupe, focus peaking: the sharpest parts painted over the picture |
+| Shift+I | In Develop, fold or show the frame details and scopes |
 | S | Soft proof (in the grid, a stack: below) |
 
 **Ctrl+wheel** over the grid changes the tile size as **+** and **−**
@@ -290,7 +310,8 @@ with a drag moves the picture; a tap of **Space** still zooms.
 | Ctrl+C | Copy the open frame's settings |
 | Ctrl+V | Paste them onto the selected frames |
 | Ctrl+Shift+S | Sync the selected frames to the open one |
-| R | Crop, and Done |
+| C or R | Crop, and Done; in Cull, keep the open frame on the left while comparing two, and let it go |
+| H or Q | Retouch: heal, clone, and fill, and back |
 | W | White balance from a neutral patch: the pipette |
 | M | New mask with a Linear, placed by the next drag |
 | Shift+M | New mask with a Radial, placed by the next drag |
@@ -299,6 +320,8 @@ with a drag moves the picture; a tap of **Space** still zooms.
 | Ctrl+[ Ctrl+] | Brush opacity, less and more |
 | O | Show the mask; in the crop, the next guide over it |
 | Shift+O | In the crop, turn the golden spiral or the triangles |
+| Y | Show the Original beside the edit, and back |
+| Shift+Y | Side by side or split |
 | ↑ ↓ ← →, + − | Nudge the focused slider, or its typed value with ↑ ↓; Shift on an arrow for more, Ctrl on the slider for less, and Shift on a drag for finer |
 | Wheel | Nudge the focused slider, any slider with Shift; Ctrl for finer steps |
 | , . | The previous or the next slider |
@@ -308,7 +331,7 @@ with a drag moves the picture; a tap of **Space** still zooms.
 
 | Key | Does |
 |---|---|
-| Ctrl+F or / | Filter the folder by rating, flag, label or words |
+| Ctrl+F or / | Type in the filter, which also narrows by rating, flag, label, or metadata |
 | Ctrl+O | Open a folder |
 | Ctrl+Shift+I | Import from a card |
 | Ctrl+Shift+E | Export |
@@ -342,8 +365,8 @@ delete sheet.
 
 ## Reporting a problem
 
-Click **Report a problem...** at the bottom of the left panel, or
-choose it from **Help** just above. It opens
+Choose **Report a problem...** from the **Help** (**?**) menu at the
+right of the top bar. It opens
 the bug form in your browser with the version, OS and GPU already
 filled in, and it shows the log file in your file manager so you can
 drag it into the form. In the report, include:

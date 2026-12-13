@@ -32,6 +32,8 @@ Purple has no key; set it from the frame menu.
 the frame menu. **Rating** and **Label** are submenus, and **Pick**,
 **Reject** and **Unflag** are on the menu itself. A check mark shows
 what the frames already have.
+**Turn left** and **Turn right** turn a frame the camera recorded the
+wrong way up, as **[** and **]** do.
 
 ### On several frames
 
@@ -48,7 +50,7 @@ one on a version and every cell of that file follows.
 
 When a second camera's clock was off, its frames sort in the wrong
 place among the first camera's. Select every frame from that camera
-(the **Camera** chip in the [filter](library.md#chips) does it in one
+(the **Camera** column in the [filter](library.md#metadata) does it in one
 click), right-click one, and choose **Shift capture time...**. Type
 the difference, such as `+0:05:00` for a clock five minutes slow, or
 `5m`, `-1h`, `30s`; or switch to **Set this frame to** and type the
@@ -63,10 +65,10 @@ An export's EXIF carries the shifted time, and so does the `.xmp`
 with **Write XMP sidecars** on. Ctrl+Z takes a shift back, as it does
 a rating.
 
-Sorting and the Day chips need the library index, so they follow a
+Sorting and the Date column need the library index, so they follow a
 shift for frames under one of your
 [roots](library.md#roots-your-library): there a list sorted by capture
-time puts the frames in their new places, and the Day chips count
+time puts the frames in their new places, and the Date column counts
 them on their new day. Frames the index does not hold keep their
 place.
 
@@ -93,9 +95,12 @@ XMP too, for Lightroom or darktable; picks and rejects stay in the
 
 The **METADATA** section holds the frame's **Title**, **Caption**,
 **Keywords**, and place: **Sublocation**, **City**, **State/Province**,
-and **Country**. It is under the CULLING section in Cull, the last on
-the Develop tab, and in the left pane beside the grid, under the
-import buttons.
+and **Country**. It lives under **CULLING** in Library's loupe, in
+Library's right Info sidebar beside the grid (**I**), and in Develop's
+**Info** tab at the bottom of the right tool strip. Info starts with the
+frame's card: its name, when it was taken (with an asterisk if you
+shifted the time), and the exposure. Click it for the camera, the size,
+and the full time.
 
 Type a title and press **Enter** or **Tab**, or click a frame, to keep it;
 **Esc** puts back what was there. In the Keywords field a comma or
@@ -117,20 +122,20 @@ are written into the frame's [exports](export.md#metadata) too.
 
 Keywords and the title are saved in the `.gcd`, and with **Write XMP
 sidecars** on they go into the XMP as well. The filter's **Keyword**
-chips and its `keyword:` term find the words you add.
+column and its `keyword:` term find the words you add.
 
 ## Culling mode
 
-The loupe has two modes, **Cull** and **Develop**. The right panel's
-tab row reads **Cull** | **Develop**, **Crop**, **Masks**,
-**Retouch**: Cull first, then after a gap the four tabs of Develop,
-and the one you are on is lit. Click **Cull**, or press **C**, to
-cull; from the grid, **C** opens the loupe in Cull. A click on any of
-the four tabs goes back to Develop on that tab.
+In Library, double-click a tile or press **E** (or **Enter**) to open
+Library's loupe in culling mode. Press **Esc** or **G** to return to
+the grid, or **D** (or **Enter** in Cull) to open the frame in Develop.
 Cull shows each frame's own embedded camera JPEG instead of developing
 the raw, so moving from frame to frame is instant. A frame you have
 edited shows its edit instead, as it does in the grid. The right
 panel shows the **CULLING** section in place of the develop tools.
+The **Cull** icon at the right edge hides or shows the Culling panel,
+just as **F8** does. Its open/closed state is saved separately from
+the Info sidebar in the grid.
 
 Leave the loupe in Cull for the grid and come back (**Loupe**, **G**,
 **E** or **Enter**), and it is still in Cull; lumen remembers the
@@ -175,6 +180,9 @@ They fill in once lumen has indexed the folder.
 - **V** cycles through comparing 1, 2 or 4 frames side by side. The
   **Compare** buttons (**1**, **2**, **4**) do the same. Click a frame
   in the compare view to choose it.
+- **C**, or the pin beside the **Compare** buttons, keeps the open
+  frame on the left while you go through the others beside it
+  ([Keeping one frame](#keeping-one-frame)).
 - **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo your rating, flag, and
   label changes from this session. They don't touch any edit. In
   the library the same keys take back a rating, flag, or label too
@@ -185,14 +193,38 @@ They fill in once lumen has indexed the folder.
   moved since; undoing it brings that frame back. A change over
   several frames is undone whole, or for the open frame alone when
   another of them changed since.
-- **Enter**, **Esc** or **D**, or **Develop** at the CULLING
-  section's foot, go to Develop on the frame you are on, on the tab
-  you were on before Cull. **C** does too, and so does a click on one
-  of Develop's tabs, on that tab.
+- **Enter** or **D**, or **Develop** at the CULLING section's foot,
+  go to Develop on the frame you are on, on the tab you were on
+  before Cull. So does **Develop** in the strip at the window's left
+  edge (**Ctrl+2**). **Esc** goes back to the grid.
 
 A word over the picture confirms each key, such as the new rating.
 When the key makes the frame fall outside the filter, the word says
 so too ("No stars; hidden by the filter").
+
+### Keeping one frame
+
+To find the best of a burst, keep the best so far in place and go
+through the rest beside it. Press **C**, or click the pin beside the
+**Compare** buttons: the open frame goes to the left, marked **Kept**,
+and compare goes to two frames if it was not there already. Then:
+
+- **← →** change only the frame on the right, through the frames the
+  filter shows.
+- **↓** swaps the two.
+- **↑** keeps the frame on the right in place of the left one, and
+  brings in the next. At the last frame the one it replaces comes in
+  beside it.
+
+The frame on the right is the open one, so ratings, flags, labels,
+and **Move on** are its own. To rate the kept frame, click it: it stays
+on the left, and the next arrow goes back to the frames on the right.
+**Space** and **Z** zoom both to the same spot, and the status line
+names the kept frame.
+
+**C** or the pin again lets the frame go, and compare goes back to
+frames next to each other. So do **V**, the **1** and **4** buttons,
+leaving Cull, and a filter that hides the kept frame.
 
 ### Comparing versions
 
@@ -226,8 +258,9 @@ that aren't reachable right now, or are slow to read.
   wrong way up. The **[** and **]** keys do the same, in culling, the
   grid, and the loupe, unless a brush or a repair tool is in hand,
   when they size it. In culling nothing is developed.
-- **Show** filters the folder by rating, flag, label or words, the
-  same filter as the grid's header. See [the library](library.md).
+- **Show** is the filter, the same one as the grid's header: its
+  **Text**, **Attribute**, and **Metadata** sections stacked to fit the
+  panel. See [the filter](library.md#the-filter).
 - **Move on after a rating, flag or label** steps to the next frame
   after each key, so rating a shoot is one key a frame. It is off
   until you turn it on, and acts only when one frame is selected. It

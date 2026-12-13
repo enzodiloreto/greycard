@@ -130,6 +130,9 @@ pub(crate) fn time_moves(st: &mut State, app: &App) {
 }
 
 fn time_move(st: &mut State, app: &App, which: Timed) {
+    // With the before and after view on, the first move waits for the
+    // Original beside the edit.
+    let waits = crate::panel::beside::waits(st);
     let (name, timing) = match which {
         Timed::Sharpen => ("sharpen", &mut st.launch.time_sharpen),
         Timed::Clarity => ("clarity", &mut st.launch.time_clarity),
@@ -139,6 +142,9 @@ fn time_move(st: &mut State, app: &App, which: Timed) {
     let Some((left, sent, samples)) = timing.as_mut() else {
         return;
     };
+    if waits && sent.is_none() && samples.is_empty() {
+        return;
+    }
     if let Some(at) = sent.take() {
         let ms = at.elapsed().as_secs_f64() * 1e3;
         tracing::info!("{name} move to frame: {ms:.1} ms");
@@ -305,7 +311,51 @@ pub(crate) fn refused_waiting(st: &mut State, app: &App) -> bool {
     true
 }
 
-/// Write the current file's sidecar once the panel has rested.
+/// A develop slider let go: the rest that records its drag starts
+/// over from the release, so a drag is one step however long it was
+/// held still, and a double-click's jump and reset still fall into
+/// one. Nothing when no save is due, so a click that moved nothing
+/// records nothing.
+pub(crate) fn slider_released(st: &mut State) {
+    if st.develop.save_timer.running() {
+        st.develop.save_timer.restart();
+    }
+}
+
+/// The slider held under the pointer is gone with what it showed (a
+/// tab or a frame left with it held, culling entered): no hold
+/// stands, so the rest records again. A target switched keeps it: the
+/// same slider is under the pointer, editing the new target.
+pub(crate) fn hold_dropped(app: &App) {
+    app.global::<crate::SliderHold>().set_held(false);
+    // The drag is over with the hold: our sliders latch
+    // `SliderKeys.dragging` on the press and clear it on their own
+    // release, which a slider gone with its tab never hears; left
+    // set, the save's rest would defer for ever (§924).
+    app.global::<lumen_slint::SliderKeys>().set_dragging(false);
+}
+
+/// The window's left button let go, or its focus lost
+/// (`side_buttons`): any hold ends as its slider's release would, even
+/// a slider that went with a sheet or a tab and will never hear it.
+/// Ahead of Slint's own routing of the release, so a slider that does
+/// hear it finds the hold ended and does not release it again.
+pub(crate) fn hold_ends(app: &App) {
+    let hold = app.global::<crate::SliderHold>();
+    if hold.get_held() {
+        hold.set_held(false);
+        // As in `hold_dropped`: the slider's own release, which
+        // clears its dragging latch, may never reach it (§924).
+        app.global::<lumen_slint::SliderKeys>().set_dragging(false);
+        hold.invoke_released();
+    }
+}
+
+/// Write the current file's sidecar once the panel has rested. A
+/// slider still held keeps the timer going, so nothing is recorded
+/// mid-drag: its release starts the rest over ([`slider_released`]),
+/// and anything that saves a due change first (a frame left, an undo)
+/// still finds it due.
 pub(crate) fn schedule_save(st: &mut State, app_weak: slint::Weak<App>) {
     // The history's Reset to Original follows the panel at once, not
     // the step the timer records; and a wheel in hand is put down by
@@ -336,6 +386,16 @@ pub(crate) fn schedule_save(st: &mut State, app_weak: slint::Weak<App>) {
                 return;
             }
             let mut st = state.borrow_mut();
+            if app.global::<crate::SliderHold>().get_held() {
+                st.develop.save_timer.restart();
+                return;
+            }
+            // A shape waiting on its download's answer is no step yet:
+            // declined it goes again (`mask::drop_fresh`), and an undo
+            // must not bring it back. The answer saves what is left.
+            if st.develop.fresh_learned.is_some() && st.sheets.fetch.is_some() {
+                return;
+            }
             let edit = read_edit(&app, &st.develop.edit, st.develop.target);
             if save_edit_rested(&mut st, edit)
                 && let Some(c) = st.current
@@ -489,9 +549,7 @@ fn save_edit_with(st: &mut State, edit: Edit, rested: bool) -> bool {
     if !recorded {
         return false;
     }
-    if crate::sidecars::writable(st, c) {
-        crate::sidecars::save_sidecar(st, c);
-    }
+    crate::sidecars::save_sidecar_if_writable(st, c);
     false
 }
 
@@ -521,9 +579,7 @@ pub(crate) fn take_sources(st: &mut State, sources: &[lumen_edit::retouch::Patch
     if !st.line_mut(c).is_some_and(|mut l| l.take_sources(sources)) {
         return false;
     }
-    if crate::sidecars::writable(st, c) {
-        crate::sidecars::save_sidecar(st, c);
-    }
+    crate::sidecars::save_sidecar_if_writable(st, c);
     true
 }
 
@@ -731,6 +787,69 @@ fn read_roughness(shown: f32, base: f32) -> f32 {
     if shown == step(base) { base } else { shown }
 }
 
+/// A slider's value as the panel holds it, over `base`'s, on the steps
+/// it shows (`per` of them to one): `base`'s own where the panel shows
+/// the same step, so opening a frame records nothing, else the step.
+fn read_at(shown: f32, base: f32, per: f32) -> f32 {
+    let step = |r: f32| (r * per).round() / per;
+    let shown = step(shown);
+    if shown == step(base) { base } else { shown }
+}
+
+/// The effects as the panel holds them, over `base`'s, each slider on
+/// the steps it shows ([`read_at`]): a drag back to an Amount's zero is
+/// no op to the bit, and a value at its default writes nothing.
+fn read_effects(app: &App, base: &lumen_edit::Effects) -> lumen_edit::Effects {
+    use lumen_edit::effects::{Bloom, Diffusion, Halation};
+    // Amounts in hundredths, radii in tenths of a thousandth of the long
+    // edge, thresholds in hundredths of a stop, the Hue in degrees.
+    let (amount, radius, stops) = (100.0, 10_000.0, 100.0);
+    let (b, h, d) = (&base.bloom, &base.halation, &base.diffusion);
+    lumen_edit::Effects {
+        enabled: app.get_effects_enabled(),
+        bloom: Bloom {
+            amount: read_at(app.get_bloom_amount(), b.amount, amount),
+            radius: read_at(app.get_bloom_radius(), b.radius, radius),
+            threshold: read_at(app.get_bloom_threshold(), b.threshold, stops),
+        },
+        halation: Halation {
+            amount: read_at(app.get_halation_amount(), h.amount, amount),
+            radius: read_at(app.get_halation_radius(), h.radius, radius),
+            threshold: read_at(app.get_halation_threshold(), h.threshold, stops),
+            hue: read_at(app.get_halation_hue(), h.hue, 1.0),
+        },
+        diffusion: Diffusion {
+            amount: read_at(app.get_diffusion_amount(), d.amount, amount),
+            radius: read_at(app.get_diffusion_radius(), d.radius, radius),
+        },
+    }
+}
+
+/// The lens blur as the panel holds it, over `base`'s, each slider on
+/// the hundredths it shows ([`read_at`]); the Focus Auto, or the
+/// disparity one less how far the slider says, never below a hundredth.
+fn read_lens_blur(app: &App, base: &lumen_edit::LensBlur) -> lumen_edit::LensBlur {
+    let per = 100.0;
+    let focus = if app.get_lens_blur_auto() {
+        None
+    } else {
+        let far = base.focus.map_or(0.5, |q| 1.0 - q);
+        let far = read_at(app.get_lens_blur_far(), far, per).clamp(0.0, 0.99);
+        Some(match base.focus {
+            Some(q) if (1.0 - q - far).abs() < 1e-6 => q,
+            _ => 1.0 - far,
+        })
+    };
+    lumen_edit::LensBlur {
+        enabled: app.get_lens_blur_enabled(),
+        amount: read_at(app.get_lens_blur_amount(), base.amount, per),
+        focus,
+        range: read_at(app.get_lens_blur_range(), base.range, per),
+        boost: read_at(app.get_lens_blur_boost(), base.boost, per),
+        shape: base.shape,
+    }
+}
+
 pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
     let mut edit = base.clone();
     // A curve the panel holds in order that `base` has out of order,
@@ -867,13 +986,15 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
         roughness: read_roughness(app.get_grain_roughness(), base.grain.roughness),
         kind: lumen_edit::grain::Kind::from_name(app.get_grain_kind().as_str()).unwrap_or_default(),
     };
-    let hal_amt = app.get_halation_amount().clamp(0.0, 1.0);
+    let hal_amt = app.get_halation_finish_amount().clamp(0.0, 1.0);
     edit.halation = lumen_edit::Halation {
         enabled: hal_amt > 0.0,
         amount: hal_amt,
-        radius: app.get_halation_radius().clamp(0.0, 1.0),
-        threshold: app.get_halation_threshold().clamp(0.5, 0.99),
+        radius: app.get_halation_finish_radius().clamp(0.0, 1.0),
+        threshold: app.get_halation_finish_threshold().clamp(0.5, 0.99),
     };
+    edit.effects = read_effects(app, &base.effects);
+    edit.lens_blur = read_lens_blur(app, &base.lens_blur);
     edit.output_sharpen = lumen_edit::OutputSharpen {
         enabled: app.get_output_sharpen_enabled(),
         amount: app.get_output_sharpen_amount(),
@@ -1162,9 +1283,29 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     app.set_grain_size(edit.grain.size);
     app.set_grain_roughness(edit.grain.roughness);
     app.set_grain_kind(edit.grain.kind.name().into());
-    app.set_halation_amount(edit.halation.effective_amount());
-    app.set_halation_radius(edit.halation.radius);
-    app.set_halation_threshold(edit.halation.threshold);
+    app.set_halation_finish_amount(edit.halation.effective_amount());
+    app.set_halation_finish_radius(edit.halation.radius);
+    app.set_halation_finish_threshold(edit.halation.threshold);
+    let fx = &edit.effects;
+    app.set_effects_enabled(fx.enabled);
+    app.set_bloom_amount(fx.bloom.amount);
+    app.set_bloom_radius(fx.bloom.radius);
+    app.set_bloom_threshold(fx.bloom.threshold);
+    app.set_halation_amount(fx.halation.amount);
+    app.set_halation_radius(fx.halation.radius);
+    app.set_halation_threshold(fx.halation.threshold);
+    app.set_halation_hue(fx.halation.hue);
+    app.set_diffusion_amount(fx.diffusion.amount);
+    app.set_diffusion_radius(fx.diffusion.radius);
+    let lb = &edit.lens_blur;
+    app.set_lens_blur_enabled(lb.enabled);
+    app.set_lens_blur_amount(lb.amount);
+    app.set_lens_blur_auto(lb.focus.is_none());
+    if let Some(q) = lb.focus {
+        app.set_lens_blur_far(1.0 - q);
+    }
+    app.set_lens_blur_range(lb.range);
+    app.set_lens_blur_boost(lb.boost);
     app.set_look_preserve_luminance(edit.look_lut.preserve_luminance);
     app.set_output_sharpen_enabled(edit.output_sharpen.enabled);
     app.set_output_sharpen_amount(edit.output_sharpen.amount);
@@ -1245,7 +1386,7 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     crate::panel::parts_all::shown(st, edit, app);
     // The look as the panel now holds it, the baseline for the next
     // change (see `mask::look_edited`).
-    *st.develop.look_seen.borrow_mut() = Some((read_look(app), app.get_mask_opacity()));
+    *st.develop.look_seen.borrow_mut() = Some(read_look(app));
     // The headers' resets, by this edit against the frame's Original.
     crate::panel::section_reset::show_section_resets(st, app, edit, target);
 }
@@ -1346,6 +1487,16 @@ pub(crate) const FOLDS: &[Fold] = &[
         App::set_collapsed_vignette,
     ),
     ("grain", App::get_collapsed_grain, App::set_collapsed_grain),
+    (
+        "effects",
+        App::get_collapsed_effects,
+        App::set_collapsed_effects,
+    ),
+    (
+        "lens-blur",
+        App::get_collapsed_lens_blur,
+        App::set_collapsed_lens_blur,
+    ),
     ("proof", App::get_collapsed_proof, App::set_collapsed_proof),
     (
         "monitor",

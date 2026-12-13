@@ -251,7 +251,7 @@ pub(crate) fn bring_knowing(
         .zip(knows.par_iter())
         .map(|(path, knows)| {
             let mut held =
-                lumen_library::held::from_disk_knowing(path, sidecars, fresh, shape, *knows);
+                lumen_library::held::from_disk_knowing(path, sidecars, fresh, shape, knows.clone());
             hold_unreadable(&mut held, path);
             if let Some(read) = read {
                 read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2354,8 +2354,8 @@ mod unreadable {
     }
 
     /// A label on every frame of a folder the index never saw goes as a
-    /// batch; a rating on one of them while it is out is saved on the
-    /// window's thread at once, as on master, and waits on no batch.
+    /// batch; a rating on one of them while it is out is saved by the
+    /// writer, waits on no batch, and is what lands.
     #[test]
     fn a_rating_after_a_label_on_an_unindexed_folder_waits_on_no_batch() {
         use crate::panel::saves::{finish, out, tests::HOLD, tests::wait_moved};
@@ -2369,7 +2369,7 @@ mod unreadable {
         let before = out(&st);
         crate::panel::browser::set_meta(&mut st, &app, &[0], Change::Rating(2));
         let after = out(&st);
-        let saved_here = meta_on_disk(&raws[0]);
+        let saved_here = st.sidecars[0].meta.clone();
         HOLD.set(false);
         assert!(finish(&mut st, None));
         let on_disk = meta_on_disk(&raws[0]);
@@ -2562,11 +2562,11 @@ mod unreadable {
     }
 
     /// A single save of a frame its camera rated and never saved is done
-    /// when it returns, with the stars, as the hook at a Mac's Quit
-    /// (which ends the process in the loop, with no batch landed)
-    /// relies on.
+    /// with the stars once the quit's bounded wait for the saves out
+    /// returns, as the hook at a Mac's Quit (which ends the process in
+    /// the loop) relies on: the save itself is the writer's.
     #[test]
-    fn a_single_first_save_is_done_when_it_returns() {
+    fn a_single_first_save_is_done_by_the_quits_wait() {
         let (dir, raws, app, state, _worker) = rated_never_read("single-first-save", 1);
         crate::panel::saves::tests::HOLD.set(true);
         let mut st = state.borrow_mut();
@@ -2575,13 +2575,13 @@ mod unreadable {
         e.light.exposure = 0.5;
         st.sidecars[0].record(e);
         assert!(crate::sidecars::save_file(&mut st, 0));
+        let landed = crate::panel::saves::finish(&mut st, Some(crate::sync::QUIT_WRITE_WAIT));
         let out = crate::panel::saves::out(&st);
         let on_disk = Sidecar::find(&raws[0]).map(|_| meta_on_disk(&raws[0]).rating);
         crate::panel::saves::tests::HOLD.set(false);
-        assert!(crate::panel::saves::finish(&mut st, None));
         drop(st);
         remove_dir_retry(&dir);
-        assert!(!out, "the save is still on a batch's thread");
+        assert!(landed && !out, "the save is still on the writer");
         assert_eq!(on_disk, Some(3));
     }
 
@@ -3053,6 +3053,7 @@ mod camera_frames {
             camera_frame,
             start: None,
             camera_stars: None,
+            camera_words: None,
         }
     }
 

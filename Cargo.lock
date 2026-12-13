@@ -1975,6 +1975,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "greycard-film"
+version = "0.26.0"
+dependencies = [
+ "dirs 7.0.0",
+ "half",
+ "libm",
+ "log",
+ "lumen-core",
+ "rawcolor",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3382,7 +3399,9 @@ name = "lumen-core"
 version = "0.26.0"
 dependencies = [
  "flate2",
+ "half",
  "image",
+ "libc",
  "libloading 0.9.1",
  "libm",
  "log",
@@ -3527,6 +3546,7 @@ name = "lumen-match"
 version = "0.26.0"
 dependencies = [
  "lumen-core",
+ "rayon",
  "serde",
  "serde_json",
 ]
@@ -4911,7 +4931,7 @@ checksum = "1839c82df8c23135a69c027587efada55602a7311af4b5849313062f831630ca"
 [[package]]
 name = "rawler"
 version = "0.8.0"
-source = "git+https://github.com/jessolmstead/dnglab?rev=c2832e9b8b4e4f635dc15cf3f09e7334aa2771ae#c2832e9b8b4e4f635dc15cf3f09e7334aa2771ae"
+source = "git+https://github.com/jessolmstead/dnglab?rev=227dbe575328bcd6dcca7990e2c38657b869734d#227dbe575328bcd6dcca7990e2c38657b869734d"
 dependencies = [
  "backtrace",
  "bitstream-io",

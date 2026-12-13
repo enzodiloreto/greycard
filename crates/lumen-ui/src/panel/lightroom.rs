@@ -108,8 +108,13 @@ pub(crate) fn open(st: &mut State, app: &App, catalog: PathBuf) {
     st.lightroom.catalog = Some(catalog.clone());
     st.lightroom.roots = std::mem::take(&mut st.lightroom.seed);
     st.lightroom.report = None;
-    app.set_lr_title(tr!("Import {name} from Lightroom", name = name).into());
-    app.set_lr_subtitle(tilde(&catalog).into());
+    app.set_lr_title(
+        tr!(
+            "Import {name} from Lightroom",
+            name = crate::panel::name_mark(crate::panel::path_end(&tilde(&catalog), 52))
+        )
+        .into(),
+    );
     app.set_lr_note("".into());
     app.set_lr_set(name.into());
     app.set_lr_creations(true);
@@ -226,6 +231,25 @@ fn fraction_of(p: Progress) -> f32 {
         Progress::Finishing => 1.0,
         _ => -1.0,
     }
+}
+
+/// How far the whole write has come, 0 to 1, for its row on the jobs
+/// list and the top bar's ring: the three counted steps a third each,
+/// in the order they come, so the bar only fills and never empties
+/// between steps; a step that counts nothing yet sits at its start.
+fn whole_of(p: Progress) -> f32 {
+    let (step, done, of) = match p {
+        Progress::Mapping { done, of } => (0.0, done, of),
+        Progress::Looking { done, of } => (1.0, done, of),
+        Progress::Writing { done, of } => (2.0, done, of),
+        Progress::Finishing => return 1.0,
+    };
+    let within = if of > 0 {
+        (done as f32 / of as f32).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (step + within) / 3.0
 }
 
 /// Cancel, Escape or a click beside the sheet: the sheet closed, and a
@@ -370,6 +394,43 @@ pub(crate) fn show(st: &State, app: &App) {
     app.set_lr_warning(warning.into());
     app.set_lr_remedy(remedy.into());
     app.set_lr_summary(sheet.summary.into());
+    // The dry run in figures, as the other sheets count what they hold.
+    let facts = report
+        .filter(|r| r.images > 0)
+        .map(|r| {
+            let collections = r.collections.len() + r.smart.len();
+            let mut facts = vec![
+                crate::panel::fact(r.images, tr!("Frame" | "Frames" % r.images), false),
+                // Lightroom import sheet: under the count of the catalog's frames not found on disk
+                crate::panel::fault(r.images.saturating_sub(r.found), tr!("Missing")),
+                // Lightroom import sheet: under the count of frames that carry edits
+                crate::panel::fact(r.with_edits, tr!("With edits"), r.with_edits == 0),
+            ];
+            if collections > 0 {
+                facts.push(crate::panel::fact(
+                    collections,
+                    tr!("Collection" | "Collections" % collections),
+                    false,
+                ));
+            }
+            if r.stacks > 0 {
+                facts.push(crate::panel::fact(
+                    r.stacks,
+                    tr!("Stack" | "Stacks" % r.stacks),
+                    false,
+                ));
+            }
+            if r.copies > 0 {
+                facts.push(crate::panel::fact(
+                    r.copies,
+                    tr!("Virtual copy" | "Virtual copies" % r.copies),
+                    false,
+                ));
+            }
+            facts
+        })
+        .unwrap_or_default();
+    app.set_lr_facts(crate::panel::tally(facts));
     app.set_lr_done(sheet.done.unwrap_or_default().into());
     let details: Vec<ReportLine> = sheet
         .details
@@ -435,6 +496,14 @@ pub(crate) fn write(state: &Rc<Shared>, app: &App) {
     app.set_lr_busy_text(tr!("writing...").into());
     app.set_lr_fraction(0.0);
     app.set_lr_running(true);
+    // On the jobs list, by thousandths of the write; it runs to its end.
+    st.work.jobs.start_work(
+        tr!("Import a Lightroom catalog"),
+        1000,
+        crate::jobs::Kind::Lightroom,
+        false,
+    );
+    st.work.jobs.show(app);
     say(app, tr!("importing the catalog: reading it..."));
     let weak = app.as_weak();
     st.lightroom.thread = Some(std::thread::spawn(move || {
@@ -448,6 +517,15 @@ pub(crate) fn write(state: &Rc<Shared>, app: &App) {
                 let line = progress_line(p);
                 let _ = told.upgrade_in_event_loop(move |app| {
                     if app.get_lr_running() {
+                        if let Some(state) = STATE.with(|s| s.borrow().clone()) {
+                            let mut st = state.borrow_mut();
+                            if let Some(id) = st.work.jobs.running_of(crate::jobs::Kind::Lightroom)
+                            {
+                                let done = (whole_of(p) * 1000.0).round() as usize;
+                                st.work.jobs.progress(id, done, line.clone());
+                                st.work.jobs.show(&app);
+                            }
+                        }
                         say(&app, line);
                         app.set_lr_busy_text(format!("{}...", progress_words(p)).into());
                         app.set_lr_fraction(fraction_of(p));
@@ -586,6 +664,16 @@ pub(crate) fn wrote(
             }
         }
     };
+    {
+        let mut st = state.borrow_mut();
+        if let Some(id) = st.work.jobs.running_of(crate::jobs::Kind::Lightroom) {
+            if st.lightroom.report.is_none() || app.get_lr_note() != "" {
+                st.work.jobs.mark_failed(id);
+            }
+            st.work.jobs.finish(id, false, line.clone());
+            st.work.jobs.show(app);
+        }
+    }
     took_up(state, app);
     reread_written(state, app, keys, "lightroom import");
     say(app, line.clone());
@@ -875,7 +963,11 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>) {
                         };
                         match chosen {
                             Ok(Some(catalog)) => open(&mut state.borrow_mut(), &app, catalog),
-                            Ok(None) => app.set_status(tr!("import canceled").into()),
+                            Ok(None) => crate::panel::plate::say_done(
+                                &mut state.borrow_mut(),
+                                &app,
+                                tr!("import canceled"),
+                            ),
                             Err(e) => {
                                 tracing::warn!("file chooser: {e:#}");
                                 app.set_status(chooser::chooser_failed(&e).into());
@@ -977,6 +1069,28 @@ mod tests {
     use super::*;
     use lumen_library::lightroom_catalog::Options;
     use slint::Model;
+
+    /// The jobs row's bar over a whole write: it only fills, from the
+    /// first folder looked for to the finish, a step that counts
+    /// nothing yet holding the bar where the steps before left it.
+    #[test]
+    fn the_whole_write_only_fills() {
+        let steps = [
+            Progress::Mapping { done: 0, of: 0 },
+            Progress::Mapping { done: 1, of: 2 },
+            Progress::Mapping { done: 2, of: 2 },
+            Progress::Looking { done: 0, of: 0 },
+            Progress::Looking { done: 5, of: 10 },
+            Progress::Writing { done: 0, of: 4 },
+            Progress::Writing { done: 4, of: 4 },
+            Progress::Finishing,
+        ];
+        let seen: Vec<f32> = steps.into_iter().map(whole_of).collect();
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        assert_eq!(seen[0], 0.0);
+        assert_eq!(*seen.last().unwrap(), 1.0);
+        assert!(seen.iter().all(|f| (0.0..=1.0).contains(f)), "{seen:?}");
+    }
 
     /// A catalog of two frames under one root, the files a folder of
     /// the root's name beside it, written as Lightroom keeps one; one

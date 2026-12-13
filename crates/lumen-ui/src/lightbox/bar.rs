@@ -261,8 +261,8 @@ fn the_scroll_bar_s_thumb_is_dragged_beside_the_bar() {
     into_lightbox(&app);
     assert!(app.get_lightbox_bar_up());
     assert_eq!(app.get_grid_scroll(), 0.0);
-    let band = app.global::<crate::Theme>().get_scrollbar_band();
-    let x = 1500.0 - band / 2.0;
+    let (band_at, band_sz) = crate::testing::by_id(&app, "GridSheet::band");
+    let x = band_at.x + band_sz.width / 2.0;
     move_to(&app, x, 16.0);
     assert!(app.get_lightbox_bar_up());
     down(&app, x, 16.0);

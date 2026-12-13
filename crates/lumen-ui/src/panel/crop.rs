@@ -71,18 +71,29 @@ pub(crate) fn show_aspects(app: &App, saved: &[String]) {
         vec![tr!("Free").into(), tr!("aspect" => "Original").into()];
 
     let mut keys: Vec<slint::SharedString> = vec!["Free".into(), "Original".into()];
+    // Each entry's shape for its picture, none for the first two and
+    // for Custom.
+    let shape = |aspect: Aspect| match aspect {
+        Aspect::Ratio { w, h } if w > 0.0 && h > 0.0 => w / h,
+        _ => 0.0,
+    };
+    let mut shapes: Vec<f32> = vec![0.0, 0.0];
 
-    for (name, _) in geometry::PRESETS {
+    for (name, aspect) in geometry::PRESETS {
         labels.push(name.into());
         keys.push(name.into());
+        shapes.push(shape(aspect));
     }
 
     for text in saved_clean(saved) {
+        shapes.push(shape(Aspect::from_name("Custom", &text)));
         labels.push(text.as_str().into());
         keys.push(text.into());
     }
     labels.push(tr!("Custom").into());
     keys.push("Custom".into());
+    shapes.push(0.0);
+    app.set_aspect_shapes(ModelRc::new(VecModel::from(shapes)));
 
     app.set_aspect_labels(ModelRc::new(VecModel::from(labels)));
     app.set_aspect_keys(ModelRc::new(VecModel::from(keys)));
@@ -842,6 +853,7 @@ pub(crate) fn read_geometry(app: &App) -> Geometry {
         ),
         portrait: app.get_portrait(),
         past_edge: app.get_geo_past_edge(),
+        decided: false,
     }
 }
 

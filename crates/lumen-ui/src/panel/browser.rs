@@ -22,8 +22,8 @@ use crate::sidecars::write_sidecar;
 use crate::tags::{self, Tags};
 use crate::worker::{Job, Worker};
 use crate::{
-    App, GridPlace, STATE, Shared, State, StripPlace, StripSpan, Thumb, WORKER, cells, chooser,
-    cull, files, filter, grid, selection, settings, strip, tr,
+    App, FilterState, GridPlace, STATE, Shared, State, StripPlace, StripSpan, Thumb, WORKER, cells,
+    chooser, cull, files, filter, grid, selection, settings, strip, tr,
 };
 
 mod open;
@@ -938,6 +938,9 @@ pub(crate) fn turn_frames(
     st.develop.rasters.clear();
     st.develop.learned.clear();
     st.develop.depth = None;
+    st.develop.lens_depth = None;
+    st.develop.lens_depth_pending = false;
+    st.develop.focus_shown = None;
     st.develop.asked.clear();
     st.develop.masks_failed.clear();
     crate::panel::mask::tries_afresh(st);
@@ -976,7 +979,7 @@ pub(crate) fn turn_frames(
         // the develop's words, and when it lands.
         if let Some(words) = &refused {
             app.set_status(words.as_str().into());
-            st.develop.status_after_develop = Some((st.develop.generation, words.clone()));
+            crate::panel::plate::stash(st, crate::panel::plate::Said::Stays(words.clone()));
         }
     }
     app.window().request_redraw();
@@ -2215,7 +2218,7 @@ pub(crate) fn open_paths(state: &Rc<Shared>, app: &App, worker: &Rc<Worker>, pat
     if paths.iter().all(|p| !p.is_dir()) && !state.borrow().views.filter.is_empty() {
         tracing::info!("browser filter cleared for the files asked for");
         state.borrow_mut().views.filter = filter::Filter::default();
-        app.set_filter_text("".into());
+        app.global::<FilterState>().set_text("".into());
     }
     // As for a folder opened by hand: the launch's view is not opened
     // over these once the index is open.
@@ -2535,6 +2538,8 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 // Planned on the list as it stood: a delete out holds
                 // the frames it names.
                 deleting: _,
+                moving: _,
+                move_confirm: _,
                 // Their own types, which follow what they keep or let
                 // a path that no longer matches go.
                 delete_asked: _,
@@ -2593,6 +2598,10 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 // Their own types, which follow what they keep or let
                 // a path that no longer matches go.
                 exporting: _,
+                // Names and lines in words: a root's key is its path
+                // as the pass was asked for, which a move does not
+                // change.
+                jobs: _,
                 export_held: _,
                 export_gathered: _,
                 export_one_line: _,
@@ -2657,6 +2666,7 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 index_ids: _,
                 index_passed: _,
                 index_generation: _,
+                index_of: _,
                 index_progress: _,
                 index_error: _,
                 index_failed: _,
@@ -2699,11 +2709,13 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 stacks_listed: _,
                 stacks: _,
                 filter: _,
+                filter_columns: _,
+                date_open: _,
+                filter_saved: _,
                 index: _,
                 index_reader: _,
                 facets_last: _,
                 facets_cache: _,
-                ranges_last: _,
                 library: _,
                 collections: _,
                 collections_held: _,
@@ -2739,6 +2751,8 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 // or sent again when it no longer matches.
                 focus_pending: _,
                 original: _,
+                // Keyed by the frame, and asked for again for another.
+                beside: _,
                 neighbors_sent: _,
                 people_all: _,
                 // No path, or the open frame's by key or by look.
@@ -2789,6 +2803,7 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 fill_choice: _,
                 target: _,
                 fresh_mask: _,
+                fresh_learned: _,
                 placing: _,
                 brush_row_cuts: _,
                 choosing: _,
@@ -2861,6 +2876,7 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 preset_folds: _,
                 preset_group_asked: _,
                 status_after_develop: _,
+                plate: _,
                 hint: _,
                 peek: _,
                 held: _,
@@ -2878,6 +2894,9 @@ fn follow_paths(st: &mut State, was: &Path, to: &Path) {
                 preset_base: _,
                 preset_preview: _,
                 last_edited: _,
+                lens_depth: _,
+                lens_depth_pending: _,
+                focus_shown: _,
             },
     } = st;
     follow_key(stances, was, to);
@@ -3553,6 +3572,8 @@ pub(crate) fn meta_on_keys(
             && st.culling.cull_move_on
             && paths.len() == 1
             && change.is_key()
+            // The frame kept on the left is rated where it is.
+            && !crate::panel::cull::kept_is_open(&st)
     };
     // On the last row the step has nowhere to go, so a key that takes
     // the frame out of the filtered list leaves nothing on screen
@@ -3562,9 +3583,13 @@ pub(crate) fn meta_on_keys(
     // once or waited for its read.
     let at_end = {
         let st = state.borrow();
-        st.current
-            .and_then(|c| row_of(&st, c))
-            .is_some_and(|r| r + 1 == st.views.shown.len())
+        match crate::panel::cull::step_kept(&st, 1) {
+            Some((_, moves)) => !moves,
+            None => st
+                .current
+                .and_then(|c| row_of(&st, c))
+                .is_some_and(|r| r + 1 == st.views.shown.len()),
+        }
     };
     let may_select = !move_on || at_end;
     let what = match change {
@@ -3693,7 +3718,7 @@ fn meta_on(
     if let Some(said) = said {
         let mut st = state.borrow_mut();
         if st.develop.generation != generation && st.culling.cull.is_none() {
-            st.develop.status_after_develop = Some((st.develop.generation, said.clone()));
+            crate::panel::plate::stash(&mut st, crate::panel::plate::Said::Stays(said.clone()));
         }
         app.set_status(said.into());
     }
@@ -3819,6 +3844,12 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             let Some(app) = app_weak.upgrade() else {
                 return;
             };
+            // Beside a frame kept in Cull, the one on the right steps.
+            let kept = crate::panel::cull::step_kept(&state.borrow(), by);
+            if let Some((next, moves)) = kept {
+                step_to(&state, &app, &worker, next as i32, moves, extend);
+                return;
+            }
             // Along the browser's rows, which the filter may have
             // shortened; a selection the filter hid steps from the
             // nearest row shown.
@@ -3975,7 +4006,7 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                 return;
             };
             let count = state.borrow().views.shown.len() as i32;
-            let next = grid::end(end, count);
+            let next = crate::panel::cull::end_beside(&state.borrow(), grid::end(end, count));
             if next >= 0 {
                 if extend {
                     let mut st = state.borrow_mut();
@@ -4163,7 +4194,11 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
                     };
                     match chosen {
                         Ok(Some(dir)) => open_folder(&state, &app, &worker, &dir),
-                        Ok(None) => app.set_status(tr!("open folder canceled").into()),
+                        Ok(None) => crate::panel::plate::say_done(
+                            &mut state.borrow_mut(),
+                            &app,
+                            tr!("open folder canceled"),
+                        ),
                         Err(e) => {
                             tracing::warn!("file chooser: {e:#}");
                             app.set_status(chooser::chooser_failed(&e).into());

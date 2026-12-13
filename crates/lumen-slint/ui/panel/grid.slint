@@ -3,9 +3,9 @@
 // a row of tiles for the folders in the folder open.
 
 import { Theme, MenuFit } from "../theme.slint";
-import { Thumb, ThumbCell, FilterChip, FacetRow, FacetRange, FolderTile, SortMenu, GridHead, GridPlace } from "../structs.slint";
-import { ButtonKeys, GlassPanel, NameTip, PanelButton, ScrollBand, SizeSlider, ThumbBadges, ThumbMarks, ThumbStack, ThumbTag, TipArea } from "../controls.slint";
-import { FilterBar, HeaderRanges, SortButton } from "filter.slint";
+import { Thumb, ThumbCell, FolderTile, SortMenu, GridHead, GridPlace } from "../structs.slint";
+import { ButtonKeys, FrameDrag, GlassPanel, NameTip, PanelButton, ScrollBand, SizeSlider, ThumbBadges, ThumbMarks, ThumbStack, ThumbTag, TipArea } from "../controls.slint";
+import { FilterBar, FilterRoom, SortButton } from "filter.slint";
 import { LoadingCard } from "loading.slint";
 
 // A button on the lightbox's bar: an icon alone on the bar's dark
@@ -192,6 +192,14 @@ export component GridSheet inherits Rectangle {
     /// A frame dragged from its row to before the row of the slot, or
     /// to the end for a slot past the last.
     callback frame-moved(int, int);
+    /// How many frames dragging `row` would move (1 or selection size).
+    pure callback drag-count(int) -> int;
+    /// A frame (or selection) dropped onto a folder row in the tree.
+    callback frame-dropped-on-folder(int, int);
+    /// A frame (or selection) dropped onto a root row by its path.
+    callback frame-dropped-on-root(int, string);
+    /// A frame drag ended (dropped or canceled), so spring-loaded state restores.
+    callback frame-drag-ended();
     /// The slot a drag is over, -1 for none.
     property <int> drop-slot: -1;
     /// The slot under a point of the sheet: the gap nearest the point
@@ -296,45 +304,20 @@ export component GridSheet inherits Rectangle {
     /// The Loupe asked for, by the header's button or a double-click on
     /// a cell: the window's one way back to it.
     callback loupe-asked();
-    in-out property <[FilterChip]> filter-stars;
-    in-out property <[FilterChip]> filter-flags;
-    in-out property <[FilterChip]> filter-labels;
-    in-out property <bool> filter-exact;
-    in-out property <string> filter-text;
-    in-out property <int> filter-shown;
-    in-out property <int> filter-total;
-    in-out property <bool> filter-on;
     /// Whether the filter bar is shown under the header's top row;
     /// off, the header is that row alone and the filter still applies.
     in property <bool> filter-bar: true;
-    in-out property <bool> filter-focus;
-    in property <[FacetRow]> filter-facets-long;
-    in property <[FacetRow]> filter-facets-short;
-    in property <string> filter-facet-note;
-    callback filter-facet-toggled(int, string, bool);
-    /// ISO and the focal length, a range each over the folder's values.
-    in property <FacetRange> filter-iso-range;
-    in property <FacetRange> filter-focal-range;
-    callback filter-range-moved(int, int, string, string);
-    callback filter-range-reset(int);
-    /// The filter kept as a smart collection: its name asked for.
-    callback filter-save-smart();
-    /// Whether the bar offers Save...: not over a collection.
-    in property <bool> filter-can-save: true;
-    /// The lines the bar's top row takes (`FilterBar.top-lines`), as
-    /// the bar last said: the header's height counts them.
-    property <int> filter-top-lines: 1;
+    /// Which of the bar's sections are open (Text, Attribute,
+    /// Metadata), and a toggle of one, for the settings to keep.
+    in-out property <bool> filter-text-open;
+    in-out property <bool> filter-attribute-open;
+    in-out property <bool> filter-metadata-open;
+    callback filter-tabs-changed();
     /// The bar's Sort menu, and its two picks.
     in property <SortMenu> sort-menu;
     callback sort-picked(int);
     callback sort-turned(bool);
     in-out property <bool> sort-shown;
-    callback filter-star-picked(int);
-    callback filter-flag-toggled(int, bool);
-    callback filter-label-toggled(int, bool);
-    callback filter-exact-toggled();
-    callback filter-text-edited(string);
-    callback filter-cleared();
     /// An import's progress and then its end, said in place of the
     /// selection while the left pane, which says it under Import, is
     /// put away: the grid covers the status plate. Empty for none.
@@ -401,12 +384,16 @@ export component GridSheet inherits Rectangle {
         head := GlassPanel {
             visible: !root.lightbox;
             radius: Theme.radius-lg;
+            // Two rows: the selection's line, then the filter's tabs,
+            // and under them its open sections. Spelled out rather
+            // than asked of the layout: a header whose height settles
+            // a frame late re-flows the sheet twice on the way in, and
+            // the second re-flow is a folder's worth of thumbnails
+            // asked for again.
             height: root.lightbox ? 0px
-                : root.filter-bar ? 2 * Theme.control-height + 2 * (Theme.control-height - 4px)
-                    + 5 * Theme.space-2 + 1px
-                    + (root.filter-top-lines - 1) * (Theme.control-height + Theme.space-1)
-                    + HeaderRanges.room(root.filter-iso-range.values.length > 1,
-                        root.filter-focal-range.values.length > 1, self.width - 2 * Theme.space-4)
+                : root.filter-bar ? 2 * Theme.control-height + 3 * Theme.space-2 + 1px
+                    + FilterRoom.sections(root.filter-text-open, root.filter-attribute-open,
+                        root.filter-metadata-open)
                 : Theme.control-height + 2 * Theme.space-2 + 1px;
             clip: true;
             header := VerticalLayout {
@@ -647,40 +634,13 @@ export component GridSheet inherits Rectangle {
                 }
                 // Made and unmade by an `if`, unlike the header: the
                 // bar comes and goes only from the Settings sheet, and
-                // the one re-flow then is the change asked for. Its top
-                // row's lines reach the header's height as the bar says
-                // them; its chips are built a step after the sheet's
-                // first layout, so at a width where they wrap the sheet
-                // holds its scroll by the line they add.
+                // the one re-flow then is the change asked for.
                 if root.filter-bar: FilterBar {
-                    init => { root.filter-top-lines = self.top-lines; }
-                    changed top-lines => { root.filter-top-lines = self.top-lines; }
                     takes-focus: true;
-                    wanted <=> root.filter-focus;
-                    stars: root.filter-stars;
-                    flags: root.filter-flags;
-                    labels: root.filter-labels;
-                    facets-long: root.filter-facets-long;
-                    facets-short: root.filter-facets-short;
-                    facet-note: root.filter-facet-note;
-                    facet-toggled(c, k, x) => { root.filter-facet-toggled(c, k, x); }
-                    iso-range: root.filter-iso-range;
-                    focal-range: root.filter-focal-range;
-                    range-moved(c, e, l, h) => { root.filter-range-moved(c, e, l, h); }
-                    range-reset(c) => { root.filter-range-reset(c); }
-                    exact: root.filter-exact;
-                    shown: root.filter-shown;
-                    total: root.filter-total;
-                    on: root.filter-on;
-                    text <=> root.filter-text;
-                    star-picked(i) => { root.filter-star-picked(i); }
-                    flag-toggled(i, x) => { root.filter-flag-toggled(i, x); }
-                    label-toggled(i, x) => { root.filter-label-toggled(i, x); }
-                    exact-toggled => { root.filter-exact-toggled(); }
-                    text-edited(t) => { root.filter-text-edited(t); }
-                    cleared => { root.filter-cleared(); }
-                    can-save: root.filter-can-save;
-                    save-smart => { root.filter-save-smart(); }
+                    text-open <=> root.filter-text-open;
+                    attribute-open <=> root.filter-attribute-open;
+                    metadata-open <=> root.filter-metadata-open;
+                    tabs-changed => { root.filter-tabs-changed(); }
                     sort: root.sort-menu;
                     sort-shown <=> root.sort-shown;
                     sort-picked(i) => { root.sort-picked(i); }
@@ -698,9 +658,8 @@ export component GridSheet inherits Rectangle {
             // it; `changed` is for the window resizing under it. A
             // change of height alone moves no cell across the sheet:
             // the scroll holds, by the header's change too, so that a
-            // header grown or shrunk by a line of the filter's chips
-            // (a count that gained a digit) leaves the cells still on
-            // screen. Into or out of the lightbox lays out afresh.
+            // header grown or shrunk (a filter section opened or shut)
+            // leaves the cells still on screen. Into or out of the lightbox lays out afresh.
             init => {
                 root.grid-w = self.width;
                 root.grid-h = self.height;
@@ -1237,18 +1196,36 @@ export component GridSheet inherits Rectangle {
                         property <bool> dragged;
                         property <length> down-x;
                         property <length> down-y;
+                        property <int> drag-cancels: FrameDrag.cancels;
+                        changed drag-cancels => {
+                            if (self.dragging) {
+                                self.dragging = false;
+                                self.dragged = true;
+                                root.drop-slot = -1;
+                            }
+                        }
                         /// A middle press, as the strip's cell has it.
                         property <bool> middle;
                         /// Presses of any button, for the name's tip.
                         property <int> downs;
                         mouse-cursor: self.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
                         moved => {
-                            if (!root.reorder || self.menu || !self.pressed) { return; }
-                            if (!self.dragging && abs(self.mouse-x - self.down-x) + abs(self.mouse-y - self.down-y) > 6px) {
+                            if (root.queue-view || self.menu || !self.pressed) { return; }
+                            let thresh = root.reorder ? 6px : 8px;
+                            if (!self.dragging && abs(self.mouse-x - self.down-x) + abs(self.mouse-y - self.down-y) > thresh) {
                                 self.dragging = true;
+                                FrameDrag.source-row = i;
+                                FrameDrag.count = root.drag-count(i);
+                                FrameDrag.active = true;
                             }
                             if (self.dragging) {
-                                root.drop-slot = root.slot-at(cell.x + self.mouse-x, cell.y + self.mouse-y);
+                                FrameDrag.x = self.absolute-position.x + self.mouse-x;
+                                FrameDrag.y = self.absolute-position.y + self.mouse-y;
+                                if (root.reorder) {
+                                    root.drop-slot = (FrameDrag.target-row >= 0 || FrameDrag.target-root != "")
+                                        ? -1
+                                        : root.slot-at(cell.x + self.mouse-x, cell.y + self.mouse-y);
+                                }
                             }
                         }
                         pointer-event(e) => {
@@ -1257,8 +1234,16 @@ export component GridSheet inherits Rectangle {
                             if (root.side-press(e)) { return; }
                             if (e.kind == PointerEventKind.cancel) {
                                 self.middle = false;
-                                self.dragging = false;
-                                root.drop-slot = -1;
+                                if (self.dragging) {
+                                    self.dragging = false;
+                                    root.drop-slot = -1;
+                                    FrameDrag.active = false;
+                                    FrameDrag.target-row = -1;
+                                    FrameDrag.target-root = "";
+                                    FrameDrag.target-name = "";
+                                    FrameDrag.source-row = -1;
+                                    root.frame-drag-ended();
+                                }
                             }
                             if (e.button == PointerEventButton.middle) {
                                 if (e.kind == PointerEventKind.down) {
@@ -1273,11 +1258,25 @@ export component GridSheet inherits Rectangle {
                                 }
                             }
                             if (e.kind == PointerEventKind.up && self.dragging) {
+                                let target = FrameDrag.target-row;
+                                let target-root = FrameDrag.target-root;
+                                let slot = root.drop-slot;
                                 self.dragging = false;
                                 self.dragged = true;
-                                let slot = root.drop-slot;
                                 root.drop-slot = -1;
-                                if (slot >= 0) { root.frame-moved(i, slot); }
+                                FrameDrag.active = false;
+                                FrameDrag.target-row = -1;
+                                FrameDrag.target-root = "";
+                                FrameDrag.target-name = "";
+                                FrameDrag.source-row = -1;
+                                if (target >= 0) {
+                                    root.frame-dropped-on-folder(i, target);
+                                } else if (target-root != "") {
+                                    root.frame-dropped-on-root(i, target-root);
+                                } else if (root.reorder && slot >= 0) {
+                                    root.frame-moved(i, slot);
+                                }
+                                root.frame-drag-ended();
                                 return;
                             }
                             if (e.kind == PointerEventKind.down) {

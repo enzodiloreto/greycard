@@ -99,12 +99,31 @@ pub const LEVELS: &[Level] = &[
         name: "geometry.past_edge",
         holds: |e| e.geometry.past_edge,
     },
+    // 2026-12-11: the effects (Bloom, Halation, Diffusion) with an
+    // Amount over zero, on or off. A build at 18 draws the frame without
+    // them and would drop them. With every Amount at zero they hold no
+    // level, though they are written: what a build at 18 drops of them
+    // shows nowhere.
+    Level {
+        level: 19,
+        name: "effects",
+        holds: |e| e.effects.has_amount(),
+    },
+    // 2026-12-12: the lens blur away from its default with an Amount
+    // over zero, on or off. A build at 19 draws the frame without it
+    // and would drop it. At no Amount it holds no level, though it is
+    // written: what a build at 19 drops of it shows nowhere.
+    Level {
+        level: 20,
+        name: "lens_blur",
+        holds: |e| !e.lens_blur.is_default() && e.lens_blur.has_amount(),
+    },
     // 2026-12-11: the amount a preset was laid at (Edit::preset_amount),
-    // away from the full amount. A build at 18 reads the edit at the
+    // away from the full amount. A build at 20 reads the edit at the
     // full amount, shows the preset stronger than it stands, and
     // would drop the field.
     Level {
-        level: 19,
+        level: 21,
         name: "preset_amount",
         holds: |e| e.preset_amount != 1.0,
     },
@@ -112,30 +131,30 @@ pub const LEVELS: &[Level] = &[
     // luminance switch: both landed with the 0.20 film work without
     // their levels; the debt is paid here (2026-12-11).
     Level {
-        level: 20,
+        level: 22,
         name: "halation",
         holds: |e| e.halation != crate::Halation::default(),
     },
     Level {
-        level: 21,
+        level: 23,
         name: "look.preserve_luminance",
         holds: |e| e.look_lut.preserve_luminance,
     },
     // 2026-12-11: colors picked from the picture and shifted where
     // the picture is near them (Edit::point_color), away from no
-    // points. A build at 21 reads the edit without them and drops
+    // points. A build at 23 reads the edit without them and drops
     // them on its next save.
     Level {
-        level: 22,
+        level: 24,
         name: "point_color",
         holds: |e| !e.point_color.is_empty(),
     },
     // 2026-12-11: picked point colors inside a mask's look
     // (Look::point_color), away from no points in any adjustment.
-    // A build at 22 reads the edit without them and drops them on
+    // A build at 24 reads the edit without them and drops them on
     // its next save (§868).
     Level {
-        level: 23,
+        level: 25,
         name: "adjustments[].look.point_color",
         holds: |e| e.adjustments.iter().any(|a| !a.look.point_color.is_empty()),
     },
@@ -263,6 +282,41 @@ mod tests {
         assert!((LEVELS[0].holds)(&rough));
     }
 
+    /// Effects with an Amount over zero hold level 19, switched off or
+    /// not; an inert radius with every Amount at zero holds none, so an
+    /// older build still writes the file.
+    #[test]
+    fn effects_with_an_amount_hold_level_19_on_or_off() {
+        let mut edit = Edit::default();
+        edit.effects.bloom.radius = 0.01;
+        edit.effects.halation.hue = 10.0;
+        assert_eq!(write_floor([&edit]), VERSION);
+        edit.effects.diffusion.amount = 0.2;
+        assert_eq!(write_floor([&edit]), 19);
+        assert!((LEVELS[8].holds)(&edit));
+        edit.effects.enabled = false;
+        assert_eq!(write_floor([&edit]), 19);
+    }
+
+    /// A lens blur away from its default with an Amount holds level 20,
+    /// switched off or not; one at no Amount, or at its default (off),
+    /// holds none.
+    #[test]
+    fn a_lens_blur_holds_level_20_on_or_off() {
+        let mut edit = Edit::default();
+        edit.lens_blur.amount = 0.0;
+        edit.lens_blur.range = 0.3;
+        assert_eq!(write_floor([&edit]), VERSION);
+        edit.lens_blur = Default::default();
+        assert_eq!(write_floor([&edit]), VERSION);
+        edit.lens_blur.enabled = true;
+        assert_eq!(write_floor([&edit]), 20);
+        assert!((LEVELS[9].holds)(&edit));
+        edit.lens_blur.boost = 0.9;
+        edit.lens_blur.enabled = false;
+        assert_eq!(write_floor([&edit]), 20);
+    }
+
     /// An edit with a Depth shape, switched off or not, holds level 12,
     /// and with a Roughness besides still 12; one without holds less.
     #[test]
@@ -372,56 +426,56 @@ mod tests {
         assert_eq!(write_floor([&edit]), 13);
     }
 
-    /// An edit laid at other than a preset's full amount holds level
-    /// 19; one at the full amount holds nothing of it.
     #[test]
-    fn a_halation_holds_level_20() {
-        let mut e = Edit::default();
-        assert!(!(LEVELS[9].holds)(&e));
-        e.halation.amount = 0.5;
-        assert!((LEVELS[9].holds)(&e));
-    }
-
-    #[test]
-    fn a_preserve_luminance_holds_level_21() {
-        let mut e = Edit::default();
-        assert!(!(LEVELS[10].holds)(&e));
-        e.look_lut.preserve_luminance = true;
-        assert!((LEVELS[10].holds)(&e));
-    }
-
-    #[test]
-    fn a_point_color_holds_level_22() {
+    fn a_halation_holds_level_22() {
         let mut e = Edit::default();
         assert!(!(LEVELS[11].holds)(&e));
-        e.point_color
-            .push(crate::PointColor::picked(200.0, 0.08, 0.5));
+        e.halation.amount = 0.5;
         assert!((LEVELS[11].holds)(&e));
-        assert_eq!(write_floor([&e]), 22);
     }
 
     #[test]
-    fn an_adjustments_point_color_holds_level_23() {
+    fn a_preserve_luminance_holds_level_23() {
         let mut e = Edit::default();
         assert!(!(LEVELS[12].holds)(&e));
+        e.look_lut.preserve_luminance = true;
+        assert!((LEVELS[12].holds)(&e));
+    }
+
+    #[test]
+    fn a_point_color_holds_level_24() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[13].holds)(&e));
+        e.point_color
+            .push(crate::PointColor::picked(200.0, 0.08, 0.5));
+        assert!((LEVELS[13].holds)(&e));
+        assert_eq!(write_floor([&e]), 24);
+    }
+
+    #[test]
+    fn an_adjustments_point_color_holds_level_25() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[14].holds)(&e));
         let mut a = crate::Adjustment::default();
         a.look
             .point_color
             .push(crate::PointColor::picked(200.0, 0.08, 0.5));
         e.adjustments.push(a);
-        assert!((LEVELS[12].holds)(&e));
-        assert_eq!(write_floor([&e]), 23);
+        assert!((LEVELS[14].holds)(&e));
+        assert_eq!(write_floor([&e]), 25);
     }
 
+    /// An edit laid at other than a preset's full amount holds level
+    /// 21; one at the full amount holds nothing of it.
     #[test]
-    fn a_preset_amount_holds_level_19() {
+    fn a_preset_amount_holds_level_21() {
         let mut edit = Edit::default();
         assert_eq!(write_floor([&edit]), VERSION);
         edit.preset_amount = 0.5;
-        assert_eq!(write_floor([&edit]), 19);
-        assert!((LEVELS[8].holds)(&edit));
+        assert_eq!(write_floor([&edit]), 21);
+        assert!((LEVELS[10].holds)(&edit));
         edit.grain.roughness = 0.8;
-        assert_eq!(write_floor([&edit]), 19);
+        assert_eq!(write_floor([&edit]), 21);
         edit.preset_amount = 1.0;
         assert_eq!(write_floor([&edit]), 11);
     }

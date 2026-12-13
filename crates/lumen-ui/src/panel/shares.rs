@@ -249,6 +249,86 @@ mod tests {
 
     /// Library's pane: `rows` collections beside the folders, the
     /// Library open on its roots tab.
+    /// §924 (merge): upstream's gap-hand tests were written for its
+    /// stacked pane, where FOLDERS/PRESETS/SNAPSHOTS stand together
+    /// and a gap between neighbours can come alive. The glass pane
+    /// (§873) builds one block at a time — FOLDERS on the navigator
+    /// tab, SNAPSHOTS on its own — so the two sides of a gap never
+    /// report together, and no gap ever shows the hand. These pin
+    /// that, long lists and all, instead of the stacked pane's turn.
+    #[test]
+    fn a_gap_in_a_tabbed_pane_shows_no_hand() {
+        let hover = |app: &App| {
+            let (x, y) = gap_above(app, "snapshots-section");
+            for dy in [0.0, 1.0] {
+                app.window()
+                    .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                        position: slint::LogicalPosition::new(x, y + dy),
+                    });
+                slint::platform::update_timers_and_animations();
+            }
+        };
+        for (folders, snapshots) in [(5, 5), (60, 60), (60, 5)] {
+            let app = pane(folders, snapshots);
+            sized(&app, 1600.0);
+            hover(&app);
+            assert!(
+                !app.invoke_share_live(0, 3),
+                "tabbed pane: the gap's neighbours never stand together \
+                 (folders {folders}, snapshots {snapshots})"
+            );
+        }
+    }
+
+    /// §924 (merge): as above — a pointer resting in the gap above
+    /// SNAPSHOTS, its list changing under it, never sees the hand
+    /// turn, because FOLDERS (the gap's other side) is not built
+    /// while the SNAPSHOTS tab stands.
+    #[test]
+    fn a_resting_pointer_sees_no_gap_turn_in_a_tabbed_pane() {
+        let app = pane(60, 60);
+        sized(&app, 1600.0);
+        let snapshots = |n: usize| {
+            let rows: Vec<slint::SharedString> =
+                (0..n).map(|i| format!("snapshot {i}").into()).collect();
+            app.set_snapshot_names(ModelRc::new(VecModel::from(rows)));
+            tick(&app);
+        };
+        let (x, y) = gap_above(&app, "snapshots-section");
+        let rest = |dy: f32| {
+            app.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                    position: slint::LogicalPosition::new(x, y + dy),
+                });
+            tick(&app);
+        };
+        let still = |said: &str| {
+            let (gx, gy) = gap_above(&app, "snapshots-section");
+            near(gx, x, said);
+            near(gy, y, said);
+        };
+        rest(0.0);
+        assert!(
+            !app.invoke_share_live(0, 3),
+            "sixty snapshots, no hand in a tabbed pane"
+        );
+        snapshots(5);
+        still("the gap stayed under the pointer");
+        assert!(!app.invoke_share_live(0, 3), "not asked yet");
+        rest(1.0);
+        assert!(!app.invoke_share_live(0, 3), "a move asked: still no hand");
+        snapshots(60);
+        still("the gap stayed under the pointer");
+        rest(0.0);
+        assert!(!app.invoke_share_live(0, 3), "a move asked: no hand again");
+    }
+
+    /// The share edges lie over the padding at a box's foot, never over
+    /// what the box holds nor the header below: a press low on TAKE
+    /// takes a snapshot, one low on the last folder row picks that
+    /// folder, and one on the title under an edge folds its section.
+    /// Library's pane with FOLDERS and COLLECTIONS open, `rows` rows
+    /// each, in `order`.
     fn library_pane(rows: usize, order: &[&str]) -> App {
         let app = pane(rows, 0);
         let collections: Vec<CollectionChip> = (0..rows)

@@ -38,7 +38,7 @@
 use std::io::{Cursor, Seek, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ::rawler::formats::tiff::{DirectoryWriter, TiffWriter, Value};
+use ::rawler::formats::tiff::{DirectoryWriter, Rational, TiffWriter, Value};
 use ::rawler::imgop::Dim2;
 use ::rawler::tags::{ExifTag, TiffCommonTag};
 
@@ -455,9 +455,9 @@ pub fn rights_xmp(rights: &Rights) -> Option<String> {
 
 /// The EXIF payload of an export that carries nothing else, laid out
 /// as [`payload`]'s: `Artist`, `Copyright`, `ImageDescription`,
-/// `XPTitle`, and `XPKeywords` in the root directory, as said, and no
-/// other tag. None when none of them is said; a location alone makes
-/// no EXIF.
+/// `XPTitle`, and `XPKeywords` in the root directory, as said, and the
+/// export's resolution ([`EXPORT_PPI`]). None when none of them is
+/// said; a location alone makes no EXIF.
 pub fn rights_payload(rights: &Rights) -> Result<Option<Vec<u8>>> {
     if rights.in_exif().is_empty() {
         return Ok(None);
@@ -467,9 +467,28 @@ pub fn rights_payload(rights: &Rights) -> Result<Option<Vec<u8>>> {
         let tiff = TiffWriter::new(&mut buffer).map_err(encode)?;
         let mut root = DirectoryWriter::new();
         put_rights(&mut root, rights);
+        put_resolution(&mut root);
         tiff.build(root).map_err(encode)?;
     }
     Ok(Some(buffer.into_inner()))
+}
+
+/// The resolution every export says it is, in pixels per inch: what a
+/// print shop or an upload form expects, where a file that says nothing
+/// is read at a viewer's own 72 or 96. The pixels are as they are; only
+/// the number changes.
+pub const EXPORT_PPI: u16 = 300;
+
+/// [`EXPORT_PPI`] in pixels per meter, as PNG's `pHYs` says it: 11811.
+pub const EXPORT_PPM: u32 = (EXPORT_PPI as u32 * 10_000 + 127) / 254;
+
+/// [`EXPORT_PPI`] into a root directory: `XResolution` and
+/// `YResolution` as it over one, `ResolutionUnit` 2, inches.
+fn put_resolution(root: &mut DirectoryWriter) {
+    let ppi = Value::Rational(vec![Rational::new(EXPORT_PPI.into(), 1)]);
+    root.add_tag(ExifTag::XResolution, ppi.clone());
+    root.add_tag(ExifTag::YResolution, ppi);
+    root.add_tag(ExifTag::ResolutionUnit, 2u16);
 }
 
 /// The said author and copyright into the root directory, over
@@ -645,6 +664,28 @@ pub fn with_packet(picture: Vec<u8>, packet: impl FnOnce(Option<usize>) -> Strin
     } else {
         picture
     }
+}
+
+/// A PNG with a `pHYs` chunk after its header saying [`EXPORT_PPM`] on
+/// both axes, the unit meters: the image crate's encoder writes none.
+/// Anything but a PNG comes back as it was.
+pub fn with_png_resolution(picture: Vec<u8>) -> Vec<u8> {
+    if !picture.starts_with(b"\x89PNG\r\n\x1a\n") || picture.len() < 33 {
+        return picture;
+    }
+    let mut chunk = 9u32.to_be_bytes().to_vec();
+    chunk.extend(b"pHYs");
+    chunk.extend(EXPORT_PPM.to_be_bytes());
+    chunk.extend(EXPORT_PPM.to_be_bytes());
+    chunk.push(1);
+    chunk.extend(crc32(&chunk[4..]).to_be_bytes());
+    // After the IHDR chunk, as `with_packet` puts the XMP.
+    let at = 8 + 4 + 4 + 13 + 4;
+    let mut out = Vec::with_capacity(picture.len() + chunk.len());
+    out.extend(&picture[..at]);
+    out.extend(chunk);
+    out.extend(&picture[at..]);
+    out
 }
 
 /// PNG's CRC, over the chunk's type and data.
@@ -850,6 +891,9 @@ fn write_tiff<W: Write + Seek>(
             }
         }
     }
+    // With tags or without them, as a JPEG's JFIF and a PNG's pHYs say
+    // it whether or not the file has EXIF.
+    put_resolution(&mut root);
     tiff.build(root).map_err(encode)
 }
 
@@ -952,6 +996,7 @@ fn fill<W: Write + Seek>(
 
     // The picture is written the way up it is shown.
     root.add_tag(ExifTag::Orientation, 1u16);
+    put_resolution(root);
     root.add_tag(ExifTag::Software, provenance.software);
     match provenance
         .written
@@ -1127,6 +1172,52 @@ pub fn name_lens(metadata: &mut RawMetadata, lens: &LensName) {
             .filter(|m| !m.is_empty())
     {
         metadata.exif.lens_make = Some(make.to_string());
+    }
+}
+
+/// One value of a lens specification as exiftool prints it: at most
+/// four decimals, trailing zeros dropped. None for a zero or unknown
+/// (0/0) value, which a lens with no electronics writes, and for one
+/// so near zero that it would print as 0.
+fn spec_number(r: &Rational) -> Option<String> {
+    if r.n == 0 || r.d == 0 {
+        return None;
+    }
+    let text = format!("{:.4}", f64::from(r.n) / f64::from(r.d));
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    (text != "0").then(|| text.to_string())
+}
+
+/// A lens specification (`LensSpecification`, the shortest and longest
+/// focal lengths, then the largest apertures at each) as exiftool
+/// prints `LensInfo`: "9.4-25.7mm f/1.8-2.8" for a zoom, "18.3mm
+/// f/2.8" when both ends are the same. None when any of the four
+/// values is zero or unknown.
+pub fn lens_from_spec(spec: &[Rational; 4]) -> Option<String> {
+    let [wide, tele, bright, dim] = [
+        spec_number(&spec[0])?,
+        spec_number(&spec[1])?,
+        spec_number(&spec[2])?,
+        spec_number(&spec[3])?,
+    ];
+    let range = |a: String, b: String| if a == b { a } else { format!("{a}-{b}") };
+    Some(format!("{}mm f/{}", range(wide, tele), range(bright, dim)))
+}
+
+/// `metadata` naming the lens its own `LensSpecification` describes
+/// where it names none, as `LensModel`: a reader such as iOS Photos
+/// shows a lens by that tag alone. A `LensModel` the file states always
+/// stands, and so does one [`name_lens`] gave, so this goes after it.
+/// The values are the file's own, so they cannot name the wrong lens;
+/// a specification with a zero or unknown value (what an adapted
+/// manual lens writes) names nothing. `LensMake` is left as it is.
+pub fn name_lens_from_spec(metadata: &mut RawMetadata) {
+    let blank = |s: &Option<String>| s.as_deref().is_none_or(|s| s.trim().is_empty());
+    if !blank(&metadata.exif.lens_model) {
+        return;
+    }
+    if let Some(name) = metadata.exif.lens_spec.as_ref().and_then(lens_from_spec) {
+        metadata.exif.lens_model = Some(name);
     }
 }
 
@@ -1366,6 +1457,106 @@ mod tests {
             (unnamed.exif.lens_make, unnamed.exif.lens_model),
             (None, None)
         );
+    }
+
+    /// The lens specification a file carries names its lens as exiftool
+    /// prints `LensInfo`, in a zoom's range or a prime's one length, and
+    /// goes into an export as `LensModel` where the source has none.
+    #[test]
+    fn the_lens_specification_names_a_lens_the_source_does_not() {
+        let spec = |v: [(u32, u32); 4]| v.map(|(n, d)| Rational::new(n, d));
+        let zoom = spec([(94, 10), (257, 10), (18, 10), (28, 10)]);
+        let prime = spec([(183, 10), (183, 10), (28, 10), (28, 10)]);
+        assert_eq!(
+            lens_from_spec(&zoom).as_deref(),
+            Some("9.4-25.7mm f/1.8-2.8")
+        );
+        assert_eq!(lens_from_spec(&prime).as_deref(), Some("18.3mm f/2.8"));
+        let whole = spec([(24, 1), (70, 1), (28, 10), (28, 10)]);
+        assert_eq!(lens_from_spec(&whole).as_deref(), Some("24-70mm f/2.8"));
+
+        let mut m = metadata();
+        m.exif.lens_model = None;
+        m.exif.lens_spec = Some(zoom);
+        name_lens_from_spec(&mut m);
+        let (_, exif) = read(
+            &payload(&Provenance {
+                metadata: &m,
+                software: "greycard test",
+                width: 2,
+                height: 1,
+                srgb: true,
+                written: None,
+                source_name: None,
+                output: None,
+                edit: None,
+                rights: &NO_RIGHTS,
+                focal_length_35mm: None,
+            })
+            .unwrap(),
+        );
+        assert_eq!(
+            text(&exif, ExifTag::LensModel).as_deref(),
+            Some("9.4-25.7mm f/1.8-2.8")
+        );
+        assert_eq!(text(&exif, ExifTag::LensMake), None, "no maker is made up");
+    }
+
+    /// A name the file states, or one named before, stands over the
+    /// specification; a blank one does not.
+    #[test]
+    fn a_lens_the_source_names_wins_over_its_specification() {
+        let zoom = [(94, 10), (257, 10), (18, 10), (28, 10)].map(|(n, d)| Rational::new(n, d));
+        let mut own = metadata();
+        own.exif.lens_spec = Some(zoom);
+        name_lens_from_spec(&mut own);
+        assert_eq!(own.exif.lens_model.as_deref(), Some("RF50mm F1.8 STM"));
+
+        let mut blank = metadata();
+        blank.exif.lens_model = Some("  ".into());
+        blank.exif.lens_spec = Some(zoom);
+        name_lens_from_spec(&mut blank);
+        assert_eq!(
+            blank.exif.lens_model.as_deref(),
+            Some("9.4-25.7mm f/1.8-2.8")
+        );
+
+        let mut named = metadata();
+        named.exif.lens_model = None;
+        named.exif.lens_spec = Some(zoom);
+        name_lens(
+            &mut named,
+            &LensName {
+                make: None,
+                model: "Found 35mm".into(),
+            },
+        );
+        name_lens_from_spec(&mut named);
+        assert_eq!(named.exif.lens_model.as_deref(), Some("Found 35mm"));
+    }
+
+    /// A zero or unknown (0/0) value, which an adapted manual lens
+    /// writes, names nothing, nor does one that would print as 0, nor
+    /// no specification.
+    #[test]
+    fn a_specification_with_a_zero_or_unknown_value_names_nothing() {
+        let good = [(94, 10), (257, 10), (18, 10), (28, 10)];
+        for at in 0..4 {
+            for bad in [(0, 1), (0, 0), (5, 0), (1, 100_000), (4, 100_000)] {
+                let mut v = good;
+                v[at] = bad;
+                let mut m = metadata();
+                m.exif.lens_model = None;
+                m.exif.lens_spec = Some(v.map(|(n, d)| Rational::new(n, d)));
+                name_lens_from_spec(&mut m);
+                assert_eq!(m.exif.lens_model, None, "value {at} is {bad:?}");
+            }
+        }
+        let mut none = metadata();
+        none.exif.lens_model = None;
+        none.exif.lens_spec = None;
+        name_lens_from_spec(&mut none);
+        assert_eq!(none.exif.lens_model, None);
     }
 
     #[test]
@@ -1903,7 +2094,7 @@ mod tests {
     }
 
     /// With nothing else to carry, the rights alone: the two tags in
-    /// the root, no EXIF directory, a packet of `dc:` alone; nothing
+    /// the root beside the resolution, no EXIF directory, a packet of `dc:` alone; nothing
     /// at all when none is said.
     #[test]
     fn the_rights_alone() {
@@ -1916,7 +2107,15 @@ mod tests {
             Some("Zoë Ångström; Jo Doe")
         );
         assert!(root.get_entry(ExifTag::Copyright).is_some());
-        assert_eq!(root.entries().len(), 2, "{root:?}");
+        // And the export's resolution, which every EXIF says.
+        for tag in [
+            ExifTag::XResolution,
+            ExifTag::YResolution,
+            ExifTag::ResolutionUnit,
+        ] {
+            assert!(root.get_entry(tag).is_some(), "{tag:?}");
+        }
+        assert_eq!(root.entries().len(), 5, "{root:?}");
         let p = rights_xmp(&r).unwrap();
         assert!(p.contains("<rdf:li>Jo Doe</rdf:li>") && !p.contains("lumen"));
         assert!(rights_payload(&NO_RIGHTS).unwrap().is_none());

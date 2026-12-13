@@ -18,14 +18,14 @@ fn read(json: &str) -> Result<Sidecar> {
 }
 
 /// A file a newer build wrote: floors read 10, write `write`;
-/// states at 19 with a field this build does not know and enum values
+/// states at 21 with a field this build does not know and enum values
 /// it does not know (a grain, a shape, a repair method, a lens choice,
 /// a brush stroke's op, a component's mode, an aspect); meta; a turn;
 /// a key at the top this build does not know.
-fn schema_19(write: u32) -> String {
+fn schema_21(write: u32) -> String {
     let rest = serde_json::json!({
         "current": {
-            "version": 19,
+            "version": 21,
             "light": {"exposure": 0.5, "sparkle": 3.0},
             "grain": {"kind": "cinema", "amount": 20.0},
             "geometry": {"aspect": {"kind": "golden"}},
@@ -42,7 +42,7 @@ fn schema_19(write: u32) -> String {
         },
         "id": "b",
         "parent": "a",
-        "history": [{"version": 19, "light": {"exposure": 0.25}, "id": "a"}],
+        "history": [{"version": 21, "light": {"exposure": 0.25}, "id": "a"}],
         "meta": {"rating": 3},
         "turn": 1,
         "constellations": ["a later build's own"],
@@ -59,7 +59,7 @@ fn schema_19(write: u32) -> String {
 /// opens with what this build knows of it, and read-only.
 #[test]
 fn a_newer_build_s_file_opens_read_only() {
-    let s = read(&schema_19(NEWER)).unwrap();
+    let s = read(&schema_21(NEWER)).unwrap();
     assert!(s.read_only());
     assert_eq!(s.newer, Some(NEWER));
     assert_eq!(s.current().light.exposure, 0.5);
@@ -79,7 +79,7 @@ fn a_newer_build_s_file_opens_read_only() {
 /// leaves the floor where it was.
 #[test]
 fn a_file_at_our_write_floor_is_written() {
-    let mut json: serde_json::Value = serde_json::from_str(&schema_19(VERSION)).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&schema_21(VERSION)).unwrap();
     json["current"]["version"] = VERSION.into();
     json["history"][0]["version"] = VERSION.into();
     let s = read(&json.to_string());
@@ -188,7 +188,7 @@ fn a_roughness_only_in_the_start_raises_nothing() {
 /// holds what this build would read wrongly.
 #[test]
 fn a_read_floor_past_ours_is_refused() {
-    let mut json: serde_json::Value = serde_json::from_str(&schema_19(NEWER)).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&schema_21(NEWER)).unwrap();
     json["floors"]["read"] = NEWER.into();
     assert!(matches!(read(&json.to_string()), Err(Error::Newer(NEWER))));
 }
@@ -197,7 +197,7 @@ fn a_read_floor_past_ours_is_refused() {
 /// past this schema is refused.
 #[test]
 fn a_file_with_no_floors_is_judged_by_its_states() {
-    let mut json: serde_json::Value = serde_json::from_str(&schema_19(NEWER)).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&schema_21(NEWER)).unwrap();
     json.as_object_mut().unwrap().remove("floors");
     json["current"]["version"] = NEWER.into();
     json["history"][0]["version"] = NEWER.into();
@@ -213,7 +213,7 @@ fn nothing_writes_a_newer_build_s_file() {
     let raw = dir.join("IMG_0001.CR3");
     std::fs::write(&raw, b"raw").unwrap();
     let path = Sidecar::path_for(&raw);
-    let text = schema_19(NEWER);
+    let text = schema_21(NEWER);
     std::fs::write(&path, &text).unwrap();
     let mut s = Sidecar::load(&raw, &Edit::default()).unwrap().unwrap();
     assert!(!s.record(exposed(2.0)), "a step is refused");
@@ -259,7 +259,7 @@ fn a_newer_file_on_disk_or_in_a_join_is_not_written_over() {
     let mut ours = Sidecar::load(&raw, &Edit::default()).unwrap().unwrap();
     // A newer build saves the frame meanwhile.
     let path = Sidecar::path_for(&raw);
-    let text = schema_19(NEWER);
+    let text = schema_21(NEWER);
     std::fs::write(&path, &text).unwrap();
     ours.record(exposed(1.5));
     let stamp = Stamp {
@@ -304,7 +304,7 @@ fn a_newer_build_s_copy_in_the_other_place_is_never_removed() {
         ours.save_unchecked(&raw, ours_at).unwrap();
         let newer = Sidecar::path_in(&raw, newer_at);
         std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
-        let text = schema_19(NEWER);
+        let text = schema_21(NEWER);
         std::fs::write(&newer, &text).unwrap();
         assert_eq!(Sidecar::find(&raw), Some(newer.clone()), "{newer_at:?}");
         let s = Sidecar::load(&raw, &Edit::default()).unwrap().unwrap();
@@ -342,7 +342,7 @@ fn a_copy_s_verdict_is_read_fresh_and_floors_from_the_head() {
     let dir = scratch("floors-verdict");
     let raw = dir.join("IMG_0001.CR3");
     let path = Sidecar::path_for(&raw);
-    std::fs::write(&path, schema_19(NEWER)).unwrap();
+    std::fs::write(&path, schema_21(NEWER)).unwrap();
     assert_eq!(Sidecar::copy_is(&path), crate::CopyIs::Kept);
     assert!(super::by_newer_build(&path));
     let mut ours = Sidecar::default();
@@ -354,7 +354,7 @@ fn a_copy_s_verdict_is_read_fresh_and_floors_from_the_head() {
     // Floors not at the head: a file from before floors, no newer's.
     std::fs::write(
         &path,
-        r#"{"saved": 1, "floors": {"read": 10, "write": 19}}"#,
+        r#"{"saved": 1, "floors": {"read": 10, "write": 21}}"#,
     )
     .unwrap();
     assert!(!super::by_newer_build(&path));
@@ -363,12 +363,12 @@ fn a_copy_s_verdict_is_read_fresh_and_floors_from_the_head() {
     // Ours, then a newer build's of the same length in its place.
     std::fs::write(&path, &text).unwrap();
     assert_eq!(Sidecar::copy_is(&path), crate::CopyIs::Ours);
-    let newer = schema_19(NEWER);
+    let newer = schema_21(NEWER);
     let newer = format!("{newer:<width$}", width = text.len().max(newer.len()));
     std::fs::write(&path, &newer).unwrap();
     assert_eq!(Sidecar::copy_is(&path), crate::CopyIs::Kept);
     // A newer build's cut off mid-write.
-    std::fs::write(&path, &schema_19(NEWER)[..80]).unwrap();
+    std::fs::write(&path, &schema_21(NEWER)[..80]).unwrap();
     assert_eq!(Sidecar::copy_is(&path), crate::CopyIs::Kept);
     lumen_core::testing::remove_dir_retry(&dir);
 }
@@ -387,7 +387,7 @@ fn a_save_over_a_newer_file_keeps_ours_beside_it_and_goes_read_only() {
     ours.save_unchecked(&raw, Placement::Beside).unwrap();
     let mut ours = Sidecar::load(&raw, &Edit::default()).unwrap().unwrap();
     let path = Sidecar::path_for(&raw);
-    let text = schema_19(NEWER);
+    let text = schema_21(NEWER);
     std::fs::write(&path, &text).unwrap();
     assert!(ours.record(exposed(1.75)));
     let stamp = Stamp {

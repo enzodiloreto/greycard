@@ -585,9 +585,12 @@ fn develop_learned(
     let noise = prepared
         .noise_model()
         .context("the learned denoiser needs the frame's noise model")?;
-    let tiling = denoiser.tiling();
+    let (tiling, runs) = (denoiser.tiling(), denoiser.runs());
     let cache = model.and_then(|m| match lumen_ai::DenoiseCache::user() {
-        Ok(cache) => Some((cache, lumen_ai::DenoiseCache::key(m, tiling, &prepared))),
+        Ok(cache) => Some((
+            cache,
+            lumen_ai::DenoiseCache::key(m, tiling, runs, &prepared),
+        )),
         Err(e) => {
             tracing::warn!("no cache for the denoiser's answer: {e}");
             None
@@ -1145,6 +1148,7 @@ fn run_develop(
     if let Some(name) = lumen_engine::lens::named(identity, lens, db.as_ref()) {
         lumen_core::exif::name_lens(&mut metadata, &name);
     }
+    lumen_core::exif::name_lens_from_spec(&mut metadata);
     let settings = &DevelopSettings {
         demosaic: demosaic_for(&frame.layout, demosaic_asked)?,
         // A DCP's look table is read where the editor's default
@@ -1424,6 +1428,7 @@ fn run_develop_picture(
     if let Some(name) = lumen_engine::lens::named(identity, lens, db.as_ref()) {
         lumen_core::exif::name_lens(&mut p.metadata, &name);
     }
+    lumen_core::exif::name_lens_from_spec(&mut p.metadata);
     let clip_level = p.clip_level();
     let stats = correct_and_sharpen(
         &mut p.image,
@@ -1490,7 +1495,10 @@ fn save_preview(
     path: &std::path::Path,
     provenance: &lumen_core::exif::Provenance<'_>,
 ) -> Result<()> {
-    use image::codecs::{jpeg::JpegEncoder, png::PngEncoder};
+    use image::codecs::{
+        jpeg::{JpegEncoder, PixelDensity},
+        png::PngEncoder,
+    };
     use image::{ExtendedColorType, ImageEncoder};
     let ext = path
         .extension()
@@ -1503,6 +1511,7 @@ fn save_preview(
     match ext.as_str() {
         "jpg" | "jpeg" => {
             let mut enc = JpegEncoder::new_with_quality(&mut bytes, 92);
+            enc.set_pixel_density(PixelDensity::dpi(lumen_core::exif::EXPORT_PPI));
             enc.set_exif_metadata(exif)?;
             enc.write_image(preview.as_raw(), w, h, ExtendedColorType::Rgb8)?;
         }
@@ -1510,6 +1519,7 @@ fn save_preview(
             let mut enc = PngEncoder::new(&mut bytes);
             enc.set_exif_metadata(exif)?;
             enc.write_image(preview.as_raw(), w, h, ExtendedColorType::Rgb8)?;
+            bytes = lumen_core::exif::with_png_resolution(bytes);
         }
         _ => {
             return preview

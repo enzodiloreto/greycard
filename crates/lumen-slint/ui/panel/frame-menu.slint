@@ -50,6 +50,9 @@ export component FrameMenu inherits Rectangle {
     in property <int> back-count;
     in property <string> back-to;
     callback move-back();
+    /// Move to folder...: move the chosen frames and their sidecars
+    /// to a folder picked by the user.
+    callback move-to-folder();
     /// The collections holding some of the frames, the one open in the
     /// browser first, for Remove from each: as many as the window holds.
     in property <[CollectionHeld]> collection-held;
@@ -70,6 +73,10 @@ export component FrameMenu inherits Rectangle {
     /// A rating, a flag or a label ("rating", "flag", "label") and its
     /// value: the stars, or the flag's or label's code.
     callback meta(string, int);
+    /// The frame's own quarter turn over the selection, -1 left and 1
+    /// right: for a shot the camera recorded the wrong way up, and no
+    /// part of the edit.
+    callback turn(int);
     /// The shift-capture-time sheet over the selection.
     callback time-shift();
     callback reveal();
@@ -333,6 +340,18 @@ export component FrameMenu inherits Rectangle {
                 enabled: root.can-meta;
                 activated => { root.time-shift(); }
             }
+            // The frame's own turn, with what else is the file's and
+            // not the edit's: the stars, the flag, the label, the time.
+            MenuItem {
+                title: @tr("Turn left");
+                enabled: root.can-meta && !root.queue;
+                activated => { root.turn(-1); }
+            }
+            MenuItem {
+                title: @tr("Turn right");
+                enabled: root.can-meta && !root.queue;
+                activated => { root.turn(1); }
+            }
             MenuSeparator { }
             Menu {
                 title: @tr("Add to collection");
@@ -404,6 +423,12 @@ export component FrameMenu inherits Rectangle {
                     ? @tr("Move {n} frame back to {}" | "Move {n} frames back to {}" % root.back-count, root.back-to)
                     : @tr("Move back to {}", root.back-to);
                 activated => { root.move-back(); }
+            }
+            if !root.queue: MenuItem {
+                title: root.count > 1
+                    ? @tr("Move {n} frame to folder..." | "Move {n} frames to folder..." % root.count)
+                    : @tr("Move to folder...");
+                activated => { root.move-to-folder(); }
             }
             if root.archive-verb != "" && root.archive-choices.length == 1: MenuItem {
                 // Frame menu: {} is Back up or Bring back, then an archive's name

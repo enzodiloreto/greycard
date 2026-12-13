@@ -8,9 +8,10 @@ use lumen_core::develop::denoise::{DenoiseOptions, Strength};
 
 use crate::halation;
 use crate::{
-    BlackWhite, Camera, Color, Curves, Demosaic, Detail, DisplayCurve, Geometry, Grading, Lens,
-    Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen, PointColor, Result,
-    Sharpen, Tint, VERSION, WhiteBalance, grain, mask, migrate, retouch, vignette,
+    BlackWhite, Camera, Color, Curves, Demosaic, Detail, DisplayCurve, Effects, Geometry, Grading,
+    Lens, LensBlur, Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen,
+    PointColor, Result, Sharpen, Tint, VERSION, WhiteBalance, grain, mask, migrate, retouch,
+    vignette,
 };
 
 /// A development, described.
@@ -94,6 +95,18 @@ pub struct Edit {
     /// develop keys remain unchanged.
     #[serde(default, skip_serializing_if = "halation::Halation::is_off")]
     pub halation: halation::Halation,
+    /// Bloom, Halation, and Diffusion: light spread in the scene,
+    /// after the Detail section and before the sharpen. Left out of a
+    /// sidecar at its default, so every sidecar and develop key written
+    /// before it is unchanged.
+    #[serde(skip_serializing_if = "Effects::is_default")]
+    pub effects: Effects,
+    /// A shallow depth of field drawn from the frame's depth, after the
+    /// retouch and before the Detail section. Off, and left out of a
+    /// sidecar, at its default, so every sidecar and develop key written
+    /// before it is unchanged.
+    #[serde(skip_serializing_if = "LensBlur::is_default")]
+    pub lens_blur: LensBlur,
     #[serde(deserialize_with = "crate::meta::newer_loose")]
     pub demosaic: Demosaic,
     /// The learned highlight fill, by the name of the version the edit
@@ -707,6 +720,8 @@ impl Default for Edit {
             vignette: vignette::Vignette::default(),
             grain: grain::Grain::default(),
             halation: halation::Halation::default(),
+            effects: Effects::default(),
+            lens_blur: LensBlur::default(),
             adjustments: Vec::new(),
             demosaic: Demosaic::default(),
             highlight_fill: None,
@@ -882,6 +897,8 @@ pub fn overlay_changes(before: &Edit, touched: &Edit, onto: &Edit) -> Result<Edi
                 "output_sharpen".into(),
                 serde_json::to_value(e.output_sharpen)?,
             );
+            m.insert("effects".into(), serde_json::to_value(e.effects)?);
+            m.insert("lens_blur".into(), serde_json::to_value(e.lens_blur)?);
         }
         Ok(v)
     };
@@ -1494,6 +1511,25 @@ mod tests {
         let json = sharpened.to_json();
         assert!(json.contains("\"output_sharpen\""), "{json}");
         assert_eq!(Edit::from_json(&json).unwrap(), sharpened);
+        // So are the effects.
+        assert!(!json.contains("effects"), "{json}");
+        let mut glowing = edit.clone();
+        glowing.effects.bloom.amount = 0.4;
+        glowing.effects.halation.hue = 20.0;
+        glowing.effects.diffusion.radius = 0.9;
+        let json = glowing.to_json();
+        assert!(json.contains("\"effects\""), "{json}");
+        assert_eq!(Edit::from_json(&json).unwrap(), glowing);
+        // So is the lens blur, off by default; its Auto focus is written
+        // as none.
+        assert!(!edit.to_json().contains("lens_blur"));
+        let mut blurred = edit.clone();
+        blurred.lens_blur.enabled = true;
+        let json = blurred.to_json();
+        assert!(json.contains("\"lens_blur\""), "{json}");
+        assert_eq!(Edit::from_json(&json).unwrap(), blurred);
+        blurred.lens_blur.focus = Some(0.42);
+        assert_eq!(Edit::from_json(&blurred.to_json()).unwrap(), blurred);
         // An empty document is the default edit, made under the first
         // process, at the sharpen's twenty iterations an edit that
         // leaves them out has; unknown fields are ignored.

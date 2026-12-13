@@ -18,7 +18,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::testing::{folder, settle, state_for, window};
-use crate::{App, FilterChip, HistoryRow, PresetRow};
+use crate::{App, FilterChip, FilterState, HistoryRow, PresetRow};
 
 /// The roles a hand works: what a screen reader offers to press, turn,
 /// move, or type into.
@@ -67,7 +67,7 @@ const COUNTED: [AccessibleRole; 3] = [
 /// no edit panel; the lightbox is immersive, its panels and the top
 /// bar hidden; and each of the four settings categories' restyled
 /// choice rows lost its radio group.
-const LEAST: [(&str, [usize; 3]); 37] = [
+const LEAST: [(&str, [usize; 3]); 38] = [
     ("Cull", [53, 27, 13]),
     ("the Crop tab", [44, 1, 1]),
     ("the Develop tab", [73, 27, 14]),
@@ -79,10 +79,11 @@ const LEAST: [(&str, [usize; 3]); 37] = [
     ("the archive sheet", [75, 27, 14]),
     ("the collection sheet", [75, 27, 14]),
     ("the delete sheet", [75, 27, 14]),
-    ("the export sheet", [79, 28, 25]),
+    ("the export sheet", [79, 28, 24]),
     ("the grid", [27, 0, 0]),
     ("the history tab", [80, 27, 14]),
     ("the import sheet", [78, 28, 15]),
+    ("the Info tab", [34, 0, 0]), // §924: merged PanelHead/Info build (see §924 note)
     ("the keys sheet", [74, 27, 14]),
     ("the lightbox", [2, 0, 0]),
     ("the look remove sheet", [75, 27, 14]),
@@ -97,7 +98,7 @@ const LEAST: [(&str, [usize; 3]); 37] = [
     ("the root sheet", [75, 27, 14]),
     ("the settings sheet, About", [78, 28, 14]),
     ("the settings sheet, Editing", [75, 28, 16]),
-    ("the settings sheet, Export", [76, 27, 17]),
+    ("the settings sheet, Export", [76, 27, 16]),
     ("the settings sheet, Interface", [75, 29, 21]),
     ("the settings sheet, Keys", [114, 27, 14]),
     ("the settings sheet, Library", [74, 31, 18]),
@@ -289,6 +290,8 @@ fn open_every_section(app: &App) {
     app.set_collapsed_sharpen(false);
     app.set_collapsed_vignette(false);
     app.set_collapsed_grain(false);
+    app.set_collapsed_effects(false);
+    app.set_collapsed_lens_blur(false);
     app.set_collapsed_proof(false);
     app.set_collapsed_monitor(false);
     app.set_collapsed_crop(false);
@@ -415,7 +418,7 @@ fn walk() -> Vec<(String, Survey)> {
         places.push((name.to_string(), survey(app)));
     };
     let mut unwalked = Vec::new();
-    for tab in ["Develop", "Crop", "Masks", "Retouch"] {
+    for tab in ["Develop", "Crop", "Masks", "Retouch", "Info"] {
         app.set_panel_tab(tab.into());
         look(&format!("the {tab} tab"), &app);
         unwalked.extend(missing_rows(&app, tab));
@@ -576,10 +579,15 @@ fn a_chip_held_out_says_excluded() {
         code: 0,
     };
     let (out, on) = ("Picked", "Rejected");
-    app.set_filter_flags(ModelRc::new(VecModel::from(vec![
-        chip(out, false, true),
-        chip(on, true, false),
-    ])));
+    app.global::<FilterState>()
+        .set_flags(ModelRc::new(VecModel::from(vec![
+            chip("Unflagged", false, false),
+            chip(out, false, true),
+            chip(on, true, false),
+        ])));
+    // The Attribute section open.
+    app.set_filter_attribute_open(true);
+    settle(&app);
     let held = found(&app, AccessibleRole::Button, out);
     assert!(!held.is_empty(), "the held-out chip {out:?}");
     for chip in held {

@@ -104,10 +104,10 @@ for its name, "Rotate left: part of the edit" and so on):
 
 These are part of the edit, and **Reset all** undoes them.
 
-The **Turn left** and **Turn right** buttons under the row are
-different. They fix a frame the
-camera recorded the wrong way up. They are not part of the edit:
-**Reset all** leaves them. They act on every selected frame. The **[** and **]** keys do the same.
+A frame the camera recorded the wrong way up is fixed somewhere
+else: right-click it and choose **Turn left** or **Turn right**, or
+press **[** or **]**. That turn is not part of the edit: **Reset all**
+leaves it, and it acts on every selected frame.
 
 ### Perspective
 

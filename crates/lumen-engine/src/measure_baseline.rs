@@ -52,8 +52,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use lumen_edit::DisplayCurve;
 use lumen_edit::look::{LookLut, LutChoice};
+use lumen_edit::{DisplayCurve, Edit};
 use lumen_match::exposure::offset_stops;
 
 use crate::camera_match as cm;
@@ -340,6 +340,13 @@ fn matched_under(
     Some((output, it, pairs))
 }
 
+/// The frame's capture lift set on `edit`, and the baseline its line
+/// reports: the body's, lifted as the editor opens the frame.
+fn lifted_baseline(developed: &crate::worker::FrameDevelop, edit: &mut Edit) -> f32 {
+    edit.lift = developed.lift();
+    developed.source().lifted(edit).baseline(&edit.light)
+}
+
 /// One frame measured, at its body's baseline or, `before`, at the one
 /// every body had before the table.
 pub(crate) fn measure(
@@ -370,7 +377,7 @@ pub(crate) fn measure(
             edit.light.baseline = Some(lumen_edit::baseline::BEFORE_BODIES);
         }
         let mut developed = crate::worker::FrameDevelop::develop(&c.path, &edit, lenses)?;
-        line.baseline = developed.source().baseline(&edit.light);
+        line.baseline = lifted_baseline(&developed, &mut edit);
         let jpeg = cm::camera_jpeg(&c.path)?;
         let laid = cm::lay(&mut developed, &jpeg, curve)?;
         line.ncc = laid.reg.ncc;
@@ -893,6 +900,26 @@ pub(crate) fn text(r: &Report) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lifted frame's line carries its lift in its baseline, and a
+    /// frame without one the body's baseline alone.
+    #[test]
+    fn a_lifted_frame_reports_its_lift_in_the_baseline() {
+        let image = || lumen_core::image::WorkingImage {
+            width: 2,
+            height: 2,
+            data: vec![0.18; 12],
+        };
+        let plain = crate::worker::FrameDevelop::of_image(image());
+        let lifted = crate::worker::FrameDevelop::of_image(image()).with_lift(Some(2.0));
+        let mut edit = cm::fit_edit(DisplayCurve::Channels);
+        let base = lifted_baseline(&plain, &mut edit);
+        assert_eq!(edit.lift, None);
+        assert_eq!(base, plain.source().baseline(&edit.light));
+        let up = lifted_baseline(&lifted, &mut edit);
+        assert_eq!(edit.lift, Some(2.0));
+        assert!((up - base - 2.0).abs() < 1e-4, "{base} {up}");
+    }
 
     fn cand(i: usize, iso: u32, fixed: bool, folder: &str) -> Candidate {
         Candidate {

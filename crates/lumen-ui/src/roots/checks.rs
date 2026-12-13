@@ -29,6 +29,12 @@ pub(super) fn offline_of(roots: &[PathBuf], wait: Duration) -> HashSet<PathBuf> 
     hung
 }
 
+/// The library's roots, all of them, for the looks: each on a ladder of
+/// its own ([`Checks::set_roots`]).
+pub(super) fn set_roots(roots: &[PathBuf]) {
+    CHECKS.set_roots(roots);
+}
+
 /// Whether `path` is there, by the editor's looks ([`Checks::answers`]):
 /// `None` when it has not answered within `wait`, or its last look is
 /// still out. In a test a path the test names does not answer, without

@@ -468,7 +468,9 @@ greys take the tint's hue.
 
 ## Noise
 
-Raw only. Choose one of two kinds of noise reduction.
+Raw only. The row along the top chooses the noise reduction: **Off**
+(the default), **Profiled**, or **Learned**. Below it are the chosen
+one's controls alone.
 
 On a Fujifilm X-Trans raw the tiers run networks made for that
 sensor, each a download of its own the first time.
@@ -482,12 +484,14 @@ learned denoise on this graphics card" after its finished line.
 
 ### The learned denoiser
 
-The buttons along the top choose it: **off** (the default), **fast**,
-**balanced** or **best**. The slower tiers clean noise better.
-**fast** is quickest. **best** can take a while on a large frame. On
-an Apple silicon Mac the model runs through Core ML, which is quicker
-than the graphics path it used before; the first run of each tier on
-a machine takes longer while Core ML prepares it.
+**Learned** shows a row of tiers under the top one: **fast**,
+**balanced**, and **best**. Choosing **Learned** comes back at the
+tier it last had while the panel was open, else at **balanced**. The
+slower tiers clean noise better. **fast** is quickest. **best** can
+take a while on a large frame. On an Apple silicon Mac the model runs
+through Core ML, which is quicker than the graphics path it used
+before; the first run of each tier on a machine takes longer while
+Core ML prepares it.
 
 On a graphics card short of memory (a 4 GB card, say), lumen first
 lets go of what it can make again, then runs the model in smaller
@@ -504,13 +508,13 @@ starts at 100%, since color noise is rarely worth keeping. Presets
 leave both alone.
 
 The learned denoiser also does the demosaic (see
-[DEMOSAIC](#demosaic)), so while it is on, the **DEMOSAIC** choice and
-**Denoise** below have no effect.
+[DEMOSAIC](#demosaic)), so while it is on, the **DEMOSAIC** choice has
+no effect.
 
 ### The profiled denoiser
 
-**Denoise** turns it on. It is off by default. **Strength** goes from
-0.1 to 3, with 1.5 as the default. It is quicker than the learned
+**Profiled** shows **Strength** alone, from 0.1 to 3, with 1.5 as the
+default. It is quicker than the learned
 denoiser.
 
 ## Lens
@@ -673,6 +677,10 @@ do not fringe.
 | **Radius** | 0.5 to 3 | The width of the edges it acts on, in pixels of the picture made: an export made smaller is sharpened at the same radius as the full frame. |
 | **Threshold** | 0 to 10% | Differences below it are mostly left alone, so smooth skin, sky, and noise stay smooth. Raise it if grain sharpens. |
 
+**Show mask** paints in red where the sharpening acts, as SHARPEN's
+does: solid on edges, clear on what the Threshold leaves alone, so
+you can raise the Threshold until the sky or skin clears.
+
 At the fit zoom you will see little of it, as with the grain; check
 it at 1:1.
 
@@ -721,6 +729,39 @@ size. At the fit zoom you may hardly see it, so check it at 1:1.
 
 A mask can take the grain away where it reaches, or add more there
 ([Grain in a mask](masks.md#grain-in-a-mask)).
+
+## Effects
+
+Three ways light spreads, each off at an Amount of 0. They follow the
+crop and look the same at any export size.
+
+- **Bloom**: a lens's glow around bright light. **Amount**, **Radius**
+  (how far it reaches), and **Threshold** (how bright light must be to
+  glow, in stops over white).
+- **Halation**: the red-orange fringe film gives a lamp or a bright
+  edge. **Amount**, **Radius**, **Threshold**, and **Hue**.
+- **Diffusion**: a mist filter's veil, which spreads all the light a
+  little and eases the contrast. **Amount** and **Radius**.
+
+## Lens blur
+
+Blurs the picture by its depth, as a wider aperture would: what is in
+focus stays sharp, and the rest blurs more the farther it is from the
+focus. It needs the Depth model, which is offered the first time.
+Without a graphics card it runs on the CPU, where a move takes a few
+seconds on a large frame.
+
+- **Amount**: how strong the blur is.
+- **Focus**: the distance kept sharp, near to far. **Auto** takes the
+  camera's focus point where the file has one. Double-click the
+  slider to go back to Auto.
+- **Focus range**: how deep the sharp zone is.
+- **Boost**: how much bright lights open into discs.
+- **Pick focus**: click the picture where it is to be sharp.
+- **Show focus**: shows what is inside the sharp zone.
+
+A sync, a paste, or a preset carries everything but the Focus, which
+goes back to Auto on each frame.
 
 ## Soft proof and monitor
 

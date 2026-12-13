@@ -20,6 +20,7 @@ use lumen_core::develop::defringe::DefringeOptions;
 use lumen_core::develop::dehaze::DehazeOptions;
 use lumen_core::develop::denoise::DenoiseOptions;
 use lumen_core::develop::dual::DualContrast;
+use lumen_core::develop::effects::EffectsOptions;
 use lumen_core::develop::gain_map::MapPlacement;
 use lumen_core::develop::lens::LensCorrection;
 use lumen_core::develop::local_contrast::LocalContrastOptions;
@@ -607,11 +608,68 @@ pub enum Stage {
     Retouch(Retouch, Fills, Option<crate::shown::Shown>),
     LocalContrast(LocalContrastOptions),
     Dehaze(DehazeOptions),
+    /// Bloom, Halation, and Diffusion: light spread in the scene, its
+    /// thresholds read at the finish's exposure.
+    Effects(EffectsOptions),
+    /// The lens blur (core's `develop::lens_blur`), with the frame's
+    /// depth it was given: none draws the picture as it is.
+    LensBlur(LensBlurStage),
     /// The capture sharpen, and the delta beside it for the masks'
     /// Sharpen when one asks.
     Sharpen(SharpenOptions, Delta),
     /// Working to what the purpose ends at.
     Finish(Finish),
+    /// A stage that reads the frame's depth and changes nothing: a
+    /// test's, of how a depth map reaches the develop, until a stage of
+    /// the edit's reads it. Its map, none while it is not to be had.
+    #[cfg(any(test, feature = "testing"))]
+    DepthProbe(Option<DepthRef>),
+}
+
+/// The lens blur's settings and the depth it reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LensBlurStage {
+    pub options: lumen_edit::lens_blur::Options,
+    /// The frame's depth, given before the walk; none while it is not
+    /// to be had, and the stage leaves the picture as it is.
+    pub depth: Option<DepthRef>,
+}
+
+/// The frame's depth as a develop stage reads it: its disparity
+/// (`lumen_ai::depth::Raw::disparity`), 1 at the near plane and 0 at
+/// infinity, at the model's size (504 on its long side). It lies over
+/// the develop's own frame, the Depth mask's map's: after the lens
+/// correction and at the quarter turns, before the geometry, which is
+/// the finish's; a stage brings it to its picture's size. Compared by
+/// the map's key (`crate::ai::Ai::depth_key`: the file, the lens
+/// correction, the turns), so a list with the map and one without it,
+/// or with another frame's, differ at the stage that reads it, and a
+/// walk resumes from the last point kept before it.
+#[derive(Clone)]
+pub struct DepthRef {
+    pub key: u64,
+    pub map: Arc<lumen_ai::Mask>,
+    /// Where the camera focused, `[x, y, w, h]` as fractions of the
+    /// map's frame (the file's AF point at the frame's turn), where the
+    /// file says: what an Auto focus is found at first. Read with the
+    /// map, so the key, which names the file and the turn, covers it.
+    pub af: Option<[f32; 4]>,
+}
+
+impl PartialEq for DepthRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl std::fmt::Debug for DepthRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "DepthRef({:016x}, {}x{})",
+            self.key, self.map.width, self.map.height
+        )
+    }
 }
 
 /// What the sharpen makes for the masks' Sharpen: nothing; its delta
@@ -650,15 +708,17 @@ impl PartialEq for ProfileRef {
 impl Stage {
     /// Whether the stage has a device version a plan can place on the
     /// GPU: the CA, the profiled denoise, the lens when it moves a
-    /// pixel, the defringe, the local contrast, the dehaze, and the
-    /// sharpen.
+    /// pixel, the defringe, the lens blur, the local contrast, the
+    /// dehaze, the effects, and the sharpen.
     pub fn device(&self) -> bool {
         match self {
             Stage::Ca(_)
             | Stage::Denoise(_)
             | Stage::Defringe(_)
+            | Stage::LensBlur(_)
             | Stage::LocalContrast(_)
             | Stage::Dehaze(_)
+            | Stage::Effects(_)
             | Stage::Sharpen(..) => true,
             Stage::Lens(c) => c.iter().any(LensCorrection::moves),
             _ => false,
@@ -667,12 +727,16 @@ impl Stage {
 
     /// Whether the stage has a device version that takes a picture in
     /// memory and hands one back: the CA, the profiled denoise, the lens
-    /// when it moves a pixel, the defringe, and a demosaic with a device
-    /// version. Every walk with a device runs these there
-    /// ([`crate::walk::plan`]).
+    /// when it moves a pixel, the defringe, the lens blur, and a
+    /// demosaic with a device version. Every walk with a device runs
+    /// these there ([`crate::walk::plan`]).
     pub fn in_memory_on_device(&self) -> bool {
         match self {
-            Stage::Ca(_) | Stage::Denoise(_) | Stage::Lens(_) | Stage::Defringe(_) => self.device(),
+            Stage::Ca(_)
+            | Stage::Denoise(_)
+            | Stage::Lens(_)
+            | Stage::Defringe(_)
+            | Stage::LensBlur(_) => self.device(),
             _ => self.demosaics_on_device(),
         }
     }
@@ -706,7 +770,15 @@ impl Stage {
     /// so a new one is decided here and not taken to commute.
     pub fn commutes_with_turn(&self) -> bool {
         match self {
-            Stage::Lens(_) | Stage::Defringe(_) | Stage::Reduce(_) => false,
+            // Its grids' blocks are laid from the picture's corner,
+            // which a turn moves.
+            Stage::Lens(_) | Stage::Defringe(_) | Stage::Reduce(_) | Stage::Effects(_) => false,
+            // A depth map is its turn's own, and the blur's blocks are
+            // laid from the picture's corner.
+            Stage::LensBlur(_) => false,
+            // A depth map is its turn's own.
+            #[cfg(any(test, feature = "testing"))]
+            Stage::DepthProbe(_) => false,
             Stage::Prepare(_)
             | Stage::Ca(_)
             | Stage::CaFit(_)
@@ -753,9 +825,22 @@ impl Stage {
             Stage::Retouch(..) => "retouch",
             Stage::LocalContrast(_) => "local contrast",
             Stage::Dehaze(_) => "dehaze",
+            Stage::Effects(_) => "effects",
+            Stage::LensBlur(_) => "lens blur",
             Stage::Sharpen(..) => "sharpen",
             Stage::Finish(_) => "finish",
+            #[cfg(any(test, feature = "testing"))]
+            Stage::DepthProbe(_) => "depth probe",
         }
+    }
+
+    /// Whether the stage reads the frame's depth ([`DepthRef`]).
+    pub fn reads_depth(&self) -> bool {
+        #[cfg(any(test, feature = "testing"))]
+        if let Stage::DepthProbe(_) = self {
+            return true;
+        }
+        matches!(self, Stage::LensBlur(_))
     }
 }
 
@@ -851,6 +936,9 @@ pub enum Keep {
     Base,
     /// The base with its retouch.
     Patched,
+    /// The patched picture with its lens blur, where there is one: what
+    /// a Detail move starts from.
+    Blurred,
     /// The picture before the sharpen.
     PreSharpen,
     /// The developed picture, before its finish.
@@ -948,6 +1036,34 @@ impl Steps {
             .any(|(_, why)| matches!(why, Skip::Reduced | Skip::ModelsSee))
     }
 
+    /// Whether a stage of the list reads the frame's depth: the develop
+    /// has its map before the walk ([`Steps::given_depth`]).
+    pub fn reads_depth(&self) -> bool {
+        self.ops().any(Stage::reads_depth)
+    }
+
+    /// The names of the stages that read the frame's depth, for what an
+    /// export without it says.
+    pub fn depth_readers(&self) -> Vec<&'static str> {
+        self.ops()
+            .filter(|s| s.reads_depth())
+            .map(Stage::name)
+            .collect()
+    }
+
+    /// The list with `depth` given to each stage that reads the frame's
+    /// depth; none leaves each to draw without it.
+    pub fn given_depth(&mut self, depth: Option<&DepthRef>) {
+        for step in &mut self.steps {
+            match step {
+                #[cfg(any(test, feature = "testing"))]
+                Step::Op(Stage::DepthProbe(d)) => *d = depth.cloned(),
+                Step::Op(Stage::LensBlur(b)) => b.depth = depth.cloned(),
+                _ => {}
+            }
+        }
+    }
+
     /// Where the list runs the learned highlight fill, if it does.
     pub fn fill_at(&self) -> Option<usize> {
         self.steps
@@ -1042,6 +1158,10 @@ pub struct Needs {
     pub masks: Vec<(u64, usize)>,
     /// Whether the retouch has a patch a model fills.
     pub fills: bool,
+    /// Whether a stage reads the frame's depth ([`wants_depth`]): its
+    /// map is had before the walk, made by an export, read from the
+    /// cache by the window's first round and the reduced develop.
+    pub depth: bool,
 }
 
 /// What `edit` needs under `purpose` before the decode: the models it
@@ -1078,7 +1198,36 @@ pub fn needs(edit: &Edit, purpose: &Purpose) -> Needs {
         look,
         masks: learned_shapes(edit),
         fills,
+        depth: wants_depth(edit, purpose),
     }
+}
+
+/// Whether a stage of `edit`'s develop for `purpose` reads the frame's
+/// depth: the lens blur where it acts, or a test's probe
+/// ([`DEPTH_PROBE`]). Never what the models see, which the depth map is
+/// made from, nor a prefetch's base, nor a merge's frame, which end
+/// before any such stage.
+pub fn wants_depth(edit: &Edit, purpose: &Purpose) -> bool {
+    !matches!(
+        purpose,
+        Purpose::ModelsSee | Purpose::Prefetch | Purpose::MergeInput(_)
+    ) && (depth_probe(edit) || edit.lens_blur.options().is_some())
+}
+
+/// The name of an adjustment that puts the test's depth probe in a
+/// develop ([`Stage::DepthProbe`]), wherever the edit goes: the window,
+/// an export, the command line's, the reduced develop.
+#[cfg(any(test, feature = "testing"))]
+pub const DEPTH_PROBE: &str = "depth probe (a test's)";
+
+#[cfg(any(test, feature = "testing"))]
+fn depth_probe(edit: &Edit) -> bool {
+    edit.adjustments.iter().any(|a| a.name == DEPTH_PROBE)
+}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn depth_probe(_: &Edit) -> bool {
+    false
 }
 
 /// The learned shapes `edit` draws: an adjustment on, its mask live,
@@ -1403,6 +1552,25 @@ pub fn stages(
     if lumen_render::refine::refines(edit) && *purpose != Purpose::ModelsSee {
         s.tap(Tap::MaskPicture);
     }
+    // What reads the frame's depth: past the patched picture, so the
+    // map arriving after a first picture walks again from there, and
+    // before the Detail section. Its map is given before the walk.
+    #[cfg(any(test, feature = "testing"))]
+    if wants_depth(edit, purpose) && depth_probe(edit) {
+        s.op(Stage::DepthProbe(None));
+    }
+    // The lens blur, before the Detail section (the owner's decision):
+    // what the Detail section lifts is the picture as the lens drew it.
+    // Kept after, so a Detail move starts from the blurred picture.
+    if wants_depth(edit, purpose)
+        && let Some(options) = edit.lens_blur.options()
+    {
+        s.op(Stage::LensBlur(LensBlurStage {
+            options,
+            depth: None,
+        }));
+        s.keep(Keep::Blurred);
+    }
     let wants = lumen_edit::DetailWants {
         sample: false,
         ..wants
@@ -1427,6 +1595,14 @@ pub fn stages(
     if *purpose == Purpose::ModelsSee {
         return s;
     }
+    // After the Detail section and the dehaze, which work on the scene,
+    // and before the sharpen, as a filter's or a lens's spread is in
+    // the light the sensor records; not what the models see.
+    s.op_if(
+        edit.effects
+            .options(effects_stops(edit, facts))
+            .map(Stage::Effects),
+    );
     s.keep(Keep::PreSharpen);
     // A mask's Sharpen reads the sharpen's delta, made by the global's
     // settings whether or not the global sharpens the picture.
@@ -1461,6 +1637,22 @@ pub fn stages(
         },
     }));
     s
+}
+
+/// The stops of exposure the finish puts on the picture `facts`
+/// describe under `edit`, which the effects read their thresholds at:
+/// a raw's baseline (its body's or the one the edit keeps, its lift,
+/// and a merge's headroom) and the Exposure; a picture's Exposure.
+fn effects_stops(edit: &Edit, facts: &Facts) -> f32 {
+    let baseline = match facts.input {
+        InputKind::Raw { .. } => edit.look_baseline(
+            &facts.identity.make,
+            &facts.identity.model,
+            facts.headroom(),
+        ),
+        InputKind::Picture { .. } => 0.0,
+    };
+    baseline + edit.light.exposure
 }
 
 /// The version of the learned highlight fill `edit` names, when this
@@ -2363,6 +2555,80 @@ mod tests {
     /// finish on the CPU alone, and only for a range shape under a
     /// Detail section that does something; the viewport's list does
     /// not change, and no band asks for it.
+    /// The effects are a step only where an Amount acts: an edit at
+    /// their default, or switched off, has the list it had before them.
+    /// With one on, the step sits after the dehaze and before the
+    /// picture the sharpen starts from, in every purpose but what the
+    /// models see, and reads its threshold at the finish's exposure,
+    /// where a threshold acts.
+    #[test]
+    fn the_effects_are_a_step_only_where_an_amount_acts() {
+        let plain = Edit::default();
+        let mut edit = plain.clone();
+        edit.effects.bloom.radius = 0.9;
+        edit.effects.halation.hue = 10.0;
+        for p in [Purpose::Viewport, export(), Purpose::Reduced] {
+            assert_eq!(
+                stages(&edit, &p, &raw(0), None),
+                stages(&plain, &p, &raw(0), None)
+            );
+        }
+        edit.detail.dehaze = 0.3;
+        edit.effects.diffusion.amount = 0.4;
+        let effects = |s: &Step| matches!(s, Step::Op(Stage::Effects(_)));
+        for p in [Purpose::Viewport, export(), Purpose::Reduced] {
+            let steps = stages(&edit, &p, &raw(0), None).steps;
+            let at = steps
+                .iter()
+                .position(effects)
+                .expect("the effects are a step");
+            let dehaze = steps
+                .iter()
+                .position(|s| matches!(s, Step::Op(Stage::Dehaze(_))))
+                .unwrap();
+            let pre = steps
+                .iter()
+                .position(|s| matches!(s, Step::Keep(Keep::PreSharpen)))
+                .unwrap();
+            assert!(dehaze < at && at < pre, "{p:?}");
+        }
+        assert!(
+            !stages(&edit, &Purpose::ModelsSee, &raw(0), None)
+                .steps
+                .iter()
+                .any(effects)
+        );
+        let gain = |e: &Edit| {
+            stages(e, &Purpose::Viewport, &raw(0), None)
+                .ops()
+                .find_map(|s| match s {
+                    Stage::Effects(o) => Some(o.gain),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        // The Diffusion alone reads no threshold: an Exposure move gives
+        // the same list, so nothing before the finish walks again.
+        let mut brighter = edit.clone();
+        brighter.light.exposure += 1.0;
+        assert_eq!(gain(&edit), 1.0);
+        assert_eq!(
+            stages(&edit, &Purpose::Viewport, &raw(0), None),
+            stages(&brighter, &Purpose::Viewport, &raw(0), None)
+        );
+        // With the Bloom on, its threshold follows the Exposure.
+        edit.effects.bloom.amount = 0.4;
+        brighter.effects.bloom.amount = 0.4;
+        assert!((gain(&brighter) / gain(&edit) - 2.0).abs() < 1e-5);
+        edit.effects.enabled = false;
+        assert!(
+            !stages(&edit, &Purpose::Viewport, &raw(0), None)
+                .steps
+                .iter()
+                .any(effects)
+        );
+    }
+
     #[test]
     fn the_sample_is_tapped_for_a_finish_on_the_cpu() {
         use lumen_edit::mask::{Component, Shape};

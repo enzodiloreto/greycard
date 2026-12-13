@@ -10,8 +10,8 @@ are in `docs/backlog.md`: an item moves here when we say yes to it.
 
 ## Next
 
-0.14.1: a graphics card that hung or reset under lumen keeps
-working, and what testers report against 0.14.0 is fixed.
+0.15.0: light spreads and a lens blurs in Develop: Bloom, Halation,
+and Diffusion, and a Lens blur by the picture's depth.
 
 - [ ] GPU work that runs past a driver's timeout: an Intel UHD hangs
       seconds after the start, an AMD card resets during a generative
@@ -35,6 +35,10 @@ working, and what testers report against 0.14.0 is fixed.
       folder on another drive installs there, lumen starts, an
       upgrade asks nothing, and the uninstall takes the folder and
       its Path entry away (issue 451)
+- [ ] The EFFECTS and LENS BLUR sections' look and words, judged in
+      the app and signed off (§874, §875)
+- [ ] The lost-GPU banner's words signed off: the two messages, the
+      button, its tooltip, and Dismiss (§887)
 
 ## Planned
 
@@ -243,9 +247,18 @@ What we mean to build, in no order within a theme.
       corrupt or crafted raw can take the decode down. Wants raising
       upstream with a bound against the file's length (found fuzzing
       the Canon mode reader, 2026-11-17)
+- [ ] AMaZE's direction weights summed stably: where all four sit
+      near 0 or 1 the sum cancels and a fast-math driver may differ
+      from the reference; it changes renders, so with a process bump
+- [ ] The profiled denoise's inverse just past its pole: a value in
+      the narrow band above it still comes back far too bright;
+      tried first on a real low-noise-floor profile with noisy
+      black, and a process bump if the reach widens
 
 ### Masks, fill, and models
 
+- [ ] A relight: a light placed over the scene by its depth, after
+      Lens blur and on the same plumbing (§870; pixls 61420)
 - [ ] A worker develop beside a running merge shares ONNX Runtime's one
       WebGPU context with the merge's own denoiser, which has no lock of
       its own (§578); a merge's models on the worker's holders, or a
@@ -352,9 +365,18 @@ What we mean to build, in no order within a theme.
 - [ ] ONNX Runtime's WebGPU Conv is wrong for input channel counts
       that are a multiple of 3 but not 12 (§399); report upstream with
       the reproducer under target/rorem/ortbug
+- [ ] A fill for the empty corners of a crop past the picture's
+      edge, made from the picture, where they are black today (§844)
 
 ### Develop tools and film
 
+- [ ] A film simulation, ported from spektrafilm: a negative and a
+      print stock chosen in a Film section, which takes the tone
+      curve's place. The data reader (§878) and the per-pixel
+      model on the CPU, checked against upstream's own renders
+      (§886), are in; next grain and halation, a trial
+      on real frames, the section, and the GPU. The download waits
+      on the author's word on three files' licenses
 - [ ] Grain's controls and shared core, after the field and the
       tone (§856, §861): the field, the footprint, and the tone
       have landed — a multi-scale Gaussian field in three partly
@@ -563,18 +585,9 @@ What we mean to build, in no order within a theme.
       so the Camera chip lists the body twice; a camera JPEG's make
       and model through the same table as a raw's (issue 225,
       2026-11-28)
-- [ ] Move frames between folders and roots: a drag onto a folder in
-      the tree, and Move to folder on the menu, carrying the sidecars,
-      the XMPs, the companion JPEG, the catalog row, the versions, and
-      the collections; never overwriting, and across drives a verified
-      copy with the source removed last, so an interrupted move leaves
-      each frame whole on one side (issue 99; a contributor's pull
-      request is expected). Whole folders follow: a sequence of frame
-      moves with the subfolders made first, and a name already at the
-      destination asks whether to merge
-
-### Merge: HDR, panorama, and focus stacks
-
+- [ ] Whole folders moved between roots, as frames are (§853): a
+      sequence of frame moves with the subfolders made first, and a
+      name already at the destination asks whether to merge (issue 99)
 - [ ] A focus stack's spill where one or two channels clip, and on
       X-Trans: the hold wants all three at once, about a fifth of a
       blown area, and fires on no X-Trans frame; tell the clip a
@@ -597,6 +610,11 @@ What we mean to build, in no order within a theme.
 
 ### Export and interop with other apps
 
+- [ ] `develop --dng` with `--ai-denoise` writes the learned
+      denoiser's samples: today the DNG is the plain demosaic and only
+      its embedded preview, `--preview`, and `-o` are denoised, with
+      no word that the flag was passed over (issue 433; PR 413 builds
+      it, with the DNG's highlights left unclipped)
 - [ ] A frame whose export failed leaves the queue (§213) with its
       reason only in the status line, when it is the one failure, and
       in the log; nowhere to read why afterwards
@@ -880,6 +898,9 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
 
 ### Color, tone, and camera matching
 
+- [ ] A name of the user's own for a camera recipe's group, such as
+      "Reggie's Portra", that its look carries and a refit keeps;
+      waits on the Fujifilm recipe groups of pull request 580
 - [ ] System and File display profiles differ with the same profile
       picked (issue 53): waits on the reporter's profile; a table-based
       monitor profile is the lead
@@ -953,9 +974,6 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
       turns hue with one; the op in AgX's place takes about 5% of
       chroma from saturated colors with no look at all. Left as it is
       until a frame of the owner's clips under a look
-- [ ] Ricoh GR in camera match: the Image Control read from the
-      DNG's maker note; waits on the reporter's DNG and JPEG pairs
-      (issue 377)
 - [ ] Leica in camera match, the rest: other bodies than the M11
       (an M11-P, M11-D, SL3, or Q3 frame in two styles would say
       whether their notes read the same), and a film style's Contrast
@@ -1018,12 +1036,10 @@ Blocked on something outside the code: a file, a hand run, an upstream answer. E
 - [ ] The sharpen's corner radius offset. Waits on a per-lens notion (§21)
 - [ ] Segment highlights' rebuild modes. Waits on a frame that shows the
       need (§13o)
-- [ ] Nikon High Efficiency, after the build feature (§266): Adobe
-      DNG Converter's decode of the eleven frames against ours, which
-      settles the curve above 1000 DN and the 3% magenta midtones;
-      the report on dnglab/dnglab#835; the decoder read against the
-      standard (§176); HE* from a Z8 or Z9. Waits on a Windows or Mac
-      machine for the converter
+- [ ] Nikon High Efficiency, after the stream's own curve (§867):
+      Adobe DNG Converter's decode of our frames against ours, as a
+      check of our own; HE* from a Z8 or Z9. Waits on a Windows or
+      Mac machine for the converter
 - [ ] Nikon High Efficiency in the published builds: the JPEG XS
       patent pool charges per copy and exempts nothing (§176); the
       macOS system decoder is the one way around it, and a slim one:

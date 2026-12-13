@@ -448,6 +448,9 @@ struct Row {
     /// The camera's own stars as the raw's head gave them, 0 for none;
     /// `None` until read (a row from a build before them, schema 23).
     camera_stars: Option<u8>,
+    /// The words the file's packet gives, as `camera_words` holds them;
+    /// `None` until read (a row from a build before them, schema 29).
+    camera_words: Option<Meta>,
     /// The row says its sidecar holds a develop.
     edited: bool,
     /// The develop key of its edit, as last read; `None` until a pass
@@ -503,6 +506,8 @@ fn list_folder_marked(dir: &Path) -> std::io::Result<(Vec<PathBuf>, bool)> {
 /// for gone, and a share that answered with an error had a folder's rows
 /// marked missing.
 fn is_gone(dir: &Path) -> std::io::Result<bool> {
+    #[cfg(any(test, feature = "fixtures"))]
+    crate::fixture::held_read(dir);
     gone_of(std::fs::metadata(dir))
 }
 
@@ -793,7 +798,11 @@ impl Library {
             .prepare_cached("SELECT 1 FROM mounts WHERE point = ?")
             .and_then(|mut stmt| stmt.exists(params![key]));
         // Read first, so a pass over a share it knows takes no write lock.
+        // Nor written by a pass left behind: what it found may be stale.
         if let Ok(true) = there {
+            return;
+        }
+        if not_abandoned().is_err() {
             return;
         }
         if let Err(e) = self.conn.execute(
@@ -913,6 +922,7 @@ impl Library {
                     }
                 );
                 self.mount_looks = MountLooks::default();
+                not_abandoned()?;
                 if !self.read_only
                     && let Err(e) = self.conn.execute(
                         "DELETE FROM mounts WHERE point = ?",
@@ -1608,6 +1618,7 @@ impl Library {
         // it went with the disk, and may be back. One there again when the
         // walk ends went with a disk that dropped and came back meanwhile;
         // one renamed or deleted stays gone.
+        not_abandoned()?;
         let gone_maybe = std::mem::take(&mut walk.gone_maybe);
         if !gone_maybe.is_empty() {
             if matches!(read_far(walk.far.as_ref(), &root, is_empty_dir), Ok(false)) {
@@ -1667,6 +1678,9 @@ impl Library {
                 Err(Error::Io(e)) if crate::far::is_unanswered(&e) => continue,
                 Err(e) => return Err(e),
             }
+            // After the share's answer, which may have come long after it
+            // was asked: a pass left behind meanwhile marks nothing.
+            not_abandoned()?;
             let had = live_files(self.conn_mut(), &folder, None)?;
             let marked = self.conn_mut().execute(
                 "UPDATE files SET missing_since = ? WHERE folder = ? AND missing_since IS NULL",
@@ -1682,6 +1696,7 @@ impl Library {
         // All at once: a folder gone in this pass is no folder another
         // was renamed to, whatever order they were found in.
         let pairs = self.renames.gone(went, Instant::now());
+        not_abandoned()?;
         follow_missing(self.conn_mut(), &pairs)?;
         walk.report.moved_folders.extend(pairs);
         Ok(walk.report.clone())
@@ -1763,6 +1778,9 @@ fn row_from(r: &rusqlite::Row<'_>, from: usize) -> rusqlite::Result<Row> {
         camera_stars: r
             .get::<_, Option<i64>>(from + 12)?
             .map(|v| v.clamp(0, 5) as u8),
+        camera_words: r
+            .get::<_, Option<String>>(from + 15)?
+            .map(|j| crate::words_of_column(&j)),
     })
 }
 
@@ -1770,7 +1788,7 @@ fn rows_in_folder(conn: &Connection, folder: &[u8]) -> Result<HashMap<Vec<u8>, R
     let mut stmt = conn.prepare_cached(
         "SELECT path, id, size, mtime, sidecar, sidecar_hash, missing_since, style_read, \
          edited, develop_key, hash, mosaic IS NOT NULL, lift IS NOT NULL, camera_stars, \
-         style_failed, exif_unread FROM files WHERE folder = ?",
+         style_failed, exif_unread, camera_words FROM files WHERE folder = ?",
     )?;
     let rows = stmt.query_map(params![folder], |r| {
         Ok((r.get::<_, Vec<u8>>(0)?, row_from(r, 1)?))
@@ -1784,7 +1802,7 @@ fn row_at(conn: &Connection, path: &[u8]) -> Result<Option<Row>> {
         .prepare_cached(
             "SELECT id, size, mtime, sidecar, sidecar_hash, missing_since, style_read, \
              edited, develop_key, hash, mosaic IS NOT NULL, lift IS NOT NULL, camera_stars, \
-             style_failed, exif_unread FROM files WHERE path = ?",
+             style_failed, exif_unread, camera_words FROM files WHERE path = ?",
         )?
         .query_row(params![path], |r| row_from(r, 0))
         .optional()?)
@@ -1944,7 +1962,7 @@ fn move_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
         .create_new(true)
         .open(to)?;
     std::io::Write::write_all(&mut file, &bytes)?;
-    file.sync_all()?;
+    lumen_core::fs::sync_file(&file, to, true)?;
     drop(file);
     std::fs::remove_file(from)
 }
@@ -1958,9 +1976,8 @@ const LOOKED: &[u8] = b"an XMP looked at for a Lightroom develop";
 /// its bytes are never taken for the frame's own.
 const SHARED: &[u8] = b"a culling tool's XMP shared with a JPEG";
 
-/// What a probe read of a file: its EXIF, and the stars its camera
-/// wrote into it, none for none ([`CameraRead`]); and how the read went
-/// ([`Probe`]).
+/// What a probe read of a file: its EXIF, and what it says inside it
+/// ([`CameraRead`]); and how the read went ([`Probe`]).
 type Probed = (Exif, CameraRead, Probe);
 
 /// How a probe went.
@@ -1976,13 +1993,15 @@ enum Probe {
     Cut,
 }
 
-/// The stars a camera wrote into a file, none for none; none at all for
-/// a raw that could not be read for them (no permission), which says
-/// nothing, so its row is left to read them again at a later pass.
-type CameraRead = Option<Option<u8>>;
+/// What a file says inside it: the stars a camera wrote into it and the
+/// words in its packet ([`lumen_edit_io::xmp::Inside`]); none at all
+/// for a file that could not be read for them (no permission), which
+/// says nothing, so its row is left to read them again at a later pass.
+type CameraRead = Option<lumen_edit_io::xmp::Inside>;
 
-/// What a file's summary knows of the stars its camera wrote, before
-/// its sidecar is looked at.
+/// What a file's summary knows of what it says inside it (the stars its
+/// camera wrote, the words in its packet), before its sidecar is looked
+/// at.
 #[derive(Clone)]
 enum Stars {
     /// The file was probed, and these are its stars.
@@ -1995,43 +2014,44 @@ enum Stars {
 }
 
 impl Stars {
-    /// The camera's stars for the summary of `path`, asked only where
-    /// nothing stronger rates the frame (`summary_of`): a probe's where
-    /// there was one, the row's where it has them, and read from the
-    /// raw's head only for a row that has not (one from before them, or
-    /// a move), once.
+    /// What the file says inside it for the summary of `path`, asked
+    /// only where nothing stronger rates or names the frame
+    /// (`summary_of`): a probe's where there was one, the row's where it
+    /// has both the stars and the words, and read from the file's head
+    /// only for a row that has not (one from before them, or a move),
+    /// once.
     fn camera(&self, path: &Path) -> CameraRead {
         match self {
-            Stars::Probed(stars) => return *stars,
+            Stars::Probed(inside) => return inside.clone(),
             Stars::Unchanged(row) => {
-                if let Some(stars) = row.camera_stars {
-                    return Some((stars > 0).then_some(stars));
+                if let Some(inside) = Self::of_row(row) {
+                    return Some(inside);
                 }
             }
             Stars::Unprobed => {}
         }
         disk_call();
-        camera_read(path)
+        lumen_edit_io::on_disk::inside_read(path)
     }
 
-    /// The camera's stars as the row is to keep them (`camera_stars`),
-    /// known without a read: a probe's, or the row's own.
-    fn known(&self) -> Option<u8> {
+    /// What `row` knows of what its file says inside it: both its stars
+    /// and its words, or nothing.
+    fn of_row(row: &Row) -> CameraRead {
+        let (stars, words) = (row.camera_stars?, row.camera_words.clone()?);
+        Some(lumen_edit_io::xmp::Inside {
+            stars: (stars > 0).then_some(stars),
+            words,
+        })
+    }
+
+    /// What the file says inside it as the row is to keep it
+    /// (`camera_stars`, `camera_words`), known without a read: a
+    /// probe's, or the row's own.
+    fn known(&self) -> CameraRead {
         match self {
-            Stars::Probed(stars) => stars.map(|s| s.unwrap_or(0)),
-            Stars::Unchanged(row) => row.camera_stars,
+            Stars::Probed(inside) => inside.clone(),
+            Stars::Unchanged(row) => Self::of_row(row),
             Stars::Unprobed => None,
-        }
-    }
-}
-
-/// [`CameraRead`] of `path`, from its head.
-fn camera_read(path: &Path) -> CameraRead {
-    match lumen_core::decode::camera_rating_read(path) {
-        Ok(rating) => Some(lumen_edit_io::xmp::camera_stars(&rating)),
-        Err(e) => {
-            log::warn!("{}: its camera's rating not read: {e}", path.display());
-            None
         }
     }
 }
@@ -2313,10 +2333,10 @@ fn read_ahead_kept(path: &Path, hint: Option<Row>, looks: bool) -> Ahead {
     ahead.sidecar = sidecar_of(path, looks);
     let stars = match (same, &ahead.exif) {
         (Some(row), Some((probed, _))) if probed.2 != Probe::Read => Stars::Unchanged(row),
-        (_, Some((probed, _))) => Stars::Probed(probed.1),
+        (_, Some((probed, _))) => Stars::Probed(probed.1.clone()),
         (Some(row), None) => Stars::Unchanged(row),
         // Not hashed: the pass goes no further with it.
-        (None, None) => Stars::Probed(Some(None)),
+        (None, None) => Stars::Probed(Some(Default::default())),
     };
     let sidecar = ahead.sidecar.as_ref();
     ahead.summary = summary_with(sidecar, path, &stars);
@@ -2784,6 +2804,7 @@ fn index_paths(
     // a frame: it goes rather than waits under missing.
     let hidden = |key: &[u8]| lumen_core::decode::is_hidden(&path_from_bytes(key));
     if existing.iter().any(|(k, r)| !r.missing || hidden(k)) {
+        not_abandoned()?;
         let tx = begin(conn)?;
         let now = now_secs();
         for (key, row) in &existing {
@@ -2925,6 +2946,41 @@ fn stop_at(
     report.carried = stop.before.carried;
 }
 
+std::thread_local! {
+    /// Whether the pass on this thread has been left behind by its caller:
+    /// see [`abandonable`].
+    static ABANDONED: std::cell::RefCell<Option<Box<dyn Fn() -> bool>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `job` run on this thread with `abandoned` asked before each batch of
+/// rows is written, before a folder's rows are marked missing, and before
+/// a walk's sweep of the folders gone: once it says so, the pass ends
+/// there with [`Error::Abandoned`], having written nothing more. For a
+/// pass whose thread was stuck on a share gone away and is woken long
+/// after its caller left it behind and walked the root afresh: what it
+/// read then is stale, and its rows and its missing marks would undo the
+/// fresh walk's.
+pub fn abandonable<R>(abandoned: Box<dyn Fn() -> bool>, job: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Box<dyn Fn() -> bool>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let was = self.0.take();
+            ABANDONED.with(|a| *a.borrow_mut() = was);
+        }
+    }
+    let _restore = Restore(ABANDONED.with(|a| a.replace(Some(abandoned))));
+    job()
+}
+
+/// [`Error::Abandoned`] when the pass on this thread was left behind.
+fn not_abandoned() -> Result<()> {
+    if ABANDONED.with(|a| a.borrow().as_ref().is_some_and(|f| f())) {
+        return Err(Error::Abandoned);
+    }
+    Ok(())
+}
+
 /// The second phase: the batch's rows, in one write transaction.
 fn write_batch(
     conn: &mut Connection,
@@ -2937,6 +2993,7 @@ fn write_batch(
     if looked.is_empty() {
         return Ok(());
     }
+    not_abandoned()?;
     let tx = begin(conn)?;
     #[cfg(test)]
     UNDER_LOCK.with(|u| u.set(true));
@@ -3036,21 +3093,15 @@ fn write_looked(
                 if reframed && seen.sidecar.is_some() && !wrote_since(&snapshot, &row) {
                     write_meta(tx, row.id, seen)?;
                 }
-                // A row from before the camera's stars, read for them
-                // here (`Stars::camera`): its rating as this pass summed
-                // it up, knowing them, and the stars kept. A raw that
-                // would not read for them stays unread.
-                if let (None, Some(stars)) = (row.camera_stars, seen.summary.camera_stars)
-                    && !wrote_since(&snapshot, &row)
-                {
-                    tx.prepare_cached(
-                        "UPDATE files SET rating = ?, camera_stars = ? WHERE id = ?",
-                    )?
-                    .execute(params![
-                        i64::from(seen.summary.meta.rating),
-                        i64::from(stars),
-                        row.id
-                    ])?;
+                // A row from before the camera's stars, or before the
+                // words in the file's packet, read for them here
+                // (`Stars::camera`): its meta as this pass summed it up,
+                // knowing them, and both kept. A file that would not
+                // read for them stays unread.
+                let stars_read = row.camera_stars.is_none() && seen.summary.camera_stars.is_some();
+                let words_read = row.camera_words.is_none() && seen.summary.camera_words.is_some();
+                if (stars_read || words_read) && !wrote_since(&snapshot, &row) {
+                    write_meta(tx, row.id, seen)?;
                 }
                 settle_same(tx, &snapshot, row, seen, report)?;
             }
@@ -3059,7 +3110,22 @@ fn write_looked(
                 let row = current(tx, &key, row)?;
                 let reframed = camera_frame_now(tx, row.id)? != exif.style.camera_frame_text();
                 update_file(tx, row.id, size, mtime, &hash, &exif)?;
-                if !wrote_since(&snapshot, &row) && (reframed || !row.same_sidecar(seen.sidecar)) {
+                // With no `.gcd`, the meta is partly the file's own (its
+                // camera's stars, the words in its packet another
+                // program rewrote), so it is written again with it.
+                // One whose file would not read for it (a share gone
+                // between the probe and the read) is not written with
+                // nothing in their place: its words are marked unread,
+                // and a later pass reads them and writes it then.
+                let no_gcd = seen.sidecar.is_none_or(|s| s.path.is_none());
+                let inside_read = seen.summary.camera_words.is_some();
+                if no_gcd && !inside_read {
+                    tx.prepare_cached("UPDATE files SET camera_words = NULL WHERE id = ?")?
+                        .execute(params![row.id])?;
+                }
+                if !wrote_since(&snapshot, &row)
+                    && (reframed || (no_gcd && inside_read) || !row.same_sidecar(seen.sidecar))
+                {
                     write_meta(tx, row.id, seen)?;
                 }
                 rehashed(report, path, &row.hash, &hash);
@@ -3791,7 +3857,13 @@ fn probe_now(path: &Path, report: &mut Report) -> Probed {
         }
         if lumen_core::picture::is_picture_path(path) {
             lumen_core::picture::probe_path(path).map(|p| {
-                let rating = lumen_core::decode::CameraRating::default();
+                // The packet a JPEG or a TIFF embeds, for the words
+                // another program wrote into it: a few pieces of the
+                // file's head. One that would not read is none, and read
+                // again at a later pass.
+                let rating = lumen_core::decode::camera_rating_read(path)
+                    .inspect_err(|e| log::warn!("{}: its packet not read: {e}", path.display()))
+                    .ok();
                 (p, Some(FileMosaic::NotMosaic), StyleTags::default(), rating)
             })
         } else {
@@ -3814,7 +3886,7 @@ fn probe_now(path: &Path, report: &mut Report) -> Probed {
                     camera_frame: frame,
                     ..StyleTags::default()
                 });
-                (p, mosaic, style, rating)
+                (p, mosaic, style, Some(rating))
             })
         }
     });
@@ -3828,7 +3900,7 @@ fn probe_now(path: &Path, report: &mut Report) -> Probed {
             };
             return (
                 exif,
-                Some(lumen_edit_io::xmp::camera_stars(&rating)),
+                rating.map(|r| lumen_edit_io::xmp::inside(&r)),
                 Probe::Read,
             );
         }
@@ -3852,7 +3924,11 @@ fn probe_now(path: &Path, report: &mut Report) -> Probed {
     if cut {
         return (Exif::default(), None, Probe::Cut);
     }
-    (Exif::default(), camera_read(path), Probe::Failed)
+    (
+        Exif::default(),
+        lumen_edit_io::on_disk::inside_read(path),
+        Probe::Failed,
+    )
 }
 
 /// A raw's maker tags, as the index keeps them, for a row whose tags
@@ -4148,6 +4224,10 @@ pub(crate) struct Summary {
     /// `None` where none of those had them (a raw that would not read),
     /// for a later pass to read again.
     pub(crate) camera_stars: Option<u8>,
+    /// The words the file's packet gives, as the row keeps them
+    /// (`camera_words`), known as the stars are and `None` where they
+    /// are.
+    pub(crate) camera_words: Option<Meta>,
 }
 
 /// What a row of the `versions` table mirrors of one version in a
@@ -4358,11 +4438,22 @@ fn records_export(value: &serde_json::Value) -> bool {
             .is_some_and(|steps| steps.iter().any(|s| some(s.get("exported"))))
 }
 
-/// [`summary_of`] with the camera's stars as `stars` has them, and the
-/// row's `camera_stars` filled from them where they are known unread.
+/// [`summary_of`] with what the file says inside it as `stars` has it,
+/// and the row's `camera_stars` and `camera_words` settled whatever is
+/// beside the frame: known without a read, or read from the file's head
+/// here, once, for a row that has not had them (one from before them),
+/// so no row is left for a load to read for them. A read that fails
+/// leaves them unsettled, for a later pass to read again.
 fn summary_with(now: Option<&SidecarNow>, raw: &Path, stars: &Stars) -> Summary {
-    let mut summary = summary_of(now, raw, || stars.camera(raw));
-    summary.camera_stars = summary.camera_stars.or(stars.known());
+    let read = std::cell::OnceCell::new();
+    let camera = || read.get_or_init(|| stars.camera(raw)).clone();
+    let mut summary = summary_of(now, raw, camera);
+    if summary.camera_words.is_none()
+        && let Some(known) = stars.known().or_else(camera)
+    {
+        summary.camera_stars = Some(known.stars.unwrap_or(0));
+        summary.camera_words = Some(known.words);
+    }
     summary
 }
 
@@ -4380,29 +4471,40 @@ fn summary_with(now: Option<&SidecarNow>, raw: &Path, stars: &Stars) -> Summary 
 /// something in it. The XMP's orientation goes onto the frame's turn,
 /// not into its edit, as it does in the editor: it moves the turns the
 /// picture is shown at, and a frame only turned in another tool does
-/// not count as developed. `camera` gives the stars the raw's camera
-/// wrote, asked only for a frame with no `.gcd` whose XMP, if any, says
-/// nothing of the rating, so a frame rated beside it reads no raw.
+/// not count as developed. `camera` gives what the file says inside it
+/// (the stars its camera wrote, the words in its packet), asked only for
+/// a frame with no `.gcd` whose XMP, if any, leaves the rating or the
+/// words to it (`xmp::inside_under`), or one with a `.gcd` and no XMP
+/// beside it that leaves a word open (`xmp::inside_over_ours`).
 fn summary_of(
     now: Option<&SidecarNow>,
     raw: &Path,
     camera: impl FnOnce() -> CameraRead,
 ) -> Summary {
-    // What a read here found of the camera's stars, for the row to keep.
-    let got = std::cell::Cell::new(None);
+    // What a read here found inside the file, for the row to keep.
+    let got = std::cell::RefCell::new(None);
     let camera = || {
         let read = camera();
-        got.set(read.map(|s| s.unwrap_or(0)));
-        read.flatten()
+        got.replace(read.clone());
+        read
+    };
+    let kept = |got: Option<lumen_edit_io::xmp::Inside>| match got {
+        Some(inside) => (Some(inside.stars.unwrap_or(0)), Some(inside.words)),
+        None => (None, None),
     };
     let Some(now) = now else {
         let mut meta = Meta::default();
-        if let Some(stars) = camera() {
-            meta.set_rating(stars);
+        if let Some(inside) = camera() {
+            if let Some(stars) = inside.stars {
+                meta.set_rating(stars);
+            }
+            meta.fill_words(&inside.words);
         }
+        let (camera_stars, camera_words) = kept(got.into_inner());
         return Summary {
             meta,
-            camera_stars: got.get(),
+            camera_stars,
+            camera_words,
             ..Summary::default()
         };
     };
@@ -4434,6 +4536,8 @@ fn summary_of(
                 Sidecar::from_value(value, &Sidecar::start_of(raw)).ok()?,
             ))
         });
+    // A `.gcd` read whole, which alone may have words filled under it.
+    let whole = full.is_some();
     let (p, mut sidecar) = match full {
         Some((mut p, mut read)) => {
             read.settle_shape(|turn| {
@@ -4497,10 +4601,14 @@ fn summary_of(
             },
         );
     }
-    // The camera's stars under the packets' word, as an open lays them,
-    // on a frame with no `.gcd`.
+    // What the file says inside it under the packets' word, as an open
+    // lays it, on a frame with no `.gcd`.
+    // Over a `.gcd` read whole with no XMP beside the frame, only what
+    // the `.gcd` never said.
     if now.path.is_none() {
-        lumen_edit_io::xmp::camera_under(&mut sidecar, took, camera);
+        lumen_edit_io::xmp::inside_under(&mut sidecar, took, camera);
+    } else if whole && lumen_core::decode::may_hold_words(raw) {
+        lumen_edit_io::xmp::inside_over_ours(&mut sidecar, took, camera);
     }
     // The blend is judged at the write, where the row's ISO is.
     let edited = p.stepped || p.unreadable || !crate::is_default_edit(sidecar.current(), raw, None);
@@ -4570,6 +4678,7 @@ fn summary_of(
             }
         })
         .collect();
+    let (camera_stars, camera_words) = kept(got.into_inner());
     // Said of an edit read; the mark of one unread takes no frame.
     let uncropped = p.current.is_some() && sidecar.current().geometry.crop.is_none();
     let by_ratio = matches!(
@@ -4586,7 +4695,8 @@ fn summary_of(
         uncropped,
         by_ratio,
         versions,
-        camera_stars: got.get(),
+        camera_stars,
+        camera_words,
     }
 }
 
@@ -4604,7 +4714,7 @@ pub(crate) fn summary_from_json(json: &[u8], sidecar: &Path, raw: Option<&Path>)
         shared: None,
     };
     summary_of(Some(&now), raw.unwrap_or(Path::new("frame.cr3")), || {
-        Some(None)
+        Some(Default::default())
     })
 }
 
@@ -4638,7 +4748,8 @@ fn write_meta(tx: &Transaction<'_>, id: i64, seen: Seen<'_>) -> Result<()> {
     tx.prepare_cached(
         "UPDATE files SET sidecar = ?, sidecar_hash = ?, sidecar_mtime = ?, rating = ?, \
          flag = ?, label = ?, keywords = ?, edited = ?, turns = ?, exported = ?, \
-         develop_key = ?, shift = ?, camera_stars = COALESCE(?, camera_stars) WHERE id = ?",
+         develop_key = ?, shift = ?, camera_stars = COALESCE(?, camera_stars), \
+         camera_words = COALESCE(?, camera_words) WHERE id = ?",
     )?
     .execute(params![
         sidecar.and_then(|s| s.path.as_deref().map(path_bytes)),
@@ -4654,6 +4765,10 @@ fn write_meta(tx: &Transaction<'_>, id: i64, seen: Seen<'_>) -> Result<()> {
         develop_key,
         meta.time_shift,
         summary.camera_stars.map(i64::from),
+        summary
+            .camera_words
+            .as_ref()
+            .map(|w| serde_json::to_string(w).unwrap_or_else(|_| "{}".into())),
         id
     ])?;
     tx.prepare_cached("DELETE FROM keywords WHERE file = ?")?
@@ -6350,6 +6465,79 @@ pub(crate) mod tests {
         lumen_core::testing::remove_dir_retry(&dir);
     }
 
+    /// A pass left behind while the sweep of folders gone asks the share
+    /// about one ([`abandonable`]): the share's answer may come long after,
+    /// and what the pass saw is stale, so it marks nothing missing; it ends
+    /// with [`Error::Abandoned`].
+    #[test]
+    fn a_pass_left_behind_mid_sweep_marks_nothing_missing() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let dir = scratch("left-mid-sweep");
+        let nas = dir.join("nas");
+        let frames = two_days(&nas);
+        let share = Mount::new(&dir, &nas);
+        let mut lib = share.library(&dir.join("library.sqlite"));
+        assert_eq!(lib.index_tree(&nas, &mut quiet()).unwrap().added, 3);
+        // day1 gone: the sweep asks the share about it.
+        let day1 = nas.join("day1");
+        lumen_core::testing::rename_retry(&day1, dir.join("day1"));
+        let left = Arc::new(AtomicBool::new(false));
+        let (l, gone) = (left.clone(), day1.clone());
+        // Left behind as the sweep asks the share whether day1 is gone.
+        let _held = hold(
+            &nas,
+            Arc::new(move |p: &Path| {
+                if p == gone {
+                    l.store(true, SeqCst);
+                }
+            }),
+        );
+        let l = left.clone();
+        let r = crate::abandonable(Box::new(move || l.load(SeqCst)), || {
+            lib.index_tree(&nas, &mut quiet())
+        });
+        assert!(left.load(SeqCst), "left behind in the sweep");
+        assert!(matches!(r, Err(Error::Abandoned)), "{r:?}");
+        assert_eq!(missing_among(&lib, &frames), Vec::<PathBuf>::new());
+        drop(lib);
+        drop(share);
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// A first walk of a share cut off by its unmount records nothing that
+    /// makes a later walk skip what it never reached: no folder is marked
+    /// walked, nothing missing, and once the share is back the next walk
+    /// from the root indexes every frame.
+    #[test]
+    fn a_first_walk_cut_off_by_an_unmount_is_finished_by_the_next() {
+        let dir = scratch("first-walk-cut-off");
+        let nas = dir.join("nas");
+        let frames = two_days(&nas);
+        let share = Mount::new(&dir, &nas);
+        let mut lib = share.library(&dir.join("library.sqlite"));
+        let mut gone = false;
+        let r = lib.index_tree(&nas, &mut |_| {
+            if !std::mem::replace(&mut gone, true) {
+                share.unmount(None);
+            }
+        });
+        assert!(gone);
+        let indexed = |lib: &Library| {
+            frames
+                .iter()
+                .filter(|f| lib.by_path(f).unwrap().is_some_and(|r| !r.missing))
+                .count()
+        };
+        assert!(indexed(&lib) < frames.len(), "{r:?}");
+        assert_eq!(missing_among(&lib, &frames), Vec::<PathBuf>::new(), "{r:?}");
+        share.remount();
+        let r = lib.index_tree(&nas, &mut quiet()).unwrap();
+        assert_eq!(indexed(&lib), frames.len(), "{r:?}");
+        drop(lib);
+        drop(share);
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
     /// The caller's table says a folder is a share's, but by the time its
     /// mount point is looked for the share is gone, and the highest folder
     /// on its device is the local mount above: not recorded, since the
@@ -7122,6 +7310,8 @@ pub(crate) mod tests {
             "rating<4",
             "rating>2",
             "rating<=2",
+            "rating:0,3",
+            "rating!=0,3",
             "flag:pick",
             "flag!=pick",
             "flag:none",
@@ -7166,6 +7356,27 @@ pub(crate) mod tests {
         ] {
             let filter = Filter::parse(text).unwrap();
             assert!(!filter.terms[0].is_meta(), "{text} is the index's");
+        }
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// Several values of a number field find the frames at any of
+    /// them, and `!=` the frames at none.
+    #[test]
+    fn a_number_list_finds_the_frames_with_any_of_its_values() {
+        let dir = scratch("number-lists");
+        shoot(&dir);
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        for (text, want) in [
+            ("focal:35,50", &["r5.tif", "r6.tif"][..]),
+            ("focal!=35,50", &["a7.tif"]),
+            ("iso:100,3200", &["a7.tif", "r5.tif"]),
+            ("iso!=100,3200", &["r6.tif"]),
+        ] {
+            let mut got = names(&lib, text);
+            got.sort();
+            assert_eq!(got, want, "{text}");
         }
         lumen_core::testing::remove_dir_retry(&dir);
     }
@@ -7919,6 +8130,7 @@ pub(crate) mod tests {
                      ALTER TABLE files DROP COLUMN style_failed; \
                      ALTER TABLE files DROP COLUMN camera_stars; ALTER TABLE files DROP COLUMN lift; \
                      ALTER TABLE files DROP COLUMN own_render; \
+                     ALTER TABLE files DROP COLUMN camera_words; \
                      PRAGMA user_version = 21;",
                 )
                 .unwrap();
@@ -8161,8 +8373,61 @@ pub(crate) mod tests {
         assert_eq!(
             rows,
             [
-                ("a.RAF".to_string(), Some(2.0), 1),
+                // Step 26 leaves `a.RAF` read (fixed), and step 29 then
+                // marks fixed RAFs unread for Color / Color Chrome.
+                ("a.RAF".to_string(), Some(2.0), 0),
                 ("b.raf".to_string(), Some(2.0), 0),
+                ("c.DNG".to_string(), Some(2.0), 1),
+            ]
+        );
+        drop(lib);
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// A schema 29 library's fixed RAF rows have their maker note read
+    /// again on the next pass, once, for nonzero Color (on color
+    /// simulations), Color Chrome Effect, and Color Chrome FX Blue;
+    /// unfixed RAFs, non-RAFs, and lift stay untouched.
+    #[test]
+    fn a_schema_29_librarys_fixed_raf_rows_are_read_again() {
+        let dir = scratch("migrate-29");
+        let db = dir.join("library.sqlite");
+        let shoot_dir = dir.join("shoot");
+        std::fs::create_dir_all(&shoot_dir).unwrap();
+        let (r5, r6, a7) = shoot(&shoot_dir);
+        {
+            let mut lib = Library::open(&db).unwrap();
+            lib.index_folder(&shoot_dir, &mut quiet()).unwrap();
+            for (path, name, fixed) in [(&r5, "a.RAF", 1), (&r6, "b.raf", 0), (&a7, "c.DNG", 1)] {
+                lib.conn
+                    .execute(
+                        "UPDATE files SET name = ?, lift = 2.0, style_fixed = ?, style_read = 1 \
+                         WHERE path = ?",
+                        params![name, fixed, path_bytes(path)],
+                    )
+                    .unwrap();
+            }
+            lib.conn.execute_batch("PRAGMA user_version = 29;").unwrap();
+        }
+        let lib = Library::open(&db).unwrap();
+        let version: i32 = lib
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, crate::SCHEMA_VERSION);
+        let rows: Vec<(String, Option<f64>, i64)> = lib
+            .conn
+            .prepare("SELECT name, lift, style_read FROM files ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("a.RAF".to_string(), Some(2.0), 0),
+                ("b.raf".to_string(), Some(2.0), 1),
                 ("c.DNG".to_string(), Some(2.0), 1),
             ]
         );
@@ -8366,6 +8631,55 @@ pub(crate) mod tests {
         lumen_core::testing::remove_dir_retry(&dir);
     }
 
+    /// A Ricoh GR DNG indexed before the style reader read its Image
+    /// Control has its tags read and no maker; a schema 30 library marks
+    /// it unread, so the next pass over its folder reads its tags, and
+    /// leaves every other row alone: one with a maker (read since) and
+    /// a Ricoh raw that is not a DNG.
+    #[test]
+    fn a_schema_30_library_marks_its_ricoh_dng_rows_unread() {
+        let dir = scratch("migrate-30");
+        let db = dir.join("library.sqlite");
+        let shoot_dir = dir.join("shoot");
+        std::fs::create_dir_all(&shoot_dir).unwrap();
+        let (r5, r6, a7) = shoot(&shoot_dir);
+        {
+            let mut lib = Library::open(&db).unwrap();
+            lib.index_folder(&shoot_dir, &mut quiet()).unwrap();
+            for (path, name, make, maker) in [
+                (&r5, "a.DNG", "RICOH IMAGING COMPANY, LTD.", None),
+                (&r6, "b.DNG", "Ricoh", Some("Ricoh")),
+                (&a7, "c.PEF", "Ricoh", None),
+            ] {
+                lib.conn
+                    .execute(
+                        "UPDATE files SET name = ?, make = ?, maker = ?, style_read = 1 \
+                         WHERE path = ?",
+                        params![name, make, maker, path_bytes(path)],
+                    )
+                    .unwrap();
+            }
+            lib.conn.execute_batch("PRAGMA user_version = 30;").unwrap();
+        }
+        let lib = Library::open(&db).unwrap();
+        let version: i32 = lib
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, crate::SCHEMA_VERSION);
+        let unread: Vec<String> = lib
+            .conn
+            .prepare("SELECT name FROM files WHERE style_read = 0 ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(unread, ["a.DNG"]);
+        drop(lib);
+        lumen_core::testing::remove_dir_retry(&dir);
+    }
+
     /// An ORF a schema 15 build read before it knew Gradation Auto is
     /// held as no style; a schema 15 library marks every Olympus and
     /// OM System row with no style unread, so the next pass reads its
@@ -8464,6 +8778,7 @@ pub(crate) mod tests {
             mosaic_read: true,
             lift_read: true,
             camera_stars: Some(0),
+            camera_words: Some(Meta::default()),
             edited: false,
             develop_key: None,
             hash: String::new(),
@@ -12760,8 +13075,9 @@ pub(crate) mod tests {
     /// over the unchanged folder reads its raw's head once and brings
     /// the stars into the row, or the window, standing in from it, would
     /// show 0 and write the first `.gcd` at 0. A row beside it whose
-    /// `.gcd` gives a rating of none keeps it, its raw not read; and a
-    /// pass after reads no raw at all.
+    /// `.gcd` gives a rating of none keeps it, its raw read once to
+    /// settle the row's words and stars; and a pass after reads no raw
+    /// at all.
     #[test]
     fn a_row_from_before_the_camera_s_stars_gains_them_once() {
         use crate::fixture::{Rated, camera_packet, write_rated_dng};
@@ -12795,7 +13111,9 @@ pub(crate) mod tests {
         let after = (rating(&lib, &raw), rating(&lib, &cleared));
         lumen_core::testing::remove_dir_retry(&dir);
         assert_eq!(after, (3, 0), "the camera's stars, and the 0 given");
-        assert_eq!(first, (1, 0), "one head read, for the row nothing rates");
+        // Every row settles what its file says inside it once, the one
+        // with a `.gcd` too, whose 0 stands over the stars it reads.
+        assert_eq!(first, (1, 1), "one head read each");
         assert_eq!(again, first, "read once");
     }
 
@@ -14280,5 +14598,349 @@ pub(crate) mod tests {
             drop(lib);
         }
         lumen_core::testing::remove_dir_retry(&dir);
+    }
+
+    /// The words Lightroom saves into a picture's packet: a title, a
+    /// caption, two keywords, four stars, and a green label.
+    fn their_words() -> Vec<u8> {
+        crate::fixture::words_packet("Dusk", "From the quay", &["sea", "rocks"], 4, "Green")
+    }
+
+    /// The row of `path`, as a listing reads it.
+    fn row_of(lib: &Library, path: &Path) -> crate::RowMeta {
+        lib.rows_of_with(&[path.to_path_buf()], &mut |p| p.to_path_buf())
+            .unwrap()[0]
+            .clone()
+            .unwrap()
+    }
+
+    /// A JPEG with Lightroom's words in its packet and nothing beside it
+    /// is indexed with them: its keywords searched and counted, its
+    /// stars and label, and the title and caption kept for a load. One
+    /// with an XMP beside it takes the XMP's words alone, the packet's
+    /// keywords and label left out; one with a `.gcd` takes the `.gcd`'s.
+    #[test]
+    fn a_jpeg_s_own_words_reach_its_row_and_a_sidecar_beside_wins() {
+        use crate::fixture::write_jpeg_with_packet;
+        let dir = scratch("words-inside");
+        let packet = their_words();
+        let (bare, beside, ours) = (dir.join("a.jpg"), dir.join("b.jpg"), dir.join("c.jpg"));
+        for p in [&bare, &beside, &ours] {
+            write_jpeg_with_packet(p, Some(&packet));
+        }
+        std::fs::write(
+            lumen_edit_io::xmp::short_path(&beside),
+            crate::fixture::words_packet("", "", &["harbor"], 0, ""),
+        )
+        .unwrap();
+        let mut gcd = Sidecar::default();
+        gcd.meta.set_keywords(vec!["ours".into()]);
+        gcd.save(&ours).unwrap();
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        let (a, b, c) = (
+            row_of(&lib, &bare),
+            row_of(&lib, &beside),
+            row_of(&lib, &ours),
+        );
+        let counts = lib.keyword_counts().unwrap();
+        lumen_core::testing::remove_dir_retry(&dir);
+
+        assert_eq!(a.meta.keywords, ["sea", "rocks"]);
+        assert_eq!((a.meta.rating, a.meta.label), (4, Label::Green));
+        let words = a.camera_words.expect("read");
+        assert_eq!(
+            (words.title.as_str(), words.caption.as_str()),
+            ("Dusk", "From the quay")
+        );
+        assert_eq!(a.camera_stars, Some(4));
+        assert_eq!(b.meta.keywords, ["harbor"], "the XMP beside wins");
+        assert_eq!(b.meta.label, Label::None);
+        assert_eq!(c.meta.keywords, ["ours"], "the .gcd's");
+        let count = |w: &str| counts.iter().find(|(k, _)| k == w).map(|(_, n)| *n);
+        assert_eq!(
+            (count("sea"), count("harbor"), count("ours")),
+            (Some(1), Some(1), Some(1))
+        );
+    }
+
+    /// A keyword taken off a frame whose words came from inside its
+    /// file stays off: the window's load lays the packet's words, the
+    /// change is saved to the frame's first `.gcd`, and every pass and
+    /// load after takes the `.gcd`'s, the packet unread for words.
+    #[test]
+    fn a_keyword_taken_off_a_frame_s_own_words_stays_off() {
+        use lumen_edit::meta::Change;
+        use lumen_edit_io::on_disk::{Lift, frame_shape, load_sidecar_said};
+        let dir = scratch("words-inside-edited");
+        let jpeg = dir.join("a.jpg");
+        crate::fixture::write_jpeg_with_packet(&jpeg, Some(&their_words()));
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        assert_eq!(row_of(&lib, &jpeg).meta.keywords, ["sea", "rocks"]);
+        let load = || {
+            let beside = Some(lumen_edit::Placement::Beside);
+            load_sidecar_said(&jpeg, beside, Default::default(), frame_shape, Lift::Read).0
+        };
+        let opened = load();
+        assert_eq!(opened.meta.title, "Dusk", "the open shows the title");
+        assert_eq!(opened.meta.caption, "From the quay");
+        let mut all = [opened];
+        lumen_edit::meta_into(&mut all, &[0], Change::RemoveKeyword("sea".into()));
+        let [mut edited] = all;
+        edited.save(&jpeg).unwrap();
+        for _ in 0..2 {
+            lib.index_folder(&dir, &mut quiet()).unwrap();
+            assert_eq!(row_of(&lib, &jpeg).meta.keywords, ["rocks"]);
+        }
+        let again = load();
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert_eq!(again.meta.keywords, ["rocks"], "the edit stands");
+        assert_eq!(again.meta.title, "Dusk", "the rest kept in the .gcd");
+    }
+
+    /// A library from before the words inside a file (schema 28) brings
+    /// them into its rows on the next pass over the unchanged folder,
+    /// with no rehash: one head read for the JPEG with nothing beside
+    /// it, none for a raw that is not a DNG (the step marks it read), and
+    /// none on the pass after.
+    #[test]
+    fn a_library_from_before_the_words_inside_gains_them_once() {
+        use lumen_core::kept::{reads_of, unwatch_reads_under, watch_reads_under};
+        let dir = scratch("words-inside-migrate");
+        let db = dir.join("library.sqlite");
+        let shoot = dir.join("shoot");
+        let jpeg = shoot.join("a.jpg");
+        crate::fixture::write_jpeg_with_packet(&jpeg, Some(&their_words()));
+        let cr3 = shoot.join("IMG_0001.CR3");
+        crate::fixture::write_cr3_head(&cr3, Some(&crate::fixture::camera_packet("3")));
+        {
+            let mut lib = Library::open(&db).unwrap();
+            lib.index_folder(&shoot, &mut quiet()).unwrap();
+            assert_eq!(row_of(&lib, &jpeg).meta.keywords, ["sea", "rocks"]);
+            // As the build before left them.
+            lib.conn
+                .execute_batch(
+                    "UPDATE files SET keywords = '[]', label = 'none', camera_words = NULL; \
+                     DELETE FROM keywords; PRAGMA user_version = 28;",
+                )
+                .unwrap();
+        }
+        let mut lib = Library::open(&db).unwrap();
+        let marked: Option<String> = lib
+            .conn
+            .query_row(
+                "SELECT camera_words FROM files WHERE name = 'IMG_0001.CR3'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(marked.as_deref(), Some("{}"), "a CR3 read for none");
+        assert!(row_of(&lib, &jpeg).meta.keywords.is_empty());
+        watch_reads_under(&shoot, Duration::ZERO);
+        lib.index_folder(&shoot, &mut quiet()).unwrap();
+        let first = (reads_of(&jpeg), reads_of(&cr3));
+        lib.index_folder(&shoot, &mut quiet()).unwrap();
+        let again = (reads_of(&jpeg), reads_of(&cr3));
+        unwatch_reads_under(&shoot);
+        let row = row_of(&lib, &jpeg);
+        let counts = lib.keyword_counts().unwrap();
+        drop(lib);
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert_eq!(row.meta.keywords, ["sea", "rocks"]);
+        assert_eq!(row.meta.label, Label::Green);
+        assert!(counts.iter().any(|(k, n)| k == "sea" && *n == 1));
+        assert_eq!(first, (1, 0), "one head read, for the JPEG");
+        assert_eq!(again, first, "read once");
+    }
+
+    /// A JPEG another program rewrote with new words in its packet, and
+    /// nothing beside it, is indexed with the new words: its meta is the
+    /// file's own.
+    #[test]
+    fn a_jpeg_rewritten_with_new_words_takes_them() {
+        let dir = scratch("words-inside-rewritten");
+        let jpeg = dir.join("a.jpg");
+        crate::fixture::write_jpeg_with_packet(&jpeg, Some(&their_words()));
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        let later = crate::fixture::words_packet("", "", &["tide"], 2, "");
+        crate::fixture::write_jpeg_with_packet(&jpeg, Some(&later));
+        std::fs::File::options()
+            .write(true)
+            .open(&jpeg)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(5))
+            .unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        let row = row_of(&lib, &jpeg);
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert_eq!(row.meta.keywords, ["tide"]);
+        assert_eq!((row.meta.rating, row.meta.label), (2, Label::None));
+    }
+
+    /// The bytes and the mtime of `frame`'s `.gcd`.
+    fn gcd_on_disk(frame: &Path) -> (Vec<u8>, SystemTime) {
+        let path = Sidecar::find(frame).expect("a .gcd");
+        let m = std::fs::metadata(&path).unwrap();
+        (std::fs::read(&path).unwrap(), m.modified().unwrap())
+    }
+
+    /// A JPEG rated in greycard, its `.gcd` saying nothing of its words,
+    /// with Lightroom's words in its packet and no XMP beside it: the
+    /// row and a load show the packet's keywords, title, and label under
+    /// the `.gcd`'s own rating, and neither writes the `.gcd`.
+    #[test]
+    fn a_gcd_s_unsaid_words_are_filled_from_inside_its_file() {
+        use lumen_edit_io::on_disk::{Lift, frame_shape, load_sidecar_said};
+        let dir = scratch("words-inside-gcd");
+        let jpeg = dir.join("a.jpg");
+        crate::fixture::write_jpeg_with_packet(&jpeg, Some(&their_words()));
+        let mut rated = Sidecar::default();
+        rated.meta.set_rating(2);
+        rated.meta.set_caption("Ours");
+        rated.save(&jpeg).unwrap();
+        let before = gcd_on_disk(&jpeg);
+        let mut lib = Library::open_in_memory().unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        lib.index_folder(&dir, &mut quiet()).unwrap();
+        let row = row_of(&lib, &jpeg);
+        let beside = Some(lumen_edit::Placement::Beside);
+        let (opened, _) =
+            load_sidecar_said(&jpeg, beside, Default::default(), frame_shape, Lift::Read);
+        let after = gcd_on_disk(&jpeg);
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert_eq!(row.meta.keywords, ["sea", "rocks"]);
+        assert_eq!((row.meta.rating, row.meta.label), (2, Label::Green));
+        assert_eq!(opened.meta.keywords, ["sea", "rocks"]);
+        assert_eq!(opened.meta.title, "Dusk");
+        assert_eq!(opened.meta.caption, "Ours", "the .gcd's own word");
+        assert_eq!(opened.meta.rating, 2, "the .gcd's rating");
+        assert_eq!(before, after, "nothing written");
+    }
+
+    /// A keyword list cleared in greycard over words from inside the
+    /// file stays empty: the clear is stamped in the `.gcd`, and passes
+    /// and loads after leave it so.
+    #[test]
+    fn a_keyword_list_cleared_over_the_file_s_own_stays_empty() {
+        use lumen_edit::meta::Change;
+        use lumen_edit_io::on_disk::{Lift, frame_shape, load_sidecar_said};
+        let dir = scratch("words-inside-cleared");
+        let jpeg = dir.join("a.jpg");
+        crate::fixture::write_jpeg_with_packet(&jpeg, Some(&their_words()));
+        let load = || {
+            let beside = Some(lumen_edit::Placement::Beside);
+            load_sidecar_said(&jpeg, beside, Default::default(), frame_shape, Lift::Read).0
+        };
+        let mut all = [load()];
+        for word in ["sea", "rocks"] {
+            lumen_edit::meta_into(&mut all, &[0], Change::RemoveKeyword(word.into()));
+        }
+        let [mut cleared] = all;
+        cleared.save(&jpeg).unwrap();
+        let mut lib = Library::open_in_memory().unwrap();
+        for _ in 0..2 {
+            lib.index_folder(&dir, &mut quiet()).unwrap();
+            assert!(row_of(&lib, &jpeg).meta.keywords.is_empty());
+        }
+        let again = load();
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert!(again.meta.keywords.is_empty(), "cleared stays clear");
+        assert_eq!(again.meta.title, "Dusk", "the title kept as read");
+    }
+
+    /// Rows from before the words inside a file (schema 28) whose frame
+    /// has a `.gcd`, or an XMP beside it that gives a rating, are read
+    /// for them once by the next pass, never again, and a listing with
+    /// sidecars off then reads no head: every row's words are settled by
+    /// the index, whatever lies beside the frame.
+    #[test]
+    fn rows_with_a_gcd_or_a_rating_beside_settle_their_words_once() {
+        use lumen_core::kept::{reads_of, unwatch_reads_under, watch_reads_under};
+        let dir = scratch("words-inside-settle");
+        let db = dir.join("library.sqlite");
+        let shoot = dir.join("shoot");
+        let (gcd, rated) = (shoot.join("a.jpg"), shoot.join("b.jpg"));
+        for p in [&gcd, &rated] {
+            crate::fixture::write_jpeg_with_packet(p, Some(&their_words()));
+        }
+        let mut ours = Sidecar::default();
+        ours.meta.set_rating(5);
+        ours.save(&gcd).unwrap();
+        std::fs::write(
+            lumen_edit_io::xmp::short_path(&rated),
+            crate::fixture::words_packet("", "", &[], 3, ""),
+        )
+        .unwrap();
+        {
+            let mut lib = Library::open(&db).unwrap();
+            lib.index_folder(&shoot, &mut quiet()).unwrap();
+            lib.conn
+                .execute_batch("UPDATE files SET camera_words = NULL; PRAGMA user_version = 28;")
+                .unwrap();
+        }
+        let mut lib = Library::open(&db).unwrap();
+        watch_reads_under(&shoot, Duration::ZERO);
+        lib.index_folder(&shoot, &mut quiet()).unwrap();
+        let first = (reads_of(&gcd), reads_of(&rated));
+        lib.index_folder(&shoot, &mut quiet()).unwrap();
+        let again = (reads_of(&gcd), reads_of(&rated));
+        let rows = (row_of(&lib, &gcd), row_of(&lib, &rated));
+        for (p, row) in [(&gcd, &rows.0), (&rated, &rows.1)] {
+            crate::held::from_row(p, row, false, Default::default());
+        }
+        let listed = (reads_of(&gcd), reads_of(&rated));
+        unwatch_reads_under(&shoot);
+        drop(lib);
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert_eq!(first, (1, 1), "one head read each");
+        assert_eq!(again, first, "read once");
+        assert_eq!(listed, first, "a listing with sidecars off reads none");
+        assert!(rows.0.camera_words.is_some() && rows.1.camera_words.is_some());
+        assert_eq!(
+            rows.0.meta.keywords,
+            ["sea", "rocks"],
+            "filled under the .gcd"
+        );
+        assert_eq!(rows.0.meta.rating, 5);
+        assert!(rows.1.meta.keywords.is_empty(), "the XMP beside wins");
+        assert_eq!(rows.1.meta.rating, 3);
+    }
+
+    /// A camera's raw with a `.gcd`, loaded with no row to say what it
+    /// embeds: its head is not read for words it cannot hold, whatever
+    /// its packet; a DNG beside it in the same state is, once.
+    #[test]
+    fn an_edited_camera_raw_with_no_row_reads_no_head_for_words() {
+        use lumen_core::kept::{reads_of, unwatch_reads_under, watch_reads_under};
+        use lumen_edit_io::on_disk::Lift;
+        let dir = scratch("words-inside-cr3");
+        let cr3 = dir.join("IMG_0001.CR3");
+        crate::fixture::write_cr3_head(&cr3, Some(&their_words()));
+        let mut edited = Sidecar::default();
+        edited.meta.set_rating(4);
+        edited.save(&cr3).unwrap();
+        let dng = dir.join("IMG_0002.dng");
+        let words = their_words();
+        let rated = crate::fixture::Rated {
+            packet: Some(&words),
+            tag: None,
+        };
+        crate::fixture::write_rated_dng(&dng, BIG, &rated);
+        edited.save(&dng).unwrap();
+        watch_reads_under(&dir, Duration::ZERO);
+        let load = |p: &Path| {
+            let beside = Some(lumen_edit::Placement::Beside);
+            crate::held::from_disk(p, beside, Default::default(), |_, _| None, Lift::Left)
+        };
+        let (raw, made) = (load(&cr3), load(&dng));
+        let reads = (reads_of(&cr3), reads_of(&dng));
+        unwatch_reads_under(&dir);
+        lumen_core::testing::remove_dir_retry(&dir);
+        assert_eq!(reads, (0, 1), "the CR3 never read, the DNG once");
+        assert!(raw.sidecar.meta.keywords.is_empty());
+        assert_eq!(made.sidecar.meta.keywords, ["sea", "rocks"]);
+        assert_eq!(made.sidecar.meta.rating, 4, "the .gcd's rating");
     }
 }

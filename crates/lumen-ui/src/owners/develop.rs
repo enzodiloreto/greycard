@@ -227,6 +227,10 @@ pub(crate) struct Develop {
     /// its shapes, or the mask "New mask" made once it has moved on
     /// to something else, is never taken by mistake.
     pub(crate) fresh_mask: Option<u64>,
+    /// A learned shape its button just added while its model is not
+    /// in the store: the download declined, the shape goes again and
+    /// the mask stays.
+    pub(crate) fresh_learned: Option<panel::mask::FreshLearned>,
     /// A mask shape being drawn in the viewport.
     pub(crate) placing: Option<Placing>,
     /// The brush row was put on Subtract by a brush asked for under
@@ -334,6 +338,16 @@ pub(crate) struct Develop {
     /// for: one there since lets the failed Depth shapes be asked again
     /// (`panel::mask::depth_offered_now`).
     pub(crate) depth_in_store: bool,
+    /// The map the open frame's lens blur was last given
+    /// (`panel::lens_blur`): what Pick focus reads and Show focus draws.
+    pub(crate) lens_depth: Option<lumen_engine::stages::DepthRef>,
+    /// Whether the open frame's last develop said its lens blur's map
+    /// is being made (`DepthReport::Pending`): what a Pick focus before
+    /// the map says.
+    pub(crate) lens_depth_pending: bool,
+    /// Show focus's overlay as last made, by the map's key, the focus
+    /// (Auto as `u32::MAX`), and the range, so a redraw uploads it once.
+    pub(crate) focus_shown: Option<((u64, u32, u32), lumen_render::finish::RasterRef)>,
     /// The shapes asked of the worker and not yet answered.
     pub(crate) asked: HashMap<Key, Shape>,
     /// The shapes the worker answered by failing (no runtime here, a
@@ -475,8 +489,12 @@ pub(crate) struct Develop {
     /// A preset click's own words ("Muted Slide onto 3 frames"),
     /// waiting for the current frame's develop (its generation) to
     /// land: its "developing..." would otherwise take them away, and
-    /// the landing puts them back.
-    pub(crate) status_after_develop: Option<(u64, String)>,
+    /// the landing puts them back. Of the kind their call site said
+    /// they are: a finished action's word fades once they land.
+    pub(crate) status_after_develop: Option<(u64, crate::panel::plate::Said)>,
+    /// The status plate's finished word, on its timer, and the line
+    /// the plate stands on under it.
+    pub(crate) plate: crate::panel::plate::Plate,
     /// The hint the tool in hand put on the status line, which
     /// putting the tool down takes off while the line still says it.
     pub(crate) hint: Option<String>,
@@ -487,6 +505,9 @@ pub(crate) struct Develop {
     /// The frame's Original on show in place of the edit, on its key,
     /// and the two pictures it swaps between.
     pub(crate) original: panel::original::Original,
+    /// The frame's Original beside its edit (Y), and the renderer it
+    /// is drawn on.
+    pub(crate) beside: panel::beside::Beside,
     /// The edit of the picture still on the GPU after another file was
     /// chosen: the viewport shows that picture under this look until
     /// the new file's develop lands, rather than the new look over the
@@ -505,12 +526,11 @@ pub(crate) struct Develop {
     /// shows while a shape is placed, and the toggle comes back after,
     /// unless it was thrown meanwhile.
     pub(crate) show_mask_kept: Option<bool>,
-    /// The look as the panel last showed it, and the mask's Opacity,
-    /// which acts as a look slider does, read back from the panel
+    /// The look as the panel last showed it, read back from the panel
     /// where it is written (`show_edit`) and where it is changed
     /// (`mask::look_edited`), so the next change can tell a look slider
-    /// from a shape control.
-    pub(crate) look_seen: RefCell<Option<(lumen_edit::Look, f32)>>,
+    /// from a shape control or the mask's Opacity.
+    pub(crate) look_seen: RefCell<Option<lumen_edit::Look>>,
     /// The detail planes the shown develop came with: a mask's Detail
     /// moved to ask for one it lacks develops again
     /// (`panel::mask::detail_asks`).

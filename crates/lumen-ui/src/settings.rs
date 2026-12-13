@@ -57,6 +57,8 @@ pub struct Settings {
     pub warn_highlights: bool,
     /// Focus peaking over the picture in the Loupe.
     pub peaking: bool,
+    /// The panel's head (the frame's details and the scopes) folded away.
+    pub head_folded: bool,
     /// The proof's profile, a space's name or a file's path, and its
     /// intent; whether the proof is on is not kept, as a proof is a
     /// look at one export.
@@ -103,6 +105,11 @@ pub struct Settings {
     /// others of its tab. Off by default. Written as the switch is
     /// flipped.
     pub one_section: bool,
+    /// Whether the panels' arrows, shown or put away, show only under
+    /// the pointer, as all three do once everything is away. Off by
+    /// default.
+    /// Written as the switch is flipped.
+    pub quiet_arrows: bool,
     /// The grid's cell, logical pixels: the zoom it was left at.
     pub grid_cell: f32,
     /// Whether Ctrl and the wheel size the grid's cells. On by
@@ -124,6 +131,12 @@ pub struct Settings {
     pub hide_left: bool,
     pub hide_right: bool,
     pub hide_strip: bool,
+    /// Per-view sidebar fold state (`[left, right]` hidden) for `"library"`
+    /// (the grid), `"cull"`, and `"develop"`. Missing entries fall back to
+    /// `hide_left` and `hide_right`, except Library's Info sidebar, which
+    /// starts closed (`panes::show_folds`).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) sidebars: std::collections::BTreeMap<String, [bool; 2]>,
     /// The left pane's and the develop panel's widths and the strip's
     /// pictures' height, logical pixels, as their edges were last
     /// dragged; none for the default, and only a size dragged from its
@@ -214,6 +227,25 @@ pub struct Settings {
     /// is flipped.
     #[serde(default = "on", deserialize_with = "bool_on_leniently")]
     pub filter_bar: bool,
+    /// Library filter Metadata columns from left to right, stored by facet
+    /// field name (e.g. `"camera"`); empty means the default four. Unknown
+    /// fields are skipped when reading. Updated when a column is changed,
+    /// added, or removed.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "strings_leniently"
+    )]
+    pub filter_columns: Vec<String>,
+    /// Which of the grid's filter sections are open ("text",
+    /// "attribute", "metadata"); empty by default, so all three start
+    /// shut. Written as a section's tab is toggled.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "strings_leniently"
+    )]
+    pub filter_tabs: Vec<String>,
     /// Whether a folder chosen in a root's tree in the left pane opens
     /// with the frames of the folders under it too, or only its own.
     /// Off by default: a folder's own frames are the cheap way into a
@@ -477,6 +509,30 @@ where
         other => {
             tracing::warn!("settings: {other} is not a string; empty");
             Ok(String::new())
+        }
+    }
+}
+
+/// A list of strings in a file edited by hand: its strings in order,
+/// anything else in it left out; anything but a list reads as empty.
+fn strings_leniently<'de, D>(d: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(list) => Ok(list
+            .into_iter()
+            .filter_map(|v| match v {
+                serde_json::Value::String(s) => Some(s),
+                other => {
+                    tracing::warn!("settings: {other} is not a string; left out");
+                    None
+                }
+            })
+            .collect()),
+        other => {
+            tracing::warn!("settings: {other} is not a list; empty");
+            Ok(Vec::new())
         }
     }
 }
@@ -829,6 +885,7 @@ impl Default for Settings {
             warn_shadows: false,
             warn_highlights: false,
             peaking: false,
+            head_folded: false,
             proof_profile: crate::export::Space::Srgb.name().into(),
             proof_intent: crate::display::ProofIntent::default().name().into(),
             gamut_warning: false,
@@ -841,6 +898,7 @@ impl Default for Settings {
             section_orders: Default::default(),
             shares: Default::default(),
             one_section: false,
+            quiet_arrows: false,
             grid_cell: crate::grid::CELL,
             grid_wheel: true,
             lightbox_across: crate::lightbox::ACROSS,
@@ -848,6 +906,7 @@ impl Default for Settings {
             hide_left: false,
             hide_right: false,
             hide_strip: false,
+            sidebars: Default::default(),
             left_width: None,
             right_width: None,
             strip_photo: None,
@@ -864,6 +923,8 @@ impl Default for Settings {
             start_folder: String::new(),
             start_view: START_VIEWS[0].into(),
             filter_bar: true,
+            filter_columns: Vec::new(),
+            filter_tabs: Vec::new(),
             folder_tree_subfolders: false,
             profiles_all_cameras: false,
             thumb_cache_mb: lumen_library::thumbs::DEFAULT_CAP / (1024 * 1024),
@@ -965,7 +1026,7 @@ fn install_id_at(file: &Path) -> Option<String> {
             use std::io::Write as _;
             let mut f = std::fs::File::create(&whole)?;
             f.write_all(line.as_bytes())?;
-            f.sync_all()?;
+            lumen_core::fs::sync_file(&f, &whole, true)?;
         }
         let linked = link(&whole, file);
         let _ = std::fs::remove_file(&whole);
@@ -980,7 +1041,7 @@ fn install_id_at(file: &Path) -> Option<String> {
                 {
                     Ok(mut f) => {
                         f.write_all(line.as_bytes())?;
-                        f.sync_all()?;
+                        lumen_core::fs::sync_file(&f, file, true)?;
                         true
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -1444,6 +1505,7 @@ mod tests {
             warn_shadows: true,
             warn_highlights: false,
             peaking: true,
+            head_folded: true,
             proof_profile: "/tmp/paper.icc".into(),
             proof_intent: "Relative".into(),
             gamut_warning: true,
@@ -1456,6 +1518,7 @@ mod tests {
             section_orders: Default::default(),
             shares: [("presets".to_string(), 1.5), ("history".to_string(), 0.5)].into(),
             one_section: true,
+            quiet_arrows: true,
             grid_cell: 256.0,
             grid_wheel: false,
             lightbox_across: 5,
@@ -1463,6 +1526,7 @@ mod tests {
             hide_left: true,
             hide_right: false,
             hide_strip: true,
+            sidebars: [("develop".to_string(), [true, true])].into(),
             left_width: Some(300.0),
             right_width: Some(420.0),
             strip_photo: Some(150.0),
@@ -1491,6 +1555,8 @@ mod tests {
             start_folder: "~/Pictures/start".into(),
             start_view: "Library".into(),
             filter_bar: false,
+            filter_columns: vec!["iso".into(), "camera".into()],
+            filter_tabs: vec!["attribute".into(), "metadata".into()],
             folder_tree_subfolders: true,
             profiles_all_cameras: true,
             thumb_cache_mb: 1024,

@@ -206,6 +206,51 @@ pub fn remote(root: &Path) -> Option<String> {
     remote_on(root)
 }
 
+/// The mount point `path` is on, by the system's list of mounts alone:
+/// no disk is asked, so a share gone away does not hold it. On Windows
+/// its drive or its share (`\\server\share`). None where it cannot be
+/// told.
+pub fn mount_point_of(path: &Path) -> Option<PathBuf> {
+    let path = whole(path)?;
+    mount_point_on(&path)
+}
+
+#[cfg(target_os = "linux")]
+fn mount_point_on(path: &Path) -> Option<PathBuf> {
+    mount_of(&mount_table()?, path).map(|(point, _)| point)
+}
+
+#[cfg(target_os = "macos")]
+fn mount_point_on(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    let under = |point: &[u8]| {
+        bytes.starts_with(point)
+            && (point == b"/"
+                || bytes.len() == point.len()
+                || bytes.get(point.len()) == Some(&b'/'))
+    };
+    mounts_on_mac()?
+        .into_iter()
+        .map(|(point, _, _)| point)
+        .filter(|point| under(point))
+        .max_by_key(Vec::len)
+        .map(|point| PathBuf::from(std::ffi::OsStr::from_bytes(&point)))
+}
+
+#[cfg(windows)]
+fn mount_point_on(path: &Path) -> Option<PathBuf> {
+    match path.components().next()? {
+        std::path::Component::Prefix(prefix) => Some(PathBuf::from(prefix.as_os_str())),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn mount_point_on(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
 /// Why the folder `folder` is not to be read ahead of the user (the
 /// prefetch's peek at a neighbor's sidecar, on the worker, which must
 /// never wait on a share or mount one): `a network mount (nfs4)`, or `an

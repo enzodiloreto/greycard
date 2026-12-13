@@ -1208,7 +1208,7 @@ fn a_portraits_cell_shows_its_name_whole_and_a_landscapes_is_its_picture() {
 
 /// The strip and the grid make cells for the rows on screen and a
 /// margin, however long the list: five thousand frames are a strip
-/// of a screen's width and a grid of seven rows, and no more rows
+/// of a screen's width and a grid of eight rows, and no more rows
 /// than those carry a picture.
 #[test]
 fn five_thousand_frames_make_cells_for_the_screen_alone() {
@@ -1218,13 +1218,15 @@ fn five_thousand_frames_make_cells_for_the_screen_alone() {
     // more and the margin either side.
     assert_eq!(cells_on_screen(&app, "Filmstrip::cell"), 11);
     let strip = app.get_strip_cells().row_count();
-    assert!(strip <= 17 + 2 * cells::STRIP_MARGIN, "{strip}");
+    assert!(strip <= 16 + 2 * cells::STRIP_MARGIN, "{strip}");
     assert_eq!(app.get_cells_made() as usize, strip, "the grid is closed");
     assert_eq!(cells_on_screen(&app, "GridSheet::cell"), 0);
     press(&app, "g");
-    // Six columns beside the left pane; three rows on screen at
-    // the top and most of a fourth, as the layout test has it, a
-    // fifth's part as it scrolls; and cells for a row either side.
+    // Six columns beside the left pane; under the header with its
+    // filter's sections shut, four rows on screen at the top; and
+    // cells for a row either side (and one more the window asks
+    // for below). One row fewer than before the merge: upstream's
+    // header and strip stand taller over the sheet (§924).
     assert_eq!(cells_on_screen(&app, "GridSheet::cell"), 4 * 6);
     let grid = app.get_grid_cells().row_count();
     assert_eq!(grid, 7 * 6);
@@ -1474,7 +1476,10 @@ fn g_opens_the_grid_and_three_keys_leave_it() {
     assert!(!app.get_grid_open());
     press(&app, "G");
     assert!(app.get_grid_open());
+    // Escape stays in the grid (in Library's loupe it returns to the grid).
     press(&app, Key::Escape);
+    assert!(app.get_grid_open());
+    press(&app, "g");
     assert!(!app.get_grid_open());
     press(&app, "g");
     press(&app, "g");
@@ -1607,18 +1612,13 @@ fn the_grid_lays_out_and_reports_what_it_shows() {
     app.set_selected(0);
     press(&app, "g");
     press(&app, Key::DownArrow);
-    // Six 176 cells across the 1,260 the left pane leaves of
-    // 1500, rows of frames with no picture yet laid out as 3:2,
-    // 146 apart: under a header of the selection's line, the
-    // filter's chips with its words, and its facets on two rows
-    // the sheet is 805 tall and shows five rows and part of a
-    // sixth, so the first thirty-six frames are what the worker is
-    // told to make first.
+    // Six 176 cells across the 1,164 the left pane and sidebars leave of
+    // 1500; with the left pane hidden, 1,404 leaves seven cells a row.
     assert_eq!(*steps.borrow(), 6);
     assert_eq!(*seen.borrow(), vec![(0.0, app.get_grid_h(), 6)]);
     assert_eq!(
         shaped(120).visible(0.0, app.get_grid_h(), 0.0),
-        Some((0, 29))
+        Some((0, 35))
     );
     // A frame at the foot of the sheet scrolls it there, and what
     // it says it shows follows the scroll.
@@ -1632,10 +1632,10 @@ fn the_grid_lays_out_and_reports_what_it_shows() {
     assert_eq!(*seen.borrow(), vec![(scrolled, app.get_grid_h(), 6)]);
     assert_eq!(
         shaped(120).visible(scrolled, app.get_grid_h(), 0.0),
-        Some((90, 119))
+        Some((84, 119))
     );
     // The pane put away, by F7 as in the loupe: the sheet takes
-    // the whole width and eight cells a row, as before the pane.
+    // the whole width between the sidebars (seven cells a row).
     seen.borrow_mut().clear();
     press(&app, Key::F7);
     assert!(app.get_left_hidden());
@@ -1648,7 +1648,7 @@ fn the_grid_lays_out_and_reports_what_it_shows() {
     press(&app, Key::Tab);
     press(&app, Key::Shift);
     assert!(!app.get_left_hidden());
-    assert!(!app.get_right_hidden() && !app.get_strip_hidden());
+    assert!(app.get_right_hidden() && !app.get_strip_hidden());
     assert_eq!(seen.borrow().last().map(|r| r.2), Some(6));
 }
 
@@ -1850,7 +1850,7 @@ fn a_key_in_the_develop_view_puts_the_badge_up_for_a_moment() {
     app.invoke_meta_key("u".into());
     app.set_lightbox(false);
     assert_eq!(app.get_frame_flag(), 0);
-    app.invoke_cull_toggled();
+    crate::testing::cull_toggled(&app);
     assert!(app.get_cull_mode());
     app.invoke_meta_key("6".into());
     assert!(app.get_frame_label() > 0);
@@ -1906,7 +1906,7 @@ fn a_key_in_the_develop_view_puts_the_badge_up_for_a_moment() {
             st.sidecars[i].meta.flag = flag;
         }
     }
-    app.invoke_filter_flag_toggled(1, false);
+    app.global::<FilterState>().invoke_flag_toggled(1, false);
     assert_eq!(state.borrow().views.shown, vec![1, 3]);
     assert_eq!(state.borrow().current, Some(1));
     app.invoke_meta_key("x".into());
@@ -2365,6 +2365,7 @@ fn a_thumb_dragged_past_the_end_and_back_follows_without_a_jump() {
 fn a_press_on_the_bar_with_a_menu_up_only_closes_the_menu() {
     let (app, seen) = grid_with_reports(120);
     let (at, _) = crate::testing::by_id(&app, "GridSheet::band");
+    let grid_h = app.get_grid_h();
     // The frame menu up over the first frame.
     let position = slint::LogicalPosition::new(400.0, 250.0);
     let button = slint::platform::PointerEventButton::Right;
@@ -2378,7 +2379,7 @@ fn a_press_on_the_bar_with_a_menu_up_only_closes_the_menu() {
     let reports = seen.borrow().len();
     // A press in the track below the thumb: the menu closes and
     // the sheet does not page.
-    crate::testing::click(&app, at.x + 7.0, 950.0 - 20.0);
+    crate::testing::click(&app, at.x + 7.0, at.y + grid_h - 20.0);
     press(&app, Key::Shift);
     assert!(!app.get_menu_up(), "the press closed the menu");
     assert!(
@@ -2781,7 +2782,7 @@ fn ctrl_a_chooses_every_frame_shown_and_leaves_the_current_one() {
     assert_eq!(app.get_set_count(), 1);
     press(&app, "l");
     assert!(!app.get_lightbox());
-    press(&app, "c");
+    press(&app, "e");
     assert!(app.get_culling());
     press_ctrl(&app, "a");
     assert_eq!(chosen_frames(&state.borrow()), all);
@@ -2790,12 +2791,15 @@ fn ctrl_a_chooses_every_frame_shown_and_leaves_the_current_one() {
     // The filter field with the focus keeps Ctrl+A for its text.
     press(&app, Key::Escape);
     assert_eq!(app.get_set_count(), 1);
-    app.set_filter_focus(true);
+    // Back to the grid, where the filter bar is.
+    press(&app, Key::Escape);
+    assert!(app.get_grid_open());
+    app.global::<FilterState>().set_focus(true);
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
     press(&app, "x");
     press_ctrl(&app, "a");
     press(&app, "y");
-    assert_eq!(app.get_filter_text(), "y");
+    assert_eq!(app.global::<FilterState>().get_text(), "y");
     assert_eq!(app.get_set_count(), 1);
     // And the keys sheet lists it.
     let rows = crate::keys::rows("Ctrl+A", false);
@@ -2840,7 +2844,7 @@ fn home_and_end_in_the_filter_field_are_the_fields() {
     let e = ends.clone();
     app.on_step_end(move |end, _| e.borrow_mut().push(end));
     // The field takes the focus as the filter key sends it there.
-    app.set_filter_focus(true);
+    app.global::<FilterState>().set_focus(true);
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
     press(&app, "a");
     press(&app, Key::Home);
@@ -2856,7 +2860,7 @@ fn home_and_end_in_the_filter_field_are_the_fields() {
     } else {
         "bac"
     };
-    assert_eq!(app.get_filter_text(), typed);
+    assert_eq!(app.global::<FilterState>().get_text(), typed);
 }
 
 /// The strip's marks for the set and the current frame, five

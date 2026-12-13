@@ -164,13 +164,13 @@ fn the_left_pane_holds_both_views_in_one_model() {
             .cloned()
             .collect()
     };
-    let lib = ["roots", "folders", "collections", "queue", "metadata"];
+    let lib = ["roots", "folders", "collections", "queue"];
     let lou = ["folders", "presets", "snapshots", "history"];
     for a in permutations(&lib) {
         for b in permutations(&lou) {
             let (a, b) = (names_of(&a), names_of(&b));
             let model = pane_order(&[a.clone(), b.clone()]);
-            assert_eq!(model.len(), 8);
+            assert_eq!(model.len(), 7);
             assert_eq!(own(&model, &lib), a);
             assert_eq!(own(&model, &lou), b);
         }
@@ -321,6 +321,10 @@ fn drag_through(app: &App, from: (f32, f32), path: &[(f32, f32)]) {
 /// for all of them.
 fn develop(height: f32) -> App {
     let app = window(3);
+    // The merged stack is taller (effects, lens blur, metadata):
+    // a window that built every folded slot at 24 sections no
+    // longer reaches the tail, so the slot-count tests ask for
+    // 2600 outright (§924).
     app.window()
         .set_size(slint::LogicalSize::new(1500.0, height));
     install(&app);
@@ -565,7 +569,7 @@ fn sections_in(slot: &ElementHandle) -> usize {
 #[test]
 fn a_drop_remakes_only_the_section_it_moves() {
     let _scratch = Scratch::new("remake");
-    let app = develop(1400.0);
+    let app = develop(2600.0);
     let before = slots(&app, "develop-stack");
     assert_eq!(before.len(), first_of("develop").len());
     assert!(before.iter().all(ElementHandle::is_valid));
@@ -867,10 +871,10 @@ fn an_order_without_the_queue_gets_it_after_the_collections() {
     let first = first_of("library");
     let at = first.iter().position(|n| *n == "collections").unwrap();
     assert_eq!(first[at + 1], "queue", "{first:?}");
-    let saved = names_of(&["metadata", "collections", "roots", "folders"]);
+    let saved = names_of(&["collections", "roots", "folders"]);
     assert_eq!(
         reconcile(first, &saved),
-        names_of(&["metadata", "collections", "queue", "roots", "folders"])
+        names_of(&["collections", "queue", "metadata", "roots", "folders"])
     );
     let app = window(3);
     app.window()
@@ -881,7 +885,7 @@ fn an_order_without_the_queue_gets_it_after_the_collections() {
     settle(&app);
     assert_eq!(
         order_of(&app, "library"),
-        names_of(&["metadata", "collections", "queue", "roots", "folders"])
+        names_of(&["collections", "queue", "metadata", "roots", "folders"])
     );
 }
 
@@ -967,9 +971,9 @@ fn a_hidden_list_takes_no_room() {
     );
     let last = grab(&app);
     for order in [
-        ["folders", "roots", "collections", "metadata"],
-        ["roots", "folders", "collections", "metadata"],
-        ["roots", "collections", "folders", "metadata"],
+        ["folders", "roots", "collections", "queue"],
+        ["roots", "folders", "collections", "queue"],
+        ["roots", "collections", "folders", "queue"],
     ] {
         library(&app, &order, false);
         assert_eq!(grab(&app), last, "{order:?}");
@@ -1329,7 +1333,7 @@ const NO_NEXT: usize = usize::MAX;
 #[test]
 fn every_drop_on_develop_remakes_only_the_one_moved() {
     let _scratch = Scratch::new("everydevelop");
-    let app = develop(1400.0);
+    let app = develop(2600.0);
     let len = first_of("develop").len();
     for from in 0..len {
         for slot in 0..=len {

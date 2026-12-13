@@ -11,8 +11,8 @@ soft proof profiles, and the export's format and color space. A
 change in either place shows in both. This chapter lists each choice
 in the order the sheet shows it, then where lumen keeps its files.
 
-Open it with **Settings...** at the bottom of the left panel, or press
-**Ctrl+,**. Close it with **Done**, Esc or a click outside. A number
+Open it with **Settings** at the bottom of the left strip, or press
+**Ctrl+,**. Close it with **Done**, Esc, or a click outside. A number
 you typed is taken when you press Enter or close the sheet; anything
 but a whole number puts the field back as it was.
 
@@ -97,6 +97,15 @@ Grading, Tint, and Detail) is folded or open on both at once. The left
 pane's sections are not touched. Turning it on folds nothing until the
 next section opens. A section you open by its title is scrolled into
 view as the others fold: all of it if it fits, else from its title.
+
+#### Hide panel arrows until hovered
+
+Off by default. Each panel has a small arrow on the edge of the
+picture that puts it away or brings it back. On, the arrows are hidden
+until the pointer is over them, whether their panels are showing or
+put away, as all three are after **Tab**. Move the pointer to the
+middle of an edge to find its arrow; **F6**, **F7**, **F8**, and
+**Tab** work as before.
 
 #### Reset section order
 
@@ -350,7 +359,9 @@ generative remove is skipped; of the Subject model's two copies, only
 the one this computer uses comes. Where the AI features are off until
 ONNX Runtime for the CPU is downloaded, Download all takes it first.
 If one download fails, its line says why and the rest go on. Each
-model's full license is written beside it in the store. A download
+download is also a job on the jobs list at the right of the top bar
+from the moment it is asked for, by percent once it starts coming.
+Each model's full license is written beside it in the store. A download
 cannot be stopped once it has started. On a Mac, Download all also
 prepares Core ML for Sky and the denoiser, so their first use is as
 quick as the next, and brings the Depth model's Core ML file.

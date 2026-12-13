@@ -56,6 +56,9 @@ fn moved() -> Edit {
     e.vignette.place = lumen_edit::vignette::Place::Display;
     e.grain.amount = 0.3;
     e.point_color = vec![lumen_edit::PointColor::picked(30.0, 0.1, 0.5)];
+    e.effects.halation.amount = 0.4;
+    e.lens_blur.enabled = true;
+    e.lens_blur.focus = Some(0.3);
     e.demosaic = Demosaic::Rcd;
     e.highlight_fill = Some("hl-1".into());
     e.geometry.crop = Some(Crop {
@@ -965,6 +968,7 @@ fn review_rotate_property() {
                                     aspect,
                                     portrait,
                                     past_edge: false,
+                                    decided: false,
                                 };
                                 for s in &seqs {
                                     let mut g = base.clone();
@@ -1272,4 +1276,19 @@ fn capture_the_header_resets() {
     app.set_panel_scroll(-500.0);
     shot("fr-280-masks");
     slint::select_bundled_translation("").unwrap();
+}
+
+#[test]
+fn the_tool_strips_dots_follow_the_panel() {
+    use slint::Model;
+    let dots = |app: &App| app.get_develop_tool_dots().iter().collect::<Vec<_>>();
+    let mut edit = Edit::default();
+    edit.geometry.angle = 3.0;
+    let (app, _state) = open_with(edit);
+    assert_eq!(dots(&app), [false, true, false, false]);
+    app.set_exposure(0.5);
+    app.invoke_view_changed();
+    assert_eq!(dots(&app), [true, true, false, false]);
+    app.invoke_select(1);
+    assert_eq!(dots(&app), [false; 4]);
 }

@@ -57,10 +57,14 @@ pub mod stacks;
 pub mod sync_note;
 pub mod thumbs;
 
-pub use far::{NetworkReads, READ_LIMIT, READS_AT_ONCE, nothing_mounted, reads_out};
+pub use far::{
+    NetworkReads, READ_LIMIT, READS_AT_ONCE, leave_stuck_reads, nothing_mounted, reads_out,
+};
 pub use filter::{Facet, Filter, ParseError};
 pub use hash::{hash_bytes, hash_file, hash_open};
-pub use index::{GIVE_UP_AFTER, Progress, Rehash, Report, TreeWalk, is_indexed_path, read_meta};
+pub use index::{
+    GIVE_UP_AFTER, Progress, Rehash, Report, TreeWalk, abandonable, is_indexed_path, read_meta,
+};
 pub use order::{Order, SortBy, SortKey};
 pub use roots::{BackupDefault, Change, Pairing, Roots, Watcher};
 pub use thumbs::{Thumb, Thumbs};
@@ -75,6 +79,10 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("library database: {0}")]
     Db(#[from] rusqlite::Error),
+    /// A pass its caller left behind ([`abandonable`]), stopped
+    /// before it wrote anything more.
+    #[error("the pass was left behind; nothing more written")]
+    Abandoned,
     #[error("filter: {0}")]
     Filter(#[from] ParseError),
     /// A SQLite file that is not a lumen library: another
@@ -117,7 +125,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// [`MIGRATIONS`] holds those, and a library they reach is brought up
 /// in place, its rows marked for the next pass to fill. A newer one
 /// is refused.
-pub const SCHEMA_VERSION: i32 = 29;
+pub const SCHEMA_VERSION: i32 = 31;
 
 /// `taken_at`'s expression, one text for [`SCHEMA`] and the step from
 /// schema 11 both: `taken` moved by `shift` seconds, worked out by
@@ -256,7 +264,24 @@ macro_rules! taken_at {
 /// carries its own render, so every `.dng` row not marked with one has
 /// its `lift` cleared, and the next pass over its folder reads its
 /// IFDs for it, once. The same step marks every Sony A7 V and a7R VI
-/// row's EXIF unread, for the lens the reader before misnamed.
+/// row's EXIF unread, for the lens the reader before misnamed. Schema
+/// 28 adds `camera_words`: the title, caption, keywords, and label the
+/// XMP packet a file embeds gives (a JPEG or a DNG Lightroom saved its
+/// metadata into), as a `Meta`'s JSON, `{}` for none, NULL until read:
+/// what a frame with no `.gcd` and no XMP beside it shows, as its
+/// camera's stars are. Every row before it comes up NULL, so a pass over
+/// its folder reads the head of each file nothing of ours rates or
+/// names, once, as schema 23's step did for the stars; the step marks
+/// the rows of raws Lightroom never writes into (none but a DNG) read
+/// for none, where their stars are read already. Schema 29 adds nothing:
+/// the reader now treats nonzero Fujifilm Color (on color simulations),
+/// Color Chrome Effect, and Color Chrome FX Blue as not fixed, so every
+/// `.raf` row with `style_fixed = 1` has `style_read` zeroed and the
+/// next pass over its folder re-reads its maker note. Schema 30 adds
+/// nothing: the style reader learned a Ricoh GR's Image Control, so
+/// every Ricoh DNG row with no maker is marked unread and the next pass
+/// reads its tags, as schema 21's step did for Leica's; a Pentax body
+/// of Ricoh's make reads as before, once more.
 const MIGRATIONS: &[(i32, &str)] = &[
     (
         2,
@@ -404,17 +429,27 @@ const MIGRATIONS: &[(i32, &str)] = &[
          UPDATE files SET exif_unread = 1 WHERE make LIKE 'Sony%'
              AND (model LIKE 'ILCE-7M5%' OR model LIKE 'ILCE-7RM6%');",
     ),
-    // Precompute pair_stem and pair_kind so COMPANION_SQL uses the
-    // files_raw_pair partial index instead of full-table pairkey() UDF scans;
-    // also index pending(frame) for fast deletions.
+    // The words a JPEG, a TIFF, or a DNG embeds: read once for every
+    // row whose file may hold them, and for any row whose stars are not
+    // read yet; the other raws' rows are read for none.
     (
         28,
-        "UPDATE files SET
-             pair_stem = pairstem(name),
-             pair_kind = CASE filekind(name) WHEN 'raw' THEN 1 WHEN 'jpeg' THEN 2 ELSE 0 END;
-         CREATE INDEX IF NOT EXISTS files_raw_pair
-             ON files(folder, pair_stem) WHERE pair_kind = 1 AND missing_since IS NULL;
-         CREATE INDEX IF NOT EXISTS pending_frame ON pending(frame);",
+        "UPDATE files SET camera_words = '{}' WHERE camera_stars IS NOT NULL
+             AND NOT (lower(name) LIKE '%.jpg' OR lower(name) LIKE '%.jpeg'
+                 OR lower(name) LIKE '%.tif' OR lower(name) LIKE '%.tiff'
+                 OR lower(name) LIKE '%.dng');",
+    ),
+    // Fujifilm frames with nonzero Color (on color simulations), Color
+    // Chrome Effect, or Color Chrome FX Blue are now marked not fixed;
+    // re-read the maker note on fixed RAF rows without touching lift.
+    (
+        29,
+        "UPDATE files SET style_read = 0 WHERE lower(name) LIKE '%.raf' AND style_fixed = 1;",
+    ),
+    (
+        30,
+        "UPDATE files SET style_read = 0 WHERE maker IS NULL AND make LIKE 'Ricoh%'
+             AND lower(name) LIKE '%.dng';",
     ),
 ];
 
@@ -432,6 +467,7 @@ const COLUMNS_ADDED: &[(i32, &str, &str)] = &[
     (24, "own_render", "INTEGER NOT NULL DEFAULT 0"),
     (28, "pair_stem", "TEXT NOT NULL DEFAULT ''"),
     (28, "pair_kind", "INTEGER NOT NULL DEFAULT 0"),
+    (28, "camera_words", "TEXT"),
 ];
 
 /// [`COLUMNS_ADDED`]'s for the step from `from`, each where `files`
@@ -600,7 +636,8 @@ CREATE TABLE IF NOT EXISTS files (
     exif_unread   INTEGER,
     own_render    INTEGER NOT NULL DEFAULT 0,
     pair_stem     TEXT NOT NULL DEFAULT '',
-    pair_kind     INTEGER NOT NULL DEFAULT 0
+    pair_kind     INTEGER NOT NULL DEFAULT 0,
+    camera_words  TEXT
 );
 CREATE INDEX IF NOT EXISTS files_folder ON files(folder);
 CREATE INDEX IF NOT EXISTS files_hash ON files(hash);
@@ -707,7 +744,7 @@ const META_COLUMNS: &str = "files.id, files.hash, files.mtime, files.rating, fil
      v.develop_key) ORDER BY v.position) FROM versions v WHERE v.file = files.id), \
     files.taken_at, CASE WHEN files.edited <> 0 THEN files.sidecar_mtime END, files.shift, \
     files.focus, CASE WHEN files.style_read <> 0 THEN COALESCE(files.camera_frame, '') END, \
-    files.lift, files.camera_stars, files.own_render";
+    files.lift, files.camera_stars, files.own_render, files.camera_words";
 
 /// Whether the learned denoiser's `blend` is what nobody has touched:
 /// the default, or what the first open or export of a raw seeds from
@@ -1174,6 +1211,11 @@ pub struct RowMeta {
     /// load of a frame with no `.gcd` lays, with no raw read, and what
     /// the frame shows with sidecars off.
     pub camera_stars: Option<u8>,
+    /// The words the XMP packet the file embeds gives (title, caption,
+    /// keywords, label), apart from `meta`; `None` until the index has
+    /// read them. What a load of a frame with no `.gcd` and no XMP beside
+    /// it lays, with no file read, as it lays [`Self::camera_stars`].
+    pub camera_words: Option<Box<Meta>>,
 }
 
 /// One version of a file as the index mirrors it from the sidecar: what
@@ -3361,7 +3403,16 @@ fn row_meta(row: &rusqlite::Row<'_>, from: usize) -> rusqlite::Result<RowMeta> {
         camera_stars: row
             .get::<_, Option<i64>>(from + 20)?
             .map(|v| v.clamp(0, 5) as u8),
+        camera_words: row
+            .get::<_, Option<String>>(from + 22)?
+            .map(|j| Box::new(words_of_column(&j))),
     })
+}
+
+/// A `camera_words` column's words: a `Meta`'s JSON, read loosely, so
+/// one that will not read is none.
+pub(crate) fn words_of_column(json: &str) -> Meta {
+    serde_json::from_str(json).unwrap_or_default()
 }
 
 #[cfg(test)]

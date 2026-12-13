@@ -1014,7 +1014,7 @@ pub fn hdr_of(
         )?;
         use std::io::Write as _;
         writer.flush()?;
-        writer.get_ref().sync_all()?;
+        lumen_core::fs::sync_file(writer.get_ref(), &part, true)?;
         drop(writer);
         Ok(())
     })();

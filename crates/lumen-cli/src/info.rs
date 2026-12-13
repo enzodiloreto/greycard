@@ -11,6 +11,7 @@ use crate::common::load;
 pub(crate) fn info(file: &std::path::Path) -> Result<()> {
     let frame = load(file)?;
     println!("camera        {}", camera_name(&frame.make, &frame.model));
+    print_style(file);
     print_exposure(&frame.shot);
     println!(
         "sensor        {}x{} x{} samples",
@@ -100,6 +101,22 @@ pub(crate) fn info(file: &std::path::Path) -> Result<()> {
         print_dng(file, &frame);
     }
     Ok(())
+}
+
+/// What the style reader makes of the file, the camera match's view of
+/// it, in one line; under `LUMEN_STYLE_DEBUG=1`, the maker note's
+/// bytes it was read from too (a Ricoh GR's).
+fn print_style(file: &std::path::Path) {
+    match lumen_core::decode::CameraStyle::read(file) {
+        Ok(Some(style)) => println!("style         {}", style.summary()),
+        Ok(None) => println!("style         not read for this camera"),
+        Err(e) => println!("style         unreadable ({e})"),
+    }
+    if std::env::var_os("LUMEN_STYLE_DEBUG").is_some_and(|v| v == "1") {
+        for line in lumen_core::decode::style_debug_path(file) {
+            println!("{line}");
+        }
+    }
 }
 
 /// What decides a DNG's own render: each IFD's tags as the file holds

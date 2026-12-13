@@ -792,7 +792,10 @@ mod tests {
 
     const MARGIN: (f32, f32) = (MARGIN_WIDTH, MARGIN_HEIGHT);
     /// The layout's least today, which the last test reads.
+    /// A least size for the planning tests to work with.
     const LEAST: (f32, f32) = (560.0, 509.0);
+    /// The layout's least today, which the last test reads.
+    const LAYOUT_LEAST: (f32, f32) = (1180.0, 720.0);
     /// The preferred size, which the last test reads.
     const ASKED: (f32, f32) = (1500.0, 840.0);
 
@@ -1360,11 +1363,11 @@ mod tests {
         // min-width/min-height): wider and taller than the plan's
         // fixtures (`LEAST`), and still a little font-dependent.
         assert!(
-            (1180.0 - 60.0..=1180.0 + 60.0).contains(&w),
+            (LAYOUT_LEAST.0 - 60.0..=LAYOUT_LEAST.0 + 60.0).contains(&w),
             "least width {w}"
         );
         assert!(
-            (720.0 - 60.0..=720.0 + 60.0).contains(&h),
+            (LAYOUT_LEAST.1 - 60.0..=LAYOUT_LEAST.1 + 60.0).contains(&h),
             "least height {h}"
         );
     }

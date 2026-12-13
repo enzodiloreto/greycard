@@ -831,8 +831,7 @@ mod tests {
             assert_eq!(packet.meta.title, "Dusk");
         }
         // The filter's keyword chip counts both.
-        let harbor = app
-            .get_filter_facets()
+        let harbor = crate::library::facet_rows(&state.borrow())
             .iter()
             .flat_map(|row| row.chips.iter().collect::<Vec<_>>())
             .find(|c| c.text == "Harbor")
@@ -881,7 +880,7 @@ mod tests {
         let (state, _worker) = state_for(&app, folder(2));
         state.borrow_mut().sidecars[1].meta.add_keyword("seaside");
         app.invoke_select(0);
-        app.set_panel_tab("Develop".into());
+        app.set_panel_tab("Info".into());
 
         // Not focused: a 2 is the rating key's.
         press(&app, "2");
@@ -930,33 +929,52 @@ mod tests {
         assert_eq!(state.borrow().sidecars[0].meta.title, "Dusk");
     }
 
-    /// The fields are where a hand looks for them in each view: on the
-    /// Develop tab, under CULLING in culling, and in the left pane
-    /// beside the grid, which covers the panel; once in each.
+    /// The fields are where a hand looks for them in each view: on
+    /// Develop's Info tab, under CULLING in Cull, and in the Info
+    /// sidebar beside the grid, which covers the panel.
     #[test]
-    fn the_fields_are_on_the_develop_tab_in_culling_and_beside_the_grid() {
+    fn the_fields_are_on_the_info_tab_in_culling_and_beside_the_grid() {
         let app = window(2);
         app.window()
             .set_size(slint::LogicalSize::new(1500.0, 950.0));
         let (state, _worker) = state_for(&app, folder(2));
         app.invoke_select(0);
+        app.set_panel_tab("Info".into());
+        testing::settle(&app);
         testing::by_id(&app, "MetaSection::keyword-field");
         assert_eq!(testing::count_id(&app, "MetaSection::title-field"), 1);
         crate::panel::cull::enter_cull(&mut state.borrow_mut(), &app, 1);
         assert_eq!(app.get_panel_tab(), "Cull");
         testing::by_id(&app, "MetaSection::keyword-field");
         assert_eq!(testing::count_id(&app, "MetaSection::keyword-field"), 1);
+        // Info beside the grid, which starts closed.
+        app.set_library_right_away(false);
         app.set_grid_open(true);
         // The glass grid covers the panel outright (it is not built
         // under it): the left pane's field, on its metadata tab
-        // (the grid opening reset the stack to roots), is the one.
+        // (the grid opening reset the stack to roots), is the one
+        // here. §924: upstream's library right sidebar also stands
+        // beside the grid in the library workspace (its Info), so
+        // two fields are built; this phase measures the pane's,
+        // the one at the window's left.
         testing::left_tab(&app, "metadata");
-        assert_eq!(testing::count_id(&app, "MetaSection::keyword-field"), 1);
+        use i_slint_backend_testing::ElementHandle;
+        let fields: Vec<_> =
+            ElementHandle::find_by_element_id(&app, "MetaSection::keyword-field").collect();
+        assert_eq!(fields.len(), 2, "the pane's and the sidebar's (§924)");
+        assert_eq!(
+            fields
+                .iter()
+                .filter(|f| f.absolute_position().x < 400.0)
+                .count(),
+            1,
+            "the pane's is the one at the left"
+        );
     }
 
     /// However many words are on a frame, the field under them keeps
     /// its own height: the section grows with the chips and the pane
-    /// scrolls, on the Develop tab and beside the grid.
+    /// scrolls, on the Info tab and beside the grid.
     #[test]
     fn the_keyword_field_keeps_its_height_under_many_words() {
         let app = window(2);
@@ -964,7 +982,7 @@ mod tests {
             .set_size(slint::LogicalSize::new(1500.0, 950.0));
         let (state, _worker) = state_for(&app, folder(2));
         app.invoke_select(0);
-        app.set_panel_tab("Develop".into());
+        app.set_panel_tab("Info".into());
         app.set_collapsed_metadata(false);
         let empty = testing::by_id(&app, "MetaSection::keyword-field").1.height;
         assert!(empty > 10.0, "a line of its own: {empty}");
@@ -977,7 +995,8 @@ mod tests {
         testing::settle(&app);
         testing::settle(&app);
         let full = testing::by_id(&app, "MetaSection::keyword-field").1.height;
-        assert_eq!(full, empty, "on the Develop tab");
+        assert_eq!(full, empty, "on the Info tab");
+        app.set_library_right_away(false);
         app.set_grid_open(true);
         testing::settle(&app);
         testing::settle(&app);
@@ -985,8 +1004,13 @@ mod tests {
         // grid opening reset to roots.
         testing::left_tab(&app, "metadata");
         use i_slint_backend_testing::ElementHandle;
+        // §924: beside the pane's field the library workspace's
+        // right sidebar builds its own (§923's Info); the pane's
+        // is the one at the window's left, and its height is the
+        // one measured here.
         let heights: Vec<f32> =
             ElementHandle::find_by_element_id(&app, "MetaSection::keyword-field")
+                .filter(|e| e.absolute_position().x < 400.0)
                 .map(|e| e.size().height)
                 .collect();
         assert_eq!(
@@ -1009,7 +1033,7 @@ mod tests {
             .set_size(slint::LogicalSize::new(1500.0, 950.0));
         let (state, _worker) = state_for(&app, folder(3));
         app.invoke_select(0);
-        app.set_panel_tab("Develop".into());
+        app.set_panel_tab("Info".into());
         let (at, size) = testing::by_id(&app, "MetaSection::title-field");
         testing::click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);
         type_text(&app, "Dusk");
@@ -1045,7 +1069,14 @@ mod tests {
         let app = window(2);
         app.window().set_size(slint::LogicalSize::new(
             1500.0,
-            if grid { 950.0 } else { 620.0 },
+            if grid {
+                950.0
+            } else {
+                // §924: shorter than upstream's 420: the glass pane
+                // stands taller than their panel did, and the wheel
+                // test needs scroll room below the list's top.
+                340.0 + testing::TOP_BAR
+            },
         ));
         let (state, worker) = state_for(&app, folder(2));
         state.borrow_mut().sidecars[1].meta.set_keywords(vec![
@@ -1070,7 +1101,7 @@ mod tests {
                 "the pane's alone"
             );
         } else {
-            app.set_panel_tab("Develop".into());
+            app.set_panel_tab("Info".into());
             app.set_collapsed_metadata(false);
             testing::settle(&app);
             // Down to the panel's end, where the field is at the foot.
@@ -1187,6 +1218,13 @@ mod tests {
                 "{waited}: the field in view"
             );
             let before = app.get_panel_scroll();
+            // The panel has the room to move as far as the wheel asks,
+            // so the wheel is not stopped short at the panel's head.
+            assert!(
+                before + (foot - 10.0 - y) <= 0.0,
+                "{waited}: room to wheel {} from {before}",
+                foot - 10.0 - y
+            );
             app.window()
                 .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
                     position: slint::LogicalPosition::new(
@@ -1234,7 +1272,7 @@ mod tests {
             "seafoam".into(),
         ]);
         app.invoke_select(0);
-        app.set_panel_tab("Develop".into());
+        app.set_panel_tab("Info".into());
         app.set_collapsed_metadata(false);
         app.set_panel_scroll(0.0);
         testing::settle(&app);
@@ -1272,12 +1310,15 @@ mod tests {
     #[test]
     fn the_keyword_list_beside_the_grid_opens_under_its_field() {
         let (app, list, before, _keep) = keyword_list_open(true);
+        // Glass (§924): beside the grid the field is the left pane's,
+        // on its metadata tab; the library right sidebar builds only
+        // in the library workspace.
         let field = i_slint_backend_testing::ElementHandle::find_by_element_id(
             &app,
             "MetaSection::keyword-field",
         )
-        .find(|f| (f.absolute_position().x - list.absolute_position().x).abs() < 20.0)
-        .expect("the field the list is under");
+        .next()
+        .expect("the pane's field beside the grid");
         let gap = list.absolute_position().y - (field.absolute_position().y + field.size().height);
         assert!((0.0..12.0).contains(&gap), "just under the field: {gap}");
         assert_eq!(
@@ -1304,6 +1345,8 @@ mod tests {
             .set_size(slint::LogicalSize::new(1500.0, 950.0));
         let (state, _worker) = state_for(&app, folder(3));
         app.invoke_select(0);
+        app.set_panel_tab("Info".into());
+        testing::settle(&app);
         let (at, size) = testing::by_id(&app, "MetaSection::title-field");
         testing::click(&app, at.x + size.width / 2.0, at.y + size.height / 2.0);
         type_text(&app, "Dusk");
@@ -1559,7 +1602,7 @@ mod tests {
             .set_size(slint::LogicalSize::new(1500.0, 2400.0));
         let (state, _worker) = state_for(&app, folder(2));
         app.invoke_select(0);
-        app.set_panel_tab("Develop".into());
+        app.set_panel_tab("Info".into());
         app.set_collapsed_metadata(false);
         testing::settle(&app);
         let (steps, generation) = {
@@ -1699,7 +1742,7 @@ mod tests {
         app.window().set_size(slint::LogicalSize::new(w, h));
         let (state, _worker) = state_for(&app, folder(2));
         app.invoke_select(0);
-        app.set_panel_tab("Develop".into());
+        app.set_panel_tab("Info".into());
         app.set_collapsed_metadata(false);
         app.invoke_text_edited(Text::Title.index() as i32, "Fish & chips".into());
         for (_, field, text) in TYPED {

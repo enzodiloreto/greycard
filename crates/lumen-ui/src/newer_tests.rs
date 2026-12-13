@@ -12,8 +12,8 @@ use lumen_edit::{Edit, Placement, Preset, Section, meta};
 use crate::testing::{remove_scratch, state_for, window};
 use crate::{App, Shared};
 
-/// A sidecar a build at schema 19 wrote: floors read 10, write 19, a
-/// state at 19 with a field this build does not know, a rating, the
+/// A sidecar a build at schema 21 wrote: floors read 10, write 21, a
+/// state at 21 with a field this build does not know, a rating, the
 /// reject flag, and a turn.
 /// A sidecar from a newer build: floors read 10 (this build reads it),
 /// write one past every level this build knows (so it is never saved

@@ -47,6 +47,8 @@ pub(crate) const SECTIONS: &[&str] = &[
     "output-sharpen",
     "vignette",
     "grain",
+    "effects",
+    "lens-blur",
     "demosaic",
     "crop",
     "rotate",
@@ -130,6 +132,8 @@ pub(crate) fn reset_section(
             edit.grain = original.grain;
             edit.halation = original.halation;
         }
+        "effects" => edit.effects = original.effects,
+        "lens-blur" => edit.lens_blur = original.lens_blur,
         "demosaic" => {
             edit.demosaic = original.demosaic;
             edit.highlight_fill = original.highlight_fill.clone();
@@ -214,6 +218,8 @@ pub(crate) fn section_at_reset(
         "output-sharpen" => edit.output_sharpen == original.output_sharpen,
         "vignette" => edit.vignette == original.vignette,
         "grain" => edit.grain == original.grain && edit.halation == original.halation,
+        "effects" => edit.effects == original.effects,
+        "lens-blur" => edit.lens_blur == original.lens_blur,
         "demosaic" => {
             edit.demosaic == original.demosaic && edit.highlight_fill == original.highlight_fill
         }
@@ -255,6 +261,8 @@ fn field<'a>(live: &'a mut SectionResets, name: &str) -> Option<&'a mut bool> {
         "output-sharpen" => &mut live.output_sharpen,
         "vignette" => &mut live.vignette,
         "grain" => &mut live.grain,
+        "effects" => &mut live.effects,
+        "lens-blur" => &mut live.lens_blur,
         "demosaic" => &mut live.demosaic,
         "crop" => &mut live.crop,
         "rotate" => &mut live.rotate,
@@ -317,6 +325,7 @@ pub(crate) fn show_section_resets(st: &State, app: &App, edit: &Edit, target: Op
     if app.get_section_resets() != live {
         app.set_section_resets(live);
     }
+    crate::sidebars::show_tool_dots(st, app, edit);
 }
 
 /// The header's reset of section `name` on the frame on screen: what

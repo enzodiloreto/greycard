@@ -11,7 +11,7 @@
 // moves it into a group or out; one on a group's header renames it.
 
 import { Theme, MenuFit } from "../theme.slint";
-import { Tips, TipArea, Section, PanelButton, ScrollPane, EditSlider, Steps } from "../controls.slint";
+import { Tips, TipArea, Section, PanelButton, ScrollPane, EditSlider, Steps, ButtonKeys } from "../controls.slint";
 import { PresetRow } from "../structs.slint";
 
 // The list's new words, in one place for their review. The group
@@ -414,10 +414,23 @@ export component PresetsSection inherits Section {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                             }
+                            // §924: takes the focus on the click (and by
+                            // Tab), so an Escape after it reaches the
+                            // window's keys handler to cancel the removal
+                            // asked; Space/Return ask it.
+                            bin-fs := FocusScope {
+                                key-pressed(e) => {
+                                    if (e.text == " " || e.text == Key.Return) {
+                                        root.confirm-remove = row.index;
+                                        return accept;
+                                    }
+                                    return ButtonKeys.pass(e) ? accept : reject;
+                                }
+                            }
                             preset-bin := TipArea {
                                 words: @tr("Remove");
                                 mouse-cursor: MouseCursor.pointer;
-                                clicked => { root.confirm-remove = row.index; }
+                                clicked => { bin-fs.focus(); root.confirm-remove = row.index; }
                             }
                         }
                     }
@@ -456,6 +469,7 @@ export component PresetsSection inherits Section {
         PanelButton {
             text: @tr("Remove");
             primary: true;
+            destructive: true;
             clicked => {
                 let i = root.confirm-remove;
                 root.confirm-remove = -1;

@@ -375,8 +375,8 @@ fn the_frame_menu_s_all_archives_backs_the_selection_up() {
     assert!(app.get_archive_open());
     assert_eq!(app.get_archive_title(), "Back up to arch123");
     assert_eq!(land_sent(state, app, &a.worker), 1, "the look");
-    let text = app.get_archive_text();
-    assert!(text.starts_with("2 frames to copy"), "{text}");
+    let figures = crate::panel::told(&app.get_archive_facts());
+    assert!(figures.starts_with("2 Frames, "), "{figures}");
     app.invoke_archive_answered(false);
 
     close_menus(app);
