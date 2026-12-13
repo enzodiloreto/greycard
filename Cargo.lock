@@ -1976,7 +1976,7 @@ dependencies = [
 
 [[package]]
 name = "greycard-film"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "dirs 7.0.0",
  "half",
@@ -3332,7 +3332,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lumen-ai"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "ash",
  "dirs 7.0.0",
@@ -3358,7 +3358,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-bench"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3373,7 +3373,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-cli"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3396,7 +3396,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-core"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "flate2",
  "half",
@@ -3421,7 +3421,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-edit"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "blake3",
  "dirs 7.0.0",
@@ -3438,7 +3438,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-edit-io"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "blake3",
  "dirs 7.0.0",
@@ -3452,7 +3452,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-engine"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3482,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-gpu"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3498,7 +3498,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-i18n-probe"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "i-slint-backend-testing",
  "slint",
@@ -3507,7 +3507,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-lens"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "bzip2",
  "dirs 7.0.0",
@@ -3521,7 +3521,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-library"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3543,7 +3543,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-match"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "lumen-core",
  "rayon",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-render"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -3573,7 +3573,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-slint"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -3581,7 +3581,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-ui"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3640,11 +3640,11 @@ dependencies = [
 
 [[package]]
 name = "lumen-version"
-version = "0.26.0"
+version = "0.27.0"
 
 [[package]]
 name = "lumen-viewport"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -4496,7 +4496,7 @@ dependencies = [
 
 [[package]]
 name = "ort-dylib"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "anyhow",
  "find-msvc-tools",
