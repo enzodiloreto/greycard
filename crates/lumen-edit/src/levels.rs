@@ -158,6 +158,14 @@ pub const LEVELS: &[Level] = &[
         name: "adjustments[].look.point_color",
         holds: |e| e.adjustments.iter().any(|a| !a.look.point_color.is_empty()),
     },
+    // 2026-12-13: film emulation (Edit::film), away from its default
+    // (§925). A build at 25 draws the frame without it and would drop
+    // the field on its next save.
+    Level {
+        level: 26,
+        name: "film",
+        holds: |e| !e.film.is_default(),
+    },
 ];
 
 /// A level a field outside every state holds: the meta, a line's
@@ -463,6 +471,35 @@ mod tests {
         e.adjustments.push(a);
         assert!((LEVELS[14].holds)(&e));
         assert_eq!(write_floor([&e]), 25);
+    }
+
+    #[test]
+    fn film_holds_level_26_when_away_from_default() {
+        let mut e = Edit::default();
+        assert!(!(LEVELS[15].holds)(&e));
+        assert_eq!(write_floor([&e]), VERSION);
+        e.film.enabled = true;
+        assert!((LEVELS[15].holds)(&e));
+        assert_eq!(write_floor([&e]), 26);
+        e.film.enabled = false;
+        e.film.film = "kodak_portra_400".into();
+        assert!((LEVELS[15].holds)(&e));
+        assert_eq!(write_floor([&e]), 26);
+        e.film = crate::Film::default();
+        assert_eq!(write_floor([&e]), VERSION);
+    }
+
+    #[test]
+    fn a_pre_26_sidecar_loads_with_film_disabled() {
+        let mut s = Sidecar::default();
+        let mut before = Edit::default();
+        before.light.exposure = 0.5;
+        s.record(before);
+        let json = s.to_json();
+        assert!(!json.contains("\"film\""));
+        let loaded = Sidecar::from_json(&json, &Edit::default()).unwrap();
+        assert_eq!(loaded.current().film, crate::Film::default());
+        assert!(!loaded.current().film.enabled);
     }
 
     /// An edit laid at other than a preset's full amount holds level

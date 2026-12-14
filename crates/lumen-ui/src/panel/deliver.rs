@@ -2062,6 +2062,74 @@ pub(crate) fn deliver(app: &App, outcome: Outcome) {
             );
             crate::panel::models::pump(&mut st, app);
         }
+        Outcome::FilmPackFetching { done, total } => {
+            let mut st = state.borrow_mut();
+            let line = tr!(
+                "downloading film profiles: {done} of {total} KB",
+                done = done / 1000,
+                total = total / 1000
+            );
+            app.set_status(line.clone().into());
+            if let Some(id) = st
+                .work
+                .jobs
+                .running_key(crate::jobs::Kind::Models, "film-pack")
+            {
+                st.work.jobs.progress_of(
+                    id,
+                    (done / 1024) as usize,
+                    (total / 1024).max(1) as usize,
+                    line,
+                );
+                st.work.jobs.show(app);
+            }
+        }
+        Outcome::FilmPackFetched => {
+            let mut st = state.borrow_mut();
+            app.set_film_pack_fetching(false);
+            let done_line = tr!("film profiles are ready");
+            app.set_status(done_line.clone().into());
+            if let Some(id) = st
+                .work
+                .jobs
+                .running_key(crate::jobs::Kind::Models, "film-pack")
+            {
+                st.work.jobs.finish(id, false, done_line);
+                st.work.jobs.show(app);
+            }
+            crate::panel::edit::refresh_film_pack(app);
+            if st.current.is_some() && st.culling.cull.is_none() {
+                drop(st);
+                app.invoke_develop_changed();
+            }
+        }
+        Outcome::FilmPackFetchFailed { message } => {
+            let mut st = state.borrow_mut();
+            app.set_film_pack_fetching(false);
+            tracing::error!("film profiles could not be fetched: {message}");
+            let line = tr!(
+                "film profiles could not be fetched: {message}",
+                message = message
+            );
+            app.set_film_pack_notice(line.clone().into());
+            app.set_status(line.clone().into());
+            if let Some(id) = st
+                .work
+                .jobs
+                .running_key(crate::jobs::Kind::Models, "film-pack")
+            {
+                st.work.jobs.mark_failed(id);
+                st.work.jobs.finish(id, false, line);
+                st.work.jobs.show(app);
+            }
+        }
+        Outcome::FilmPackMissing { stock } => {
+            let msg = match stock {
+                Some(id) => tr!("film stock '{id}' not found in installed pack", id = id),
+                None => tr!("film profile pack is not installed"),
+            };
+            app.set_film_pack_notice(msg.into());
+        }
         Outcome::SetFrameStarted { set, index, name } => {
             let mut st = state.borrow_mut();
             if exporting(&st, &set) {

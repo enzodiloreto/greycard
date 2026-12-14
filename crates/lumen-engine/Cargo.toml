@@ -31,6 +31,8 @@ lumen-library = { path = "../lumen-library" }
 # The camera match's fit, which its runner drives over the export's
 # develop.
 lumen-match = { path = "../lumen-match" }
+# Per-pixel film/print/scan emulation (§925).
+greycard-film = { path = "../greycard-film" }
 anyhow.workspace = true
 # The camera match's records, keyed by a hash of the path and the
 # build. The library already brings it.
@@ -49,6 +51,8 @@ log.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
 # The worker logs as the window did; tracing-log carries it to the
 # window's file.
 tracing.workspace = true

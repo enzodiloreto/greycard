@@ -12,6 +12,7 @@ use lumen_core::stack::Reference;
 mod common;
 mod develop;
 mod export;
+mod film;
 mod info;
 mod lenses;
 mod library;
@@ -74,6 +75,14 @@ enum Command {
         /// ships none for
         #[arg(long, value_name = "TIER|ID|all|onnxruntime")]
         fetch: Option<String>,
+    },
+    /// Film emulation profiles: show pack status, installed stocks, or
+    /// fetch the pack into the user's cache (CC BY-SA 4.0)
+    Film {
+        /// Fetch the film profile pack (CC BY-SA 4.0, spektrafilm by
+        /// Andrea Volpato) into the user's cache
+        #[arg(long)]
+        fetch: bool,
     },
     /// The library: an index of folders' files, their EXIF and their
     /// sidecars' meta, and a listing of it by filter
@@ -275,6 +284,7 @@ fn run() -> Result<u8> {
             camera,
         } => lenses::lenses(file.as_deref(), fetch, lens.as_deref(), camera.as_deref()),
         Command::Models { fetch } => models::models(fetch.as_deref()),
+        Command::Film { fetch } => film::film(fetch),
         Command::Rawtherapee {
             paths,
             write,

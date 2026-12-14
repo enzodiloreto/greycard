@@ -850,6 +850,76 @@ fn read_lens_blur(app: &App, base: &lumen_edit::LensBlur) -> lumen_edit::LensBlu
     }
 }
 
+/// Film emulation as the panel holds it, over `base`'s, with lossless
+/// rounding on the Exposure slider (§925).
+fn read_film(app: &App, base: &lumen_edit::Film) -> lumen_edit::Film {
+    use lumen_edit::film::{EXPOSURE_EV, Path};
+    let path = match app.get_film_path().as_str() {
+        "exact" => Path::Exact,
+        "folded" => Path::Folded,
+        _ => Path::Table,
+    };
+    let exposure_ev = read_at(app.get_film_exposure(), base.exposure_ev, 100.0)
+        .clamp(EXPOSURE_EV.0, EXPOSURE_EV.1);
+    lumen_edit::Film {
+        enabled: app.get_film_enabled(),
+        film: app.get_film_stock().to_string(),
+        paper: app.get_film_paper().to_string(),
+        scan_film: app.get_film_scan(),
+        exposure_ev,
+        path,
+    }
+}
+
+fn film_label_for(rows: &slint::ModelRc<crate::FilmStockRow>, id: &str) -> slint::SharedString {
+    use slint::Model;
+    if id.is_empty() {
+        return slint::SharedString::new();
+    }
+    for i in 0..rows.row_count() {
+        if let Some(row) = rows.row_data(i)
+            && row.id.as_str() == id
+        {
+            return row.name;
+        }
+    }
+    id.into()
+}
+
+/// Refresh the Film section's installed-pack flag and stock/paper menus
+/// from the user's cache (§925).
+pub(crate) fn refresh_film_pack(app: &App) {
+    let status = lumen_engine::film::pack_status();
+    let films: Vec<crate::FilmStockRow> = status
+        .films
+        .iter()
+        .map(|s| crate::FilmStockRow {
+            id: s.id.clone().into(),
+            name: s.name.clone().into(),
+        })
+        .collect();
+    let papers: Vec<crate::FilmStockRow> = status
+        .prints
+        .iter()
+        .map(|s| crate::FilmStockRow {
+            id: s.id.clone().into(),
+            name: s.name.clone().into(),
+        })
+        .collect();
+    let films_model = slint::ModelRc::new(slint::VecModel::from(films));
+    let papers_model = slint::ModelRc::new(slint::VecModel::from(papers));
+    app.set_film_pack_installed(status.installed);
+    app.set_film_stocks(films_model.clone());
+    app.set_film_papers(papers_model.clone());
+    let cur_film = app.get_film_stock();
+    let cur_paper = app.get_film_paper();
+    app.set_film_stock_label(film_label_for(&films_model, cur_film.as_str()));
+    app.set_film_paper_label(film_label_for(&papers_model, cur_paper.as_str()));
+    if status.installed {
+        app.set_film_pack_notice(slint::SharedString::new());
+    }
+}
+
 pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
     let mut edit = base.clone();
     // A curve the panel holds in order that `base` has out of order,
@@ -995,6 +1065,7 @@ pub(crate) fn read_edit(app: &App, base: &Edit, target: Option<usize>) -> Edit {
     };
     edit.effects = read_effects(app, &base.effects);
     edit.lens_blur = read_lens_blur(app, &base.lens_blur);
+    edit.film = read_film(app, &base.film);
     edit.output_sharpen = lumen_edit::OutputSharpen {
         enabled: app.get_output_sharpen_enabled(),
         amount: app.get_output_sharpen_amount(),
@@ -1306,6 +1377,18 @@ pub(crate) fn show_edit(st: &State, edit: &Edit, app: &App, target: Option<usize
     }
     app.set_lens_blur_range(lb.range);
     app.set_lens_blur_boost(lb.boost);
+    let f = &edit.film;
+    app.set_film_enabled(f.enabled);
+    app.set_film_stock(f.film.clone().into());
+    app.set_film_stock_label(film_label_for(&app.get_film_stocks(), &f.film));
+    app.set_film_paper(f.paper.clone().into());
+    app.set_film_paper_label(film_label_for(&app.get_film_papers(), &f.paper));
+    app.set_film_scan(f.scan_film);
+    app.set_film_exposure(f.exposure_ev);
+    app.set_film_path(f.path.as_str().into());
+    if f.is_off() {
+        app.set_film_pack_notice(slint::SharedString::new());
+    }
     app.set_look_preserve_luminance(edit.look_lut.preserve_luminance);
     app.set_output_sharpen_enabled(edit.output_sharpen.enabled);
     app.set_output_sharpen_amount(edit.output_sharpen.amount);
@@ -1497,6 +1580,7 @@ pub(crate) const FOLDS: &[Fold] = &[
         App::get_collapsed_lens_blur,
         App::set_collapsed_lens_blur,
     ),
+    ("film", App::get_collapsed_film, App::set_collapsed_film),
     ("proof", App::get_collapsed_proof, App::set_collapsed_proof),
     (
         "monitor",
@@ -1620,6 +1704,55 @@ pub(crate) fn install(app: &App, state: &Rc<Shared>, worker: &Rc<Worker>) {
             crate::ai::forget_learned_off_card(root.as_deref());
             crate::panel::deliver::show_learned_unavailable(&app);
             app.invoke_develop_changed();
+        });
+    }
+    // Film emulation pack status, stock/paper pickers, and pack fetch (§925).
+    refresh_film_pack(app);
+    {
+        let app_weak = app.as_weak();
+        app.on_film_stock_picked(move |id| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            app.set_film_stock_label(film_label_for(&app.get_film_stocks(), id.as_str()));
+            app.set_film_stock(id);
+            app.invoke_develop_changed();
+        });
+    }
+    {
+        let app_weak = app.as_weak();
+        app.on_film_paper_picked(move |id| {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            app.set_film_paper_label(film_label_for(&app.get_film_papers(), id.as_str()));
+            app.set_film_paper(id);
+            app.invoke_develop_changed();
+        });
+    }
+    {
+        let (state, worker, app_weak) = (state.clone(), worker.clone(), app.as_weak());
+        app.on_fetch_film_pack(move || {
+            let Some(app) = app_weak.upgrade() else {
+                return;
+            };
+            if app.get_film_pack_fetching() {
+                return;
+            }
+            app.set_film_pack_fetching(true);
+            app.set_film_pack_notice(slint::SharedString::new());
+            let mut st = state.borrow_mut();
+            let id = st.work.jobs.start_keyed(
+                crate::jobs::Kind::Models,
+                "film-pack",
+                crate::tr!("Film profiles"),
+                1,
+            );
+            st.work
+                .jobs
+                .progress_of(id, 0, 1, crate::tr!("downloading film profiles…"));
+            st.work.jobs.show(&app);
+            worker.send(Job::FetchFilmPack);
         });
     }
     // A change the engine must see: the viewport previews what it can

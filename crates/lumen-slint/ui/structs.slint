@@ -568,10 +568,17 @@ export struct SectionResets {
     grain: bool,
     effects: bool,
     lens-blur: bool,
+    film: bool,
     demosaic: bool,
     crop: bool,
     rotate: bool,
     perspective: bool,
+}
+
+/// One film or print stock in the Film section's picker menu (§925).
+export struct FilmStockRow {
+    id: string,
+    name: string,
 }
 
 /// One group on the camera match sheet: its look's name, the line that

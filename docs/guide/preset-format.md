@@ -60,6 +60,7 @@ key.
 | `grain` | `grain` |
 | `effects` | `effects` |
 | `lens-blur` | `lens_blur` |
+| `film` | `film` |
 | `demosaic` | `demosaic` and `highlight_fill` |
 | `camera` | `camera` |
 | `adjustments` (Masks) | `adjustments` |
@@ -176,12 +177,16 @@ editor are usually fractions in the file: `0.5` is 50%.
 | `lens_blur.amount`, `range`, `boost` | `0.5`, `0.1`, `0.25` | 0 to 1 each |
 | `lens_blur.focus` | `null` (Auto) | 0.01 to 1 |
 | `lens_blur.shape` | `round` | `round` |
+| `film.film`, `paper` | `""`, `""` | profile id from the film pack |
+| `film.scan_film` | `false` | `false`, `true` |
+| `film.exposure_ev` | `0` | -4 to 4 stops |
+| `film.path` | `table` | `exact`, `table`, `folded` |
 | `demosaic`, `highlight_fill` | `amaze-vng4`, `null` | Demosaic choices are listed below; fill names a model version |
 | `camera.profile` | `embedded` | `embedded` or a DCP name |
 
 `enabled` defaults to `true` for Light, Color, Curves, Mixer, Grading,
 Tint, Noise, Detail, both sharpening sections, Lens, Vignette, Grain,
-and Effects. Black and white's and Lens blur's `enabled` default to
+and Effects. Black and white's, Lens blur's, and Film's `enabled` default to
 `false`. Lens's `profile`, `distortion`, `chromatic_aberration`, and
 `vignetting` default to `true`; `defringe` defaults to `false`. The
 camera's `look_table` and `tone_curve` default to `false`. The preset's own
@@ -235,6 +240,7 @@ with; this build renders it using its own current rendering.
 | `grain` | `enabled`, `amount` from `0` to `2`, `size` in thousandths of the frame width, `roughness` from `0` to `1`, and `kind` (`cubic` or `tabular`). |
 | `effects` | `enabled`, `bloom`, `halation`, and `diffusion`: light spread in the scene before the tone curve, doing nothing while every `amount` is `0`. Bloom's and Halation's `amount` is the share of the light over the threshold spread (for Halation, the strength of its second exposure); `radius` is a standard deviation as a fraction of the frame's long edge; `threshold` is in stops over a diffuse white. Halation's `hue` is the Oklab hue in degrees it returns in. Diffusion's `amount` is the share of all the light spread, and its `radius` is as above. Values past the editor's ranges are clamped when used. |
 | `lens_blur` | `enabled`, `amount`, `focus`, `range`, `boost`, and `shape`: a shallow depth of field from the frame's depth. `amount` is the deepest blur behind the focus, as a share of the largest; `focus` is the disparity in focus, from near `1` toward infinity at `0`, or `null` for Auto, found on the frame when it is developed; `range` is the relative defocus still in focus; `boost` is how far a lone light is raised before the blur. `shape` is `round`, the only shape so far. A preset does not carry `focus`: applying one sets the frame's focus to Auto. |
+| `film` | `enabled`, `film`, `paper`, `scan_film`, `exposure_ev`, and `path`: per-pixel film/print/scan simulation. `film` and `paper` are profile ids from the film pack (empty for none); `scan_film` scans the film directly and ignores `paper`; `exposure_ev` is camera exposure compensation in stops (-4 to 4); `path` is `exact`, `table` (default), or `folded`. |
 | `demosaic` | `amaze-vng4`, `rcd-vng4`, `amaze`, `rcd`, `vng4`, `bilinear`, `markesteijn-1`, or `markesteijn-3`. The frame's mosaic determines which methods can run. |
 | `highlight_fill` | A learned highlight-fill version name, or `null` when off. |
 
@@ -534,11 +540,12 @@ denoising, and frame metadata are not preset controls.
 | `curves` | `blue`, `blue_yellow`, `enabled`, `green`, `parametric`, `red`, `red_green`, `rgb` |
 | `curves.parametric` | `darks`, `highlights`, `lights`, `shadows`, `splits` |
 | `detail` | `clarity`, `dehaze`, `enabled`, `output_sharpen`, `output_sharpen_radius`, `output_sharpen_threshold`, `sharpen`, `structure`, `texture` |
-| `edit` | `adjustments`, `bw`, `camera`, `color`, `curves`, `demosaic`, `detail`, `display_curve`, `effects`, `grading`, `grain`, `halation`, `highlight_fill`, `lens`, `lens_blur`, `light`, `look`, `mixer`, `noise`, `output_sharpen`, `point_color`, `preset_amount`, `process`, `sharpen`, `tint`, `version`, `vignette`, `white_balance` |
+| `edit` | `adjustments`, `bw`, `camera`, `color`, `curves`, `demosaic`, `detail`, `display_curve`, `effects`, `film`, `grading`, `grain`, `halation`, `highlight_fill`, `lens`, `lens_blur`, `light`, `look`, `mixer`, `noise`, `output_sharpen`, `point_color`, `preset_amount`, `process`, `sharpen`, `tint`, `version`, `vignette`, `white_balance` |
 | `effects` | `bloom`, `diffusion`, `enabled`, `halation` |
 | `effects.bloom` | `amount`, `radius`, `threshold` |
 | `effects.diffusion` | `amount`, `radius` |
 | `effects.halation` | `amount`, `hue`, `radius`, `threshold` |
+| `film` | `enabled`, `exposure_ev`, `film`, `paper`, `path`, `scan_film` |
 | `grading` | `balance`, `enabled`, `highlights`, `midtones`, `shadows` |
 | `grading.highlights` | `hue`, `saturation` |
 | `grading.midtones` | `hue`, `saturation` |

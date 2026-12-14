@@ -107,6 +107,10 @@ pub(crate) const LATER: &[(&str, u32, &str)] = &[
     ("look.preserve_luminance", 23, "false"),
     ("point_color", 24, "[]"),
     ("adjustments[].look.point_color", 25, "[]"),
+    ("film", 26, "{}"),
+    ("enum film::Path::Exact", 26, "variant"),
+    ("enum film::Path::Table", 26, "variant"),
+    ("enum film::Path::Folded", 26, "variant"),
 ];
 
 /// What a reader fills at 10, and the variants at 10: with their paths
@@ -449,6 +453,7 @@ pub(crate) fn tree(edit: &Edit) -> Value {
         halation => halation_tree,
         effects => effects_tree,
         lens_blur => lens_blur_tree,
+        film => film_tree,
         demosaic => en_of(demosaic_enum),
         highlight_fill,
         camera => camera_tree,
@@ -786,6 +791,26 @@ fn lens_blur_shape_enum() -> Enum<crate::lens_blur::Shape> {
     })
 }
 
+fn film_tree(f: &crate::Film) -> Value {
+    take!(f, crate::Film {
+        enabled,
+        film,
+        paper,
+        scan_film,
+        exposure_ev,
+        path => en_of(film_path_enum),
+    })
+}
+
+fn film_path_enum() -> Enum<crate::film::Path> {
+    use crate::film::Path;
+    variants!("film::Path", Path {
+        Path::Exact => "Exact",
+        Path::Table => "Table",
+        Path::Folded => "Folded",
+    })
+}
+
 fn bloom_tree(b: &crate::effects::Bloom) -> Value {
     take!(
         b,
@@ -1082,6 +1107,14 @@ pub(crate) fn edits() -> Vec<(&'static str, Edit)> {
         range: 0.2,
         boost: 0.6,
         shape: crate::lens_blur::Shape::Round,
+    };
+    e.film = crate::Film {
+        enabled: true,
+        film: "kodak_portra_400".into(),
+        paper: "kodak_endura_premier".into(),
+        scan_film: true,
+        exposure_ev: 0.5,
+        path: crate::film::Path::Exact,
     };
     e.lens.chosen = LensChoice::Database("A lens".into());
     e.look_lut.lut = LutChoice::Named("A look".into());
@@ -1755,6 +1788,14 @@ fn preset_variant_in_guide(ty: &str, name: &str) -> Option<(&'static str, &'stat
             "### Lens, camera, look, and finish",
             &[("Round", "`round`")],
         ),
+        "film::Path" => (
+            "### Lens, camera, look, and finish",
+            &[
+                ("Exact", "`exact`"),
+                ("Table", "`table`"),
+                ("Folded", "`folded`"),
+            ],
+        ),
         "grain::Kind" => (
             "### Lens, camera, look, and finish",
             &[("Cubic", "`cubic`"), ("Tabular", "`tabular`")],
@@ -2012,6 +2053,7 @@ fn an_edit_without_a_lift_keeps_its_floor_and_writes_none() {
         }
         e.effects = Effects::default();
         e.lens_blur = Default::default();
+        e.film = Default::default();
         assert!(crate::levels::write_floor([&e]) < 13, "{name}");
         let json = serde_json::to_value(&e).unwrap();
         assert!(json.get("lift").is_none(), "{name}");

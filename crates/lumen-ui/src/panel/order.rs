@@ -94,6 +94,7 @@ pub(crate) const VIEWS: &[View] = &[
             "grain",
             "effects",
             "lens-blur",
+            "film",
             "proof",
             "monitor",
             "demosaic",

@@ -9201,6 +9201,8 @@ fn case_fields(case: &Case, seen: &mut Moved) {
         halation: _,
         preset_amount: _,
         point_color: _,
+        // The develop's, before the finish (§925).
+        film: _,
     } = edit;
     light_fields(seen, "light", light, true);
     for c in lumen_edit::DisplayCurve::ALL {

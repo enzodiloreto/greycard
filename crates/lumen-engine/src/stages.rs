@@ -617,6 +617,9 @@ pub enum Stage {
     /// The capture sharpen, and the delta beside it for the masks'
     /// Sharpen when one asks.
     Sharpen(SharpenOptions, Delta),
+    /// Per-pixel film emulation (`greycard-film`), on the linear
+    /// Rec.2020 developed picture before finish (§925). CPU-only in v1.
+    Film(lumen_edit::Film),
     /// Working to what the purpose ends at.
     Finish(Finish),
     /// A stage that reads the frame's depth and changes nothing: a
@@ -799,6 +802,7 @@ impl Stage {
             | Stage::LocalContrast(_)
             | Stage::Dehaze(_)
             | Stage::Sharpen(..)
+            | Stage::Film(_)
             | Stage::Finish(_) => true,
         }
     }
@@ -828,6 +832,7 @@ impl Stage {
             Stage::Effects(_) => "effects",
             Stage::LensBlur(_) => "lens blur",
             Stage::Sharpen(..) => "sharpen",
+            Stage::Film(_) => "film",
             Stage::Finish(_) => "finish",
             #[cfg(any(test, feature = "testing"))]
             Stage::DepthProbe(_) => "depth probe",
@@ -1625,6 +1630,9 @@ pub fn stages(
         (None, false) => {}
     }
     s.keep(Keep::Developed);
+    if !edit.film.is_off() {
+        s.op(Stage::Film(edit.film.clone()));
+    }
     s.op(Stage::Finish(match purpose {
         Purpose::Viewport => Finish::Shader,
         Purpose::Export(settings) => Finish::Cpu {

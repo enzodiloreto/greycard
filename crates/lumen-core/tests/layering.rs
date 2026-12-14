@@ -32,7 +32,17 @@ const EDGES: &[(&str, &[&str])] = &[
     (
         "lumen-engine",
         &[
-            "core", "edit", "edit-io", "lens", "gpu", "render", "ai", "match", "library",
+            "core",
+            "edit",
+            "edit-io",
+            "lens",
+            "gpu",
+            "render",
+            "viewport",
+            "ai",
+            "match",
+            "library",
+            "greycard-film",
         ],
     ),
     ("lumen-slint", &[]),
@@ -73,7 +83,7 @@ const DEVELOP_IN_THE_WINDOW: &[(&str, &str, usize)] = &[(
 )];
 
 fn full(short: &str) -> String {
-    if short == "ort-dylib" {
+    if short == "ort-dylib" || short == "greycard-film" {
         short.to_string()
     } else {
         format!("lumen-{short}")

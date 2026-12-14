@@ -863,6 +863,9 @@ fn develop_with(
         settles: round.quick.is_some(),
         proxy: false,
     };
+    if let Some(stock) = walked.meta.film_missing.clone() {
+        deliver(Outcome::FilmPackMissing { stock });
+    }
     h.developed_as = Some((edit.clone(), turn));
     h.left_out = left_out_of(&outcome, Some(h));
     (outcome, picture)

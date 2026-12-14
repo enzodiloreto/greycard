@@ -49,6 +49,7 @@ pub(crate) const SECTIONS: &[&str] = &[
     "grain",
     "effects",
     "lens-blur",
+    "film",
     "demosaic",
     "crop",
     "rotate",
@@ -134,6 +135,7 @@ pub(crate) fn reset_section(
         }
         "effects" => edit.effects = original.effects,
         "lens-blur" => edit.lens_blur = original.lens_blur,
+        "film" => edit.film = original.film.clone(),
         "demosaic" => {
             edit.demosaic = original.demosaic;
             edit.highlight_fill = original.highlight_fill.clone();
@@ -220,6 +222,7 @@ pub(crate) fn section_at_reset(
         "grain" => edit.grain == original.grain && edit.halation == original.halation,
         "effects" => edit.effects == original.effects,
         "lens-blur" => edit.lens_blur == original.lens_blur,
+        "film" => edit.film == original.film,
         "demosaic" => {
             edit.demosaic == original.demosaic && edit.highlight_fill == original.highlight_fill
         }
@@ -263,6 +266,7 @@ fn field<'a>(live: &'a mut SectionResets, name: &str) -> Option<&'a mut bool> {
         "grain" => &mut live.grain,
         "effects" => &mut live.effects,
         "lens-blur" => &mut live.lens_blur,
+        "film" => &mut live.film,
         "demosaic" => &mut live.demosaic,
         "crop" => &mut live.crop,
         "rotate" => &mut live.rotate,

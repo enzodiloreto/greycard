@@ -14,7 +14,7 @@ import { Tips, EdgeArrow, GlassPanel, IconButton, PanelButton, Segmented, Typing
 import { Tips, EdgeArrow, PanelButton, Segmented, Typing, SliderKeys, SliderHold, BrushFeather, ButtonKeys, Folds, ScrollPane, DragEdge, HeldKeys, SectionStack, SectionSlot, SectionDrag, FrameDrag } from "controls.slint";
 // The typed numbers are read on the Rust side (`entry.rs`).
 export { Typing, TypedNumber, SliderKeys, SliderHold, ButtonKeys, Names, Lists, MaskModels } from "controls.slint";
-import { CacheLine, GridHead, GridPlace, StripPlace, StripSpan, LightroomRoot, ReportLine, Pt, ScopeMark, WheelPoint, WheelGuide, Thumb, ThumbCell, MaskBox, MaskPick, PersonBox, CompareTile, FacetChip, FilterChip, FacetRow, FacetRange, RootChip, CollectionChip, CollectionChoice, CollectionHeld, SortMenu, RecentFolder, FolderRow, FolderTile, HistoryRow, SectionResets, LookRow, ProfileRow, MatchGroup, CarryRow, PresetRow, KeyRow, BindRow, ModelLine, KeywordChip, Fact, Renamed, PathLine, PartLine, FrameTexts, FrameMarks, QueueRow, Panes, TabPanes, SidebarEntry, JobRow } from "structs.slint";
+import { CacheLine, GridHead, GridPlace, StripPlace, StripSpan, LightroomRoot, ReportLine, Pt, ScopeMark, WheelPoint, WheelGuide, Thumb, ThumbCell, MaskBox, MaskPick, PersonBox, CompareTile, FacetChip, FilterChip, FacetRow, FacetRange, RootChip, CollectionChip, CollectionChoice, CollectionHeld, SortMenu, RecentFolder, FolderRow, FolderTile, HistoryRow, SectionResets, FilmStockRow, LookRow, ProfileRow, MatchGroup, CarryRow, PresetRow, KeyRow, BindRow, ModelLine, KeywordChip, Fact, Renamed, PathLine, PartLine, FrameTexts, FrameMarks, QueueRow, Panes, TabPanes, SidebarEntry, JobRow } from "structs.slint";
 import { CullSection } from "panel/cull.slint";
 import { BesidePane } from "panel/beside.slint";
 import { AdjustmentsList, AdjustmentsSection } from "panel/mask.slint";
@@ -23,7 +23,7 @@ import { PresetsSection, PresetWords } from "panel/presets.slint";
 export { PresetWords }
 import { WhiteBalanceSection, ColorSection, MixerSection, PointColorSection, BlackWhiteSection, GradingSection, TintSection } from "panel/color.slint";
 import { CurvesSection } from "panel/curve.slint";
-import { LightSection, NoiseSection, DetailSection, OutputSharpenSection, SharpenSection, VignetteSection, GrainSection, EffectsSection, LensBlurSection, DemosaicSection } from "panel/edit.slint";
+import { LightSection, NoiseSection, DetailSection, OutputSharpenSection, SharpenSection, VignetteSection, GrainSection, EffectsSection, LensBlurSection, FilmSection, DemosaicSection } from "panel/edit.slint";
 export { DetailWords, NoiseWords } from "panel/edit.slint";
 export { FilterPresetState, FilterState } from "stores/filters.slint";
 export { MenuOption } from "kit/dropdown.slint";
@@ -1613,6 +1613,7 @@ export component App inherits Window {
             root.collapsed-vignette = true;
             root.collapsed-effects = true;
             root.collapsed-lens-blur = true;
+            root.collapsed-film = true;
             root.collapsed-proof = true;
             root.collapsed-monitor = true;
             root.collapsed-demosaic = true;
@@ -1655,6 +1656,7 @@ export component App inherits Window {
             root.collapsed-grain = true;
             root.collapsed-effects = true;
             root.collapsed-lens-blur = true;
+            root.collapsed-film = true;
             root.collapsed-proof = true;
             root.collapsed-monitor = true;
             root.collapsed-demosaic = true;
@@ -1714,6 +1716,7 @@ export component App inherits Window {
     in-out property <bool> grain-enabled: true;
     in-out property <bool> effects-enabled: true;
     in-out property <bool> lens-blur-enabled: false;
+    in-out property <bool> film-enabled: false;
     in-out property <bool> output-sharpen-enabled: true;
     in-out property <bool> retouch-enabled: true;
     // Which sections are folded away; kept between runs.
@@ -1738,6 +1741,7 @@ export component App inherits Window {
     in-out property <bool> collapsed-grain: false;
     in-out property <bool> collapsed-effects: false;
     in-out property <bool> collapsed-lens-blur: false;
+    in-out property <bool> collapsed-film: false;
     in-out property <bool> collapsed-proof: false;
     in-out property <bool> collapsed-monitor: false;
     in-out property <bool> collapsed-crop: false;
@@ -2206,6 +2210,21 @@ export component App inherits Window {
     in-out property <bool> lens-blur-auto: true;
     in-out property <float> lens-blur-range: 0.1;
     in-out property <float> lens-blur-boost: 0.25;
+    in-out property <string> film-stock: "";
+    in-out property <string> film-stock-label: "";
+    in-out property <[FilmStockRow]> film-stocks: [];
+    in-out property <string> film-paper: "";
+    in-out property <string> film-paper-label: "";
+    in-out property <[FilmStockRow]> film-papers: [];
+    in-out property <bool> film-scan: false;
+    in-out property <float> film-exposure: 0;
+    in-out property <string> film-path: "table";
+    in-out property <bool> film-pack-installed: false;
+    in-out property <bool> film-pack-fetching: false;
+    in-out property <string> film-pack-notice: "";
+    callback film-stock-picked(string);
+    callback film-paper-picked(string);
+    callback fetch-film-pack();
     in-out property <float> output-sharpen-amount: 0;
     in-out property <float> output-sharpen-radius: 1;
     in-out property <float> output-sharpen-threshold: 0.01;
@@ -6390,6 +6409,36 @@ export component App inherits Window {
                                     pick-started(a) => { root.pick-started(a); }
                                     develop-changed => { root.develop-changed(); }
                                     view-changed => { root.view-changed(); }
+                                }
+                                // Film emulation: per-pixel film/print/scan model (§925).
+                                if section == "film" && root.shown-tab == "Develop": FilmSection {
+                                    reorderable: develop-stack.movable;
+                                    reorder-started => { develop-stack.start(i); }
+                                    reorder-moved(x, y) => { develop-stack.move(x, y); }
+                                    reorder-ended(commit) => { return develop-stack.end(commit); }
+                                    one-of-panel: !root.grid-open;
+                                    has-reset: true;
+                                    reset-live: root.section-resets.film;
+                                    reset-clicked => { root.section-reset(section); }
+                                    opened-alone => { root.alone-with-masks(); }
+                                    film-enabled <=> root.film-enabled;
+                                    collapsed-film <=> root.collapsed-film;
+                                    film-stock <=> root.film-stock;
+                                    film-stock-label: root.film-stock-label;
+                                    film-stocks: root.film-stocks;
+                                    film-paper <=> root.film-paper;
+                                    film-paper-label: root.film-paper-label;
+                                    film-papers: root.film-papers;
+                                    film-scan <=> root.film-scan;
+                                    film-exposure <=> root.film-exposure;
+                                    film-path <=> root.film-path;
+                                    film-pack-installed: root.film-pack-installed;
+                                    film-pack-fetching: root.film-pack-fetching;
+                                    film-pack-notice: root.film-pack-notice;
+                                    film-stock-picked(id) => { root.film-stock-picked(id); }
+                                    film-paper-picked(id) => { root.film-paper-picked(id); }
+                                    fetch-film-pack => { root.fetch-film-pack(); }
+                                    develop-changed => { root.develop-changed(); }
                                 }
                                 if section == "proof" && root.shown-tab == "Develop": ProofSection {
                                     reorderable: develop-stack.movable;

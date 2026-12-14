@@ -204,6 +204,13 @@ fn changes(b: &Edit, a: &Edit) -> Vec<String> {
             "Lens blur".to_string()
         });
     }
+    if b.film != a.film {
+        out.push(if b.film.enabled != a.film.enabled {
+            switched("Film", a.film.enabled)
+        } else {
+            "Film".to_string()
+        });
+    }
     if b.demosaic != a.demosaic {
         out.push("Demosaic".to_string());
     }

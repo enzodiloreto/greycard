@@ -210,6 +210,10 @@ pub struct Meta {
     /// picture, so a walk that starts past them still knows what it was
     /// made with: none where no stage read it.
     pub depth: Option<DepthRead>,
+    /// Set when `Stage::Film` ran without the pack (`Some(None)`) or
+    /// without the requested stock (`Some(Some(id))`); `None` when off
+    /// or applied cleanly (§925).
+    pub film_missing: Option<Option<String>>,
 }
 
 /// What a stage that reads the frame's depth was given.
@@ -251,6 +255,7 @@ impl Meta {
             own_curve: None,
             stepped_down: false,
             depth: None,
+            film_missing: None,
         }
     }
 
@@ -2094,6 +2099,7 @@ fn start(
                 own_curve: frame.own_curve(),
                 stepped_down: false,
                 depth: None,
+                film_missing: None,
             },
         ),
         Input::Picture { image, meta } => (
@@ -2115,6 +2121,7 @@ fn start(
                 own_curve: None,
                 stepped_down: false,
                 depth: None,
+                film_missing: None,
             },
         ),
     };
@@ -3237,6 +3244,21 @@ fn cpu_op(
             walked.sharpen_mask = Some(mask);
             st.buf = Buf::Working(Arc::new(image));
         }
+        Stage::Film(film) => {
+            let mut image = owned(working(&mut st.buf));
+            match crate::film::apply(&mut image, film) {
+                crate::film::ApplyResult::Off | crate::film::ApplyResult::Applied => {
+                    st.meta.film_missing = None;
+                }
+                crate::film::ApplyResult::MissingPack => {
+                    st.meta.film_missing = Some(None);
+                }
+                crate::film::ApplyResult::MissingStock(id) => {
+                    st.meta.film_missing = Some(Some(id));
+                }
+            }
+            st.buf = Buf::Working(Arc::new(image));
+        }
         Stage::Finish(_) => unreachable!("the finish is the caller's"),
         // Reads the depth it was given and leaves the picture as it is.
         #[cfg(any(test, feature = "testing"))]
@@ -3585,7 +3607,9 @@ fn device_run(
     // no point, and no working set of a size the context did not hold.
     let download = matches!(
         steps.steps.get(end),
-        Some(Step::Op(Stage::Finish(crate::stages::Finish::Cpu { .. })))
+        Some(Step::Op(
+            Stage::Finish(crate::stages::Finish::Cpu { .. }) | Stage::Film(_)
+        ))
     );
     // The last op of the run writes the viewport's texture when the
     // shader is next.

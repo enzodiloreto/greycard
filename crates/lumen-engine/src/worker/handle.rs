@@ -500,6 +500,26 @@ impl Worker {
                 .expect("spawning the lens fetch");
             return;
         }
+        if let Job::FetchFilmPack = job {
+            let deliver = self.deliver.clone();
+            std::thread::Builder::new()
+                .name("lumen film fetch".into())
+                .spawn(move || {
+                    let held = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        fetch_film_pack(&*deliver)
+                    }));
+                    if let Err(payload) = held {
+                        deliver(Outcome::FilmPackFetchFailed {
+                            message: format!(
+                                "the fetch panicked: {}",
+                                panic_message(payload.as_ref())
+                            ),
+                        });
+                    }
+                })
+                .expect("spawning the film fetch");
+            return;
+        }
         if let Job::Thumbnail { index, frame } = job {
             if let Some(pool) = self.pool() {
                 pool.push(index, frame);
@@ -1531,6 +1551,25 @@ fn fetch_lenses(queue: &Arc<(Mutex<Queue>, Condvar)>, deliver: &dyn Fn(Outcome))
             deliver(Outcome::LensesFetched);
         }
         Err(e) => deliver(Outcome::LensesFetchFailed {
+            message: e.to_string(),
+        }),
+    }
+}
+
+fn fetch_film_pack(deliver: &(dyn Fn(Outcome) + Send + Sync)) {
+    let mut last = Instant::now();
+    let result = crate::film::fetch_default_pack(|p| {
+        if p.done_bytes == 0 || p.done_bytes == p.total_bytes || last.elapsed().as_millis() > 200 {
+            last = Instant::now();
+            deliver(Outcome::FilmPackFetching {
+                done: p.done_bytes,
+                total: p.total_bytes,
+            });
+        }
+    });
+    match result {
+        Ok(_) => deliver(Outcome::FilmPackFetched),
+        Err(e) => deliver(Outcome::FilmPackFetchFailed {
             message: e.to_string(),
         }),
     }

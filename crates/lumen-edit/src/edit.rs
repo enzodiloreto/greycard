@@ -8,8 +8,8 @@ use lumen_core::develop::denoise::{DenoiseOptions, Strength};
 
 use crate::halation;
 use crate::{
-    BlackWhite, Camera, Color, Curves, Demosaic, Detail, DisplayCurve, Effects, Geometry, Grading,
-    Lens, LensBlur, Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen,
+    BlackWhite, Camera, Color, Curves, Demosaic, Detail, DisplayCurve, Effects, Film, Geometry,
+    Grading, Lens, LensBlur, Light, Loader, LocalWhite, LookLut, Mask, Mixer, Noise, OutputSharpen,
     PointColor, Result, Sharpen, Tint, VERSION, WhiteBalance, grain, mask, migrate, retouch,
     vignette,
 };
@@ -107,6 +107,11 @@ pub struct Edit {
     /// before it is unchanged.
     #[serde(skip_serializing_if = "LensBlur::is_default")]
     pub lens_blur: LensBlur,
+    /// Film emulation: per-pixel film/print/scan model (§925). Off, and
+    /// left out of a sidecar, at its default, so every sidecar and
+    /// develop key written before it is unchanged.
+    #[serde(skip_serializing_if = "Film::is_default")]
+    pub film: Film,
     #[serde(deserialize_with = "crate::meta::newer_loose")]
     pub demosaic: Demosaic,
     /// The learned highlight fill, by the name of the version the edit
@@ -722,6 +727,7 @@ impl Default for Edit {
             halation: halation::Halation::default(),
             effects: Effects::default(),
             lens_blur: LensBlur::default(),
+            film: Film::default(),
             adjustments: Vec::new(),
             demosaic: Demosaic::default(),
             highlight_fill: None,

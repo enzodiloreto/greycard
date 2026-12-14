@@ -52,6 +52,8 @@ pub enum Section {
     Effects,
     /// The lens blur, but its Focus, which is the frame's own.
     LensBlur,
+    /// Film emulation (§925).
+    Film,
     /// The demosaic and the learned highlight fill: the raw's own
     /// reconstruction, both in camera space before the look.
     Demosaic,
@@ -89,6 +91,7 @@ impl Section {
         Section::Grain,
         Section::Effects,
         Section::LensBlur,
+        Section::Film,
         Section::Demosaic,
         Section::Camera,
         Section::Crop,
@@ -118,6 +121,7 @@ impl Section {
             Section::Grain => "grain",
             Section::Effects => "effects",
             Section::LensBlur => "lens-blur",
+            Section::Film => "film",
             Section::Demosaic => "demosaic",
             Section::Camera => "camera",
             Section::Crop => "crop",
@@ -148,6 +152,7 @@ impl Section {
             Section::Grain => "Grain",
             Section::Effects => "Effects",
             Section::LensBlur => "Lens blur",
+            Section::Film => "Film",
             Section::Demosaic => "Demosaic",
             Section::Camera => "Camera profile",
             Section::Crop => "Crop",
@@ -236,6 +241,7 @@ impl Section {
             // The Focus goes back to Auto on the frame laid on: where
             // one picture's subject stands is not the next one's.
             Section::LensBlur => onto.lens_blur = from.lens_blur.carried(),
+            Section::Film => onto.film = from.film.clone(),
             Section::Demosaic => {
                 onto.demosaic = from.demosaic;
                 onto.highlight_fill = from.highlight_fill.clone();
@@ -303,6 +309,7 @@ impl Section {
             Section::Effects => a.effects == b.effects,
             // As `copy` lays it, the Focus each frame's own.
             Section::LensBlur => a.lens_blur.carried() == b.lens_blur.carried(),
+            Section::Film => a.film == b.film,
             Section::Demosaic => a.demosaic == b.demosaic && a.highlight_fill == b.highlight_fill,
             // As `copy` would lay it (`Camera::take`).
             Section::Camera => b.camera.has(&a.camera),
@@ -1426,6 +1433,16 @@ impl Preset {
                     o.amount = blend(b.amount, o.amount, t, 0.0, 1.0);
                     o.range = blend(b.range, o.range, t, 0.0, 1.0);
                     o.boost = blend(b.boost, o.boost, t, 0.0, 2.0);
+                }
+                Section::Film => {
+                    let (b, o) = (&base.film, &mut onto.film);
+                    o.exposure_ev = blend(
+                        b.exposure_ev,
+                        o.exposure_ev,
+                        t,
+                        crate::film::EXPOSURE_EV.0,
+                        crate::film::EXPOSURE_EV.1,
+                    );
                 }
                 Section::DisplayCurve
                 | Section::Demosaic
@@ -3617,6 +3634,7 @@ mod tests {
                 Section::Sharpen,
                 Section::OutputSharpen,
                 Section::LensBlur,
+                Section::Film, // §925
                 Section::Demosaic,
                 Section::Camera,
                 Section::Crop,
@@ -3981,7 +3999,8 @@ mod tests {
             );
         }
         let on: Vec<_> = Section::ALL.iter().filter(|s| s.by_default()).collect();
-        assert_eq!(on.len(), 18);
+        // §925: Film joins the default preset sections (18 -> 19).
+        assert_eq!(on.len(), 19);
         // A film preset is a look and a strength, so the look comes
         // across by default as the rest of the look does.
         assert!(on.contains(&&Section::Look));

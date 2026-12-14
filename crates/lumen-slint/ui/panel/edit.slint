@@ -4,6 +4,7 @@
 
 import { Theme, LabelColumn } from "../theme.slint";
 import { Section, EditSlider, Steps, Toggle, Segmented, PanelButton } from "../controls.slint";
+import { FilmStockRow } from "../structs.slint";
 
 export component LightSection inherits Section {
     in-out property <float> exposure;
@@ -1208,6 +1209,167 @@ export component LensBlurSection inherits Section {
             enabled: root.lens-blur-enabled;
             primary: root.picking == "Focus";
             clicked => { root.pick-started("Focus"); }
+        }
+    }
+}
+
+export component FilmSection inherits Section {
+    in-out property <bool> film-enabled;
+    in-out property <bool> collapsed-film;
+    in-out property <string> film-stock;
+    in property <string> film-stock-label;
+    in property <[FilmStockRow]> film-stocks;
+    in-out property <string> film-paper;
+    in property <string> film-paper-label;
+    in property <[FilmStockRow]> film-papers;
+    in-out property <bool> film-scan;
+    in-out property <float> film-exposure;
+    in-out property <string> film-path;
+    in property <bool> film-pack-installed;
+    in property <bool> film-pack-fetching;
+    in property <string> film-pack-notice;
+    callback film-stock-picked(string);
+    callback film-paper-picked(string);
+    callback fetch-film-pack();
+    callback develop-changed();
+
+    title: @tr("FILM");
+    icon: @image-url("../icons/film.svg");
+    collapsed <=> root.collapsed-film;
+    switchable: true;
+    on <=> root.film-enabled;
+    switched => { root.develop-changed(); }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: stretch;
+        Text {
+            text: @tr("Film");
+            color: root.film-enabled && root.film-pack-installed ? Theme.text-secondary : Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            width: LabelColumn.width;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: Theme.input-height;
+            film-stock-button := PanelButton {
+                width: 100%;
+                height: 100%;
+                text: root.film-stock-label != "" ? root.film-stock-label : @tr("None");
+                enabled: root.film-enabled && root.film-pack-installed;
+                accessible-label: @tr("Film stock");
+                clicked => { film-stock-menu.show({ x: 0px, y: self.height }); }
+            }
+            film-stock-menu := ContextMenuArea {
+                enabled: false;
+                Menu {
+                    MenuItem {
+                        title: @tr("None");
+                        activated => { root.film-stock-picked(""); }
+                    }
+                    for row in root.film-stocks: MenuItem {
+                        title: row.name;
+                        activated => { root.film-stock-picked(row.id); }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: stretch;
+        Text {
+            text: @tr("Paper");
+            color: root.film-enabled && root.film-pack-installed && !root.film-scan ? Theme.text-secondary : Theme.text-muted;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+            width: LabelColumn.width;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: Theme.input-height;
+            film-paper-button := PanelButton {
+                width: 100%;
+                height: 100%;
+                text: root.film-paper-label != "" ? root.film-paper-label : @tr("None");
+                enabled: root.film-enabled && root.film-pack-installed && !root.film-scan;
+                accessible-label: @tr("Print paper");
+                clicked => { film-paper-menu.show({ x: 0px, y: self.height }); }
+            }
+            film-paper-menu := ContextMenuArea {
+                enabled: false;
+                Menu {
+                    MenuItem {
+                        title: @tr("None");
+                        activated => { root.film-paper-picked(""); }
+                    }
+                    for row in root.film-papers: MenuItem {
+                        title: row.name;
+                        activated => { root.film-paper-picked(row.id); }
+                    }
+                }
+            }
+        }
+    }
+
+    film-scan-toggle := Toggle {
+        label: @tr("Scan film");
+        column: LabelColumn.width;
+        enabled: root.film-enabled;
+        checked <=> root.film-scan;
+        toggled => { root.develop-changed(); }
+    }
+
+    film-exposure-slider := EditSlider {
+        label: @tr("Exposure");
+        enabled: root.film-enabled;
+        minimum: -4;
+        maximum: 4;
+        default: 0;
+        step: 0.05;
+        steps: Steps.exposure;
+        value <=> root.film-exposure;
+        text: (root.film-exposure >= 0 ? "+" : "") + round(root.film-exposure * 100) / 100 + " EV";
+        changed(v) => { root.develop-changed(); }
+    }
+
+    film-path-segmented := Segmented {
+        tab-stop: false;
+        name: @tr("Film quality");
+        options: ["exact", "table", "folded"];
+        labels: [@tr("Exact"), @tr("Table"), @tr("Folded")];
+        enabled: root.film-enabled;
+        current <=> root.film-path;
+        selected(v) => { root.develop-changed(); }
+    }
+
+    if root.film-pack-notice != "": Text {
+        text: root.film-pack-notice;
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        wrap: word-wrap;
+    }
+
+    if !root.film-pack-installed: VerticalLayout {
+        spacing: Theme.space-1;
+        padding-top: Theme.space-1;
+        Text {
+            text: @tr("Film and paper profiles from spektrafilm by Andrea Volpato (CC BY-SA 4.0).");
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            film-download-button := PanelButton {
+                text: root.film-pack-fetching ? @tr("Downloading…") : @tr("Download profiles");
+                icon: @image-url("../icons/download.svg");
+                enabled: !root.film-pack-fetching;
+                accessible-label: @tr("Download film profiles");
+                clicked => { root.fetch-film-pack(); }
+            }
         }
     }
 }

@@ -858,8 +858,9 @@ fn every_panel_choice_is_off_the_walk_in_the_source() {
     // 19 since the glass rework (§873): the panel tabs and the
     // Cull/Develop switch are hand-built there now, no longer
     // `Segmented` rows; every choice left is menaced above. One
-    // more since the upstream merge (§924).
-    assert_eq!(panel, 20, "the panel's choices");
+    // more since the upstream merge (§924), and one more for Film
+    // quality (§925).
+    assert_eq!(panel, 21, "the panel's choices");
     assert!(uses.len() > panel + 20, "{} choices in all", uses.len());
 }
 

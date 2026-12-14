@@ -276,6 +276,8 @@ pub enum Job {
     FetchRuntime { runtime: &'static lumen_ai::Runtime },
     /// Fetch the lens database into its store; on its own thread.
     FetchLenses,
+    /// Fetch the film profile pack into its store; on its own thread (§925).
+    FetchFilmPack,
     /// The worker's own: a device arrived and nothing else is queued.
     Gpu,
 }
@@ -298,7 +300,10 @@ impl Job {
             Job::Keep { .. } => "a save",
             Job::MasksFor(_) => "another frame's masks",
             Job::PersonOn(_) => "a person on another frame",
-            Job::Fetch { .. } | Job::FetchRuntime { .. } | Job::FetchLenses => "a download",
+            Job::Fetch { .. }
+            | Job::FetchRuntime { .. }
+            | Job::FetchLenses
+            | Job::FetchFilmPack => "a download",
             Job::Gpu => "the GPU's context",
         }
     }
@@ -789,6 +794,21 @@ pub enum Outcome {
     LensesFetched,
     LensesFetchFailed {
         message: String,
+    },
+    /// Film pack download progress (§925).
+    FilmPackFetching {
+        done: u64,
+        total: u64,
+    },
+    /// The film pack arrived and passed verification.
+    FilmPackFetched,
+    FilmPackFetchFailed {
+        message: String,
+    },
+    /// Film emulation was enabled on a develop, but the pack (None) or
+    /// the requested stock (Some(id)) was missing; frame passed through.
+    FilmPackMissing {
+        stock: Option<String>,
     },
     /// The pictures `frame` shows in the strip, the grid and the loupe
     /// may have changed: its edit's were kept, or its edit was reset or
@@ -1415,6 +1435,7 @@ impl Blame {
             | Job::Fetch { .. }
             | Job::FetchRuntime { .. }
             | Job::FetchLenses
+            | Job::FetchFilmPack
             | Job::Gpu
             | Job::MasksFor(_)
             | Job::MaskPicture { .. }

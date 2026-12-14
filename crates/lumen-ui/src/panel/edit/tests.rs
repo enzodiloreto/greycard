@@ -1345,10 +1345,10 @@ fn a_section_opened_at_the_foot_under_one_at_a_time_comes_into_view() {
     // at each size: the one a click can reach there. (1014 tall, the
     // head's kept time line taken, is the panel 1000 was before it;
     // the merged panel stands taller again — the second case is
-    // taller still, §924.)
+    // taller still, §924; Film adds one more header, §925.)
     for (w, h, name) in [
-        (1500.0, 800.0, "DetailSection"),
-        (1683.0, 1200.0, "CurvesSection"),
+        (1500.0, 860.0, "DetailSection"),
+        (1683.0, 1240.0, "CurvesSection"),
     ] {
         let app = window(3);
         app.window().set_size(slint::LogicalSize::new(w, h));
@@ -1899,4 +1899,30 @@ fn the_window_s_release_ends_a_hold_its_slider_never_hears() {
     assert_eq!(released.get(), 0, "the slider released nothing again");
     rest();
     assert_eq!(states(), before + 1);
+}
+
+#[test]
+fn film_show_read_round_trip_is_lossless() {
+    let app = window(1);
+    let (state, _worker) = crate::testing::state_for(&app, Vec::new());
+    for path in [
+        lumen_edit::film::Path::Exact,
+        lumen_edit::film::Path::Table,
+        lumen_edit::film::Path::Folded,
+    ] {
+        let edit = Edit {
+            film: lumen_edit::Film {
+                enabled: true,
+                film: "kodak_portra_400".into(),
+                paper: "kodak_endura_premier".into(),
+                scan_film: path == lumen_edit::film::Path::Exact,
+                exposure_ev: -1.35,
+                path,
+            },
+            ..Default::default()
+        };
+        show_edit(&state.borrow(), &edit, &app, None);
+        let back = read_edit(&app, &edit, None);
+        assert_eq!(back.film, edit.film, "lossless round-trip for {path:?}");
+    }
 }

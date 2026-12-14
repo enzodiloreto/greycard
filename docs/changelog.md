@@ -5,6 +5,11 @@ design note behind it.
 
 ## 0.27.0
 
+### Develop
+
+- A new **Film** section wires the per-pixel film, print, and slide-scan simulation into Develop (CPU-only v1, schema level 26), with film/paper stock pickers, Scan film toggle, Exposure compensation, Quality (Exact / Table / Folded), runtime pack verification and download plumbing (`lumen film`), and CC BY-SA 4.0 attribution for spektrafilm profiles
+  ([§925](https://github.com/enzodiloreto/greycard/blob/neon/docs/notes/925-film-emulation-in-the-editor.md)).
+
 ### Interface
 
 - After a lost graphics card puts a run on the processor, a banner in the top bar says so and offers one restart on the GPU
